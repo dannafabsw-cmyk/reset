@@ -1,0 +1,52 @@
+/* Dollar prices, for Stake bars ("a change passes once backers hold $200 of the coin").
+   A coin still on its curve is priced by the curve itself, on-chain, times SOL's dollar price. A graduated coin trades
+   in its Meteora pool, so its price comes from DexScreener. Prices are cached for a few seconds. */
+import { WSOL, priceSolFromSqrt } from './core.js';
+
+const cache = new Map();
+async function cached(key, ms, fn) {
+  const c = cache.get(key);
+  if (c && Date.now() - c.at < ms && c.v != null) return c.v;
+  const v = await fn().catch(() => null);
+  cache.set(key, { at: Date.now(), v });
+  return v;
+}
+export async function getJson(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 6000);
+  try { const r = await fetch(url, { signal: ctl.signal }); return r.ok ? await r.json() : null; }
+  catch { return null; }
+  finally { clearTimeout(t); }
+}
+
+/* DexScreener's price for a token: the deepest Solana pool's, optionally only pools against certain quote symbols. */
+export function bestUsd(j, mint, quoteRe = null) {
+  const ps = ((j && j.pairs) || []).filter(p => p.chainId === 'solana' && p.baseToken && p.baseToken.address === mint
+    && (!quoteRe || quoteRe.test((p.quoteToken && p.quoteToken.symbol) || '')) && Number(p.priceUsd) > 0);
+  ps.sort((a, b) => ((b.liquidity && b.liquidity.usd) || 0) - ((a.liquidity && a.liquidity.usd) || 0));
+  return ps.length ? Number(ps[0].priceUsd) : null;
+}
+
+export function solUsd() {
+  return cached('sol', 60_000, async () => {
+    const p = bestUsd(await getJson(`https://api.dexscreener.com/latest/dex/tokens/${WSOL}`), WSOL, /^(USDC|USDT)$/);
+    if (p) return p;
+    const j = await getJson(`https://lite-api.jup.ag/price/v3?ids=${WSOL}`);
+    const v = j && j[WSOL] && Number(j[WSOL].usdPrice);
+    return v > 0 ? v : null;
+  });
+}
+
+/* client: a DBC client. Returns dollars per whole coin, or null if no price can be found right now. */
+export function coinUsd({ client, pool, mint }) {
+  return cached('coin:' + mint, 15_000, async () => {
+    const r = pool ? await client.state.getPool(pool).catch(() => null) : null;
+    const ps = r && (r.poolState || r);
+    const migrated = !!(ps && ps.isMigrated && Number(ps.isMigrated));
+    if (ps && ps.sqrtPrice && !migrated) {
+      const sol = await solUsd();
+      return sol ? priceSolFromSqrt(ps.sqrtPrice) * sol : null;
+    }
+    return bestUsd(await getJson(`https://api.dexscreener.com/latest/dex/tokens/${mint}`), mint);
+  });
+}

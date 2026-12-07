@@ -1,0 +1,268 @@
+/* The admin panel's server (admin.html, which the Vercel address opens at /). Log in with ADMIN_PASSWORD, set in Vercel.
+   GET  /api/admin                                         the setup checks, the settings and every coin (logged in)
+   POST /api/admin { action: 'login', password }           starts a 12-hour session (an HttpOnly cookie)
+   POST /api/admin { action: 'logout' }
+   POST /api/admin { action: 'launches', open, allowed }   who can launch: everyone, or only the listed wallets
+   POST /api/admin { action: 'house', houseMint }          $RESET's CA ('' clears it)
+   POST /api/admin { action: 'hide', mint, hidden }        hide a coin from Explore and the home page, or show it again
+   POST /api/admin { action: 'claim' }                     claim the owner's buyback & burn share from every pool, to RESET_TREASURY
+   POST /api/admin { action: 'payouts', mode }             holder payouts (the bot on Railway): 'off', 'test' or 'on'
+   Settings saved here replace OPEN, ALLOWED_WALLETS and HOUSE_MINT from Vercel (settings.js). The only thing here that
+   moves money is the owner's claim, and it can only go to RESET_TREASURY (or stay in reset's wallet), which is set in
+   Vercel, not here. No secret is ever shown: reset's wallet appears by its address only. */
+import crypto from 'crypto';
+import { route, send, readBody, HttpError, signTicket, readTicket } from './_lib/http.js';
+import { solana, rpc, resetKey, status, isAddress, treasuryAddress, RPC_URL } from './_lib/env.js';
+import { readJson, update, INDEX, CLAIMS, PAYOUTS, coinPath, repo } from './_lib/store.js';
+import { MIN_CLAIM, ownerShare, buildPartnerClaim } from './_lib/core.js';
+import { settings, saveSettings } from './_lib/settings.js';
+
+const COOKIE = 'reset_admin';
+const HOURS = 12;
+const MAX_TRIES = 10, TRY_WINDOW = 15 * 60_000;
+const CLAIMS_PER_RUN = 4, LOCK_MS = 2 * 60_000;           // a run stays well inside Vercel's 60 seconds
+const tries = new Map();                                    // where log-ins come from → { n, since } (per server instance)
+
+const sessionKey = () => crypto.createHash('sha256').update('reset admin session\n').update(String(process.env.ADMIN_PASSWORD || ''))
+  .update('\n').update(String(process.env.SESSION_SECRET || '')).digest();
+export const makeSession = (now = Date.now()) => signTicket({ k: 'admin', t: now }, sessionKey());
+export function validSession(token, now = Date.now()) {
+  if (!process.env.ADMIN_PASSWORD || !token) return false;
+  try { const t = readTicket(token, sessionKey()); return t.k === 'admin' && now - t.t >= 0 && now - t.t < HOURS * 3600_000; }
+  catch { return false; }
+}
+export function passwordOk(given) {
+  const want = String(process.env.ADMIN_PASSWORD || '');
+  if (!want) return false;
+  const h = s => crypto.createHash('sha256').update(String(s)).digest();
+  return crypto.timingSafeEqual(h(given || ''), h(want));
+}
+const cookieOf = req => {
+  for (const part of String((req.headers && req.headers.cookie) || '').split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === COOKIE) return decodeURIComponent(v.join('='));
+  }
+  return '';
+};
+const setCookie = (res, value, maxAge) => res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(value)}; Path=/api/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`);
+const whereFrom = req => String((req.headers && (req.headers['x-real-ip'] || req.headers['x-forwarded-for'])) || 'here').split(',')[0].trim();
+
+/* wallet addresses from a box: one per line, or separated by commas or spaces */
+export function parseWallets(v) {
+  const list = (Array.isArray(v) ? v : String(v || '').split(/[\s,]+/)).map(s => String(s).trim()).filter(Boolean);
+  const bad = list.filter(s => !isAddress(s));
+  if (bad.length) throw new HttpError(400, `${bad.length === 1 ? 'This isn’t a wallet address' : 'These aren’t wallet addresses'}: ${bad.slice(0, 3).join(', ')}`);
+  const out = [...new Set(list)];
+  if (out.length > 100) throw new HttpError(400, 'That’s more than 100 wallets.');
+  return out;
+}
+
+/* ---------- the owner's buyback & burn share ---------- */
+const b0Cache = new Map();                                  // mint → reset's side of its block0 tax (fixed after settle)
+async function block0Partner(c) {
+  if (c.block0PartnerLamports != null) return BigInt(c.block0PartnerLamports);
+  if (!b0Cache.has(c.mint)) { const { data } = await readJson(coinPath(c.mint)); b0Cache.set(c.mint, BigInt((data && data.block0PartnerLamports) || 0)); }
+  return b0Cache.get(c.mint);
+}
+/* per coin, read live from its pool: what's in reset's side, how much of it is the holders', and what's yours */
+async function feeView(S, coins, ledger) {
+  const rows = [], list = coins.filter(c => c.pool);
+  for (let i = 0; i < list.length; i += 5) {
+    rows.push(...await Promise.all(list.slice(i, i + 5).map(async c => {
+      const r = await S.client().state.getPool(new S.L.w3.PublicKey(c.pool));
+      const ps = r && (r.poolState || r);
+      if (!ps) return { mint: c.mint, symbol: c.symbol, error: 'Pool not found' };
+      const mine = (ledger.coins || {})[c.mint] || {};
+      const share = ownerShare({ partnerNow: ps.partnerQuoteFee.toString(), totalTrading: ps.metrics ? ps.metrics.totalTradingQuoteFee.toString() : 0, partnerClaimed: mine.partnerClaimed || 0, holdersPaid: mine.holders || 0, block0Partner: await block0Partner(c) });
+      return { mint: c.mint, symbol: c.symbol, pool: c.pool, baseMint: c.mint, inPool: ps.partnerQuoteFee.toString(), forHolders: share.reserved.toString(), yours: share.yours.toString(), claimed: String(mine.yours || '0') };
+    })));
+  }
+  return rows;
+}
+async function feesFor(S, coins) {
+  const ledger = (await readJson(CLAIMS).catch(() => ({ data: null }))).data || {};
+  const rows = await feeView(S, coins, ledger);
+  const t = String(process.env.RESET_TREASURY || '').trim(), k = resetKey();
+  return {
+    coins: rows, min: MIN_CLAIM,
+    to: treasuryAddress(), toWallet: isAddress(t) && (!k || t !== k.address),           // false: it stays in reset's wallet
+    total: rows.reduce((a, r) => a + BigInt(r.yours || 0), 0n).toString(),
+    claimable: rows.filter(r => BigInt(r.yours || 0) >= BigInt(MIN_CLAIM)).length,
+    log: (ledger.log || []).filter(x => x.kind !== 'holders').slice(0, 10),            // the bot's claims for holders show under Holder payouts
+  };
+}
+
+/* one claim run: up to CLAIMS_PER_RUN coins, each its own transaction, each written to the record as soon as it lands */
+async function claimAll() {
+  const S = await solana(), a = S.authority();
+  if (!a) throw new HttpError(503, 'Add RESET_KEY in Vercel first.');
+  const now = Date.now();
+  await update(CLAIMS, cur => {
+    const c = cur || {};
+    if (c.lock && now - c.lock.at < LOCK_MS) throw new HttpError(409, 'A claim is already running. Try again in a minute.');
+    return { ...c, lock: { at: now } };
+  }, 'Admin: claim started');
+  const done = [];
+  let error = '';
+  try {
+    const { data: idx } = await readJson(INDEX);
+    const fees = await feesFor(S, (idx && idx.coins) || []);
+    const todo = fees.coins.filter(r => BigInt(r.yours || 0) >= BigInt(MIN_CLAIM)).slice(0, CLAIMS_PER_RUN);
+    if (!todo.length) throw new HttpError(400, 'Nothing to claim yet: no coin has 0.0001 SOL or more for you.');
+    const to = new S.L.w3.PublicKey(fees.to);
+    if (fees.toWallet) {
+      const bal = await S.conn().getBalance(to, 'confirmed');
+      const smallest = todo.reduce((m, r) => (BigInt(r.yours) < m ? BigInt(r.yours) : m), BigInt(todo[0].yours));
+      if (bal === 0 && smallest < 890_880n) throw new HttpError(400, 'Your wallet (RESET_TREASURY) is empty, and Solana won’t send an empty wallet less than 0.00089 SOL. Put a little SOL in it first.');
+    }
+    for (const r of todo) {
+      const lamports = BigInt(r.yours);
+      const { tx, lastValidBlockHeight } = await buildPartnerClaim(S.L, { conn: S.conn(), client: S.client(), authority: a.publicKey, treasury: to, pool: new S.L.w3.PublicKey(r.pool), baseMint: new S.L.w3.PublicKey(r.baseMint), lamports });
+      tx.sign(a);
+      const sig = await S.sendAndConfirm(tx, lastValidBlockHeight);
+      done.push({ mint: r.mint, symbol: r.symbol, lamports: lamports.toString(), sig });
+      await update(CLAIMS, cur => {
+        const c = cur || {}, coins = { ...(c.coins || {}) }, m = coins[r.mint] || {};
+        coins[r.mint] = { ...m, partnerClaimed: (BigInt(m.partnerClaimed || 0) + lamports).toString(), yours: (BigInt(m.yours || 0) + lamports).toString() };
+        return { ...c, coins, log: [{ t: Date.now(), mint: r.mint, symbol: r.symbol, lamports: lamports.toString(), sig, to: fees.to }, ...(c.log || [])].slice(0, 200) };
+      }, `Admin: claimed ${lamports} lamports of $${r.symbol}'s buyback & burn share`);
+    }
+  } catch (e) {
+    if (!done.length) throw e;
+    error = e.message || 'A claim failed.';                 // some went through: say which, and what stopped the rest
+  } finally {
+    await update(CLAIMS, cur => ({ ...(cur || {}), lock: { at: 0 } }), 'Admin: claim finished').catch(() => {});
+  }
+  return { done, error };
+}
+
+/* everything the panel shows. Each check is read live; none of them is remembered or made up. */
+async function overview() {
+  const set = await settings(true);
+  const checks = [];
+
+  let codeError = '';
+  try { await solana(); } catch (e) { codeError = e.message; }
+  checks.push({ id: 'code', title: 'Server code', state: codeError ? 'bad' : 'ok', text: codeError || 'The Solana and Meteora code loads.' });
+
+  const k = resetKey();
+  let sol = null;
+  if (k) sol = await rpc('getBalance', [k.address, { commitment: 'confirmed' }]).then(r => r.value / 1e9).catch(() => null);
+  checks.push({
+    id: 'wallet', title: 'reset’s wallet', address: k ? k.address : null, sol,
+    state: !k ? 'bad' : sol == null ? 'warn' : sol < 0.02 ? 'warn' : 'ok',
+    text: !k ? (String(process.env.RESET_KEY || '').trim() ? 'RESET_KEY in Vercel isn’t a valid private key. Paste it exactly as Phantom exports it, then redeploy.' : 'Add RESET_KEY in Vercel, then redeploy.')
+      : sol == null ? 'Couldn’t read its balance from Solana right now.'
+      : sol < 0.02 ? 'Low on SOL. It pays the small fees after each launch and for each change, so keep about 0.1 SOL in it.'
+      : 'It pays the small fees after each launch and for each change.',
+  });
+
+  let coins = [], storeError = '';
+  if (!process.env.GITHUB_TOKEN) storeError = 'Add GITHUB_TOKEN in Vercel, then redeploy.';
+  else {
+    try { const { data } = await readJson(INDEX); coins = (data && data.coins) || []; }
+    catch (e) { storeError = e.message; }
+  }
+  let where = '';
+  try { where = repo(); } catch { /* the error above says why */ }
+  checks.push({ id: 'storage', title: 'Storage', state: storeError ? 'bad' : 'ok', text: storeError || `Pictures, the coin list and proposals are saved in ${where}, on its meta branch.` });
+
+  let slot = null, rpcError = '';
+  try { slot = await rpc('getSlot', [{ commitment: 'confirmed' }]); } catch (e) { rpcError = e.message; }
+  const ownRpc = !!process.env.RPC_URL;
+  checks.push({
+    id: 'rpc', title: 'Solana RPC', state: rpcError || !(slot > 0) ? 'bad' : ownRpc ? 'ok' : 'warn',
+    text: rpcError || !(slot > 0) ? `Couldn’t reach it${rpcError ? `: ${rpcError}` : '.'}` : ownRpc ? 'Your RPC (RPC_URL) answers.' : 'Using the free public RPC. Add RPC_URL in Vercel (a Helius link) for steadier launches.',
+  });
+
+  const st = status(codeError, set);
+  checks.push({
+    id: 'launch', title: 'Launching', state: st.launch ? 'ok' : 'bad',
+    text: st.launch ? (set.open ? 'Open to everyone.' : `Only ${set.allowed.length === 1 ? 'one wallet' : `${set.allowed.length} wallets`} can launch.`)
+      : !set.open && !set.allowed.length && st.reason === 'Launching isn’t open yet.' ? 'Closed. Choose who can launch below.' : st.reason,
+  });
+
+  /* holder payouts: the bot on Railway reports to reg/payouts.json after every round (and at least hourly) */
+  let report = null;
+  if (!storeError) { try { report = (await readJson(PAYOUTS)).data; } catch { /* shown as no report */ } }
+  const age = report && report.at ? Math.round((Date.now() - report.at) / 60_000) : null;
+  const wallet = report && report.wallet ? ` Paying from ${report.wallet.slice(0, 4)}…${report.wallet.slice(-4)}.` : '';
+  checks.push(set.payouts === 'off'
+    ? { id: 'payouts', title: 'Holder payouts', state: 'warn', text: 'Off. The holders’ 40% builds up in each pool until you turn payouts on below.' }
+    : !report ? { id: 'payouts', title: 'Holder payouts', state: 'bad', text: 'The payout bot hasn’t reported yet. Set it up on Railway (README → Holder payouts); it reports within an hour.' }
+    : age > 75 ? { id: 'payouts', title: 'Holder payouts', state: 'bad', text: `No report from the payout bot for ${age} minutes. Check it on Railway.` }
+    : report.error ? { id: 'payouts', title: 'Holder payouts', state: 'bad', text: report.error }
+    : set.payouts === 'test' ? { id: 'payouts', title: 'Holder payouts', state: 'warn', text: `Test: every hour the bot works out who it would pay, below, and sends nothing.${wallet}` }
+    : { id: 'payouts', title: 'Holder payouts', state: 'ok', text: `On: the holders’ 40% is paid out every hour.${wallet}` });
+
+  let fees = null;
+  if (!codeError && !storeError) {
+    try { fees = await feesFor(await solana(), coins); }
+    catch (e) { fees = { error: `Couldn’t read the pools: ${e.message}` }; }
+  }
+
+  const hidden = new Set(set.hidden);
+  return {
+    checks, fees,
+    payouts: { mode: set.payouts, report: report && { at: report.at, mode: report.mode, wallet: report.wallet, walletLamports: report.walletLamports, books: report.books, error: report.error || '', lastRoundAt: report.lastRoundAt || 0,
+      coins: Object.entries(report.coins || {}).map(([mint, c]) => ({ mint, symbol: c.symbol, paid: c.paid, waiting: String(BigInt(c.owed || 0) + BigInt(c.pot || 0)), sending: c.sending || 0, error: c.error || '', quiet: !!c.quiet, preview: c.preview || null, last: (c.recent || [])[0] || null }))
+        .sort((x, y) => (!!y.error - !!x.error) || (x.quiet - y.quiet) || (BigInt(y.paid || 0) > BigInt(x.paid || 0) ? 1 : BigInt(y.paid || 0) < BigInt(x.paid || 0) ? -1 : 0)) } },   // problems first, then the coins paying most
+    settings: { open: set.open, allowed: set.allowed, houseMint: set.houseMint, from: set.from },
+    coins: coins.map(c => ({ mint: c.mint, name: c.name, symbol: c.symbol, image: c.image, createdAt: c.createdAt, dev: c.dev, hidden: hidden.has(c.mint) })),
+    server: { node: process.version, commit: String(process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7), rpc: ownRpc ? 'RPC_URL' : RPC_URL },
+  };
+}
+
+export default route(async (req, res) => {
+  const ready = !!process.env.ADMIN_PASSWORD;
+  if (req.method === 'GET') {
+    if (!validSession(cookieOf(req))) return send(res, 401, { error: 'Log in.', ready });
+    return send(res, 200, await overview());
+  }
+  if (req.method !== 'POST') throw new HttpError(405, 'Use GET or POST.');
+  const b = await readBody(req);
+
+  if (b.action === 'login') {
+    if (!ready) throw new HttpError(503, 'Add ADMIN_PASSWORD in Vercel, then redeploy.');
+    const now = Date.now(), from = whereFrom(req), r = tries.get(from);
+    if (r && now - r.since < TRY_WINDOW && r.n >= MAX_TRIES) throw new HttpError(429, 'Too many tries. Wait 15 minutes, then try again.');
+    if (!passwordOk(b.password)) {
+      if (!r || now - r.since >= TRY_WINDOW) tries.set(from, { n: 1, since: now }); else r.n++;
+      await new Promise(ok => setTimeout(ok, 400));
+      throw new HttpError(401, 'That password isn’t right.');
+    }
+    tries.delete(from);
+    setCookie(res, makeSession(now), HOURS * 3600);
+    return send(res, 200, await overview());
+  }
+  if (b.action === 'logout') { setCookie(res, '', 0); return send(res, 200, { ok: true }); }
+
+  if (!validSession(cookieOf(req))) throw new HttpError(401, 'You were logged out. Log in again.');
+
+  if (b.action === 'launches') {
+    const open = b.open === true, allowed = parseWallets(b.allowed);
+    await saveSettings(s => ({ ...s, open, allowed }), open ? 'Admin: launching open to everyone' : `Admin: launching for ${allowed.length} wallet(s)`);
+  } else if (b.action === 'house') {
+    const m = String(b.houseMint || '').trim();
+    if (m && !isAddress(m)) throw new HttpError(400, 'That isn’t a coin address.');
+    await saveSettings(s => ({ ...s, houseMint: m }), m ? 'Admin: $RESET CA set' : 'Admin: $RESET CA cleared');
+  } else if (b.action === 'hide') {
+    const m = String(b.mint || '');
+    if (!isAddress(m)) throw new HttpError(400, 'That isn’t a coin address.');
+    const hide = b.hidden === true;
+    await saveSettings(s => {
+      const list = new Set(Array.isArray(s.hidden) ? s.hidden : []);
+      if (hide) list.add(m); else list.delete(m);
+      return { ...s, hidden: [...list] };
+    }, hide ? `Admin: hid ${m}` : `Admin: showed ${m} again`);
+  } else if (b.action === 'payouts') {
+    const mode = String(b.mode || '');
+    if (!['off', 'test', 'on'].includes(mode)) throw new HttpError(400, 'Pick Off, Test or On.');
+    await saveSettings(s => ({ ...s, payouts: mode }), `Admin: holder payouts ${mode}`);
+  } else if (b.action === 'claim') {
+    const r = await claimAll();
+    return send(res, 200, { ...(await overview()), claimed: r.done, claimError: r.error });
+  } else throw new HttpError(400, 'Unknown action.');
+
+  return send(res, 200, await overview());
+}, { cors: false });

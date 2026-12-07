@@ -1,0 +1,368 @@
+/* Server logic that needs no network: launch tickets, wallet signatures, the block-0 tax, the co-sign check and the
+   Metaplex instructions. Run: npm test */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'crypto';
+import { signTicket, readTicket, ticketSecret, verifyWallet, signedPayload, sha256hex, HttpError, route, allowHeaders } from '../api/_lib/http.js';
+import { block0Inflow, block0Shares, buyIntoVault, checkCosign, swapMaxIn, DISC, DBC_ID, decodeMetadata, renameIx, authorityIx, RULES, PUMP_START_SOL, backingUsd, priceSolFromSqrt, cleanReason, onMeteoraDex, ownerShare } from '../api/_lib/core.js';
+import { bestUsd } from '../api/_lib/price.js';
+import { resetKey, isAddress, b58encode, status as setup, gate, envSettings } from '../api/_lib/env.js';
+import { merge } from '../api/_lib/settings.js';
+import { makeSession, validSession, passwordOk, parseWallets } from '../api/admin.js';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { L, PublicKey, named, bstr, u64, cat, metadataAccount } from './helpers.mjs';
+
+/* ---------- launch tickets ---------- */
+test('a ticket reads back, and a changed or old one is refused', () => {
+  const secret = ticketSecret(Uint8Array.from(crypto.randomBytes(64)));
+  const t = signTicket({ v: 2, t: Date.now(), mint: 'M', devLamports: 5 }, secret);
+  assert.equal(readTicket(t, secret, 60_000).mint, 'M');
+  const [body, mac] = t.split('.');
+  const forged = Buffer.from(JSON.stringify({ v: 2, t: Date.now(), mint: 'M', devLamports: 999 })).toString('base64url') + '.' + mac;
+  assert.throws(() => readTicket(forged, secret), e => e instanceof HttpError && e.status === 400);
+  assert.throws(() => readTicket(body + '.' + mac.slice(1) + 'A', secret), e => e.status === 400);
+  assert.throws(() => readTicket(t, ticketSecret(Buffer.from('another key'))), e => e.status === 400);
+  const old = signTicket({ t: Date.now() - 2 * 3600e3 }, secret);
+  assert.throws(() => readTicket(old, secret, 3600e3), e => e.status === 400 && /expired/.test(e.message));
+});
+
+/* ---------- wallet signatures ---------- */
+function wallet() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const raw = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
+  return { raw, sign: msg => crypto.sign(null, Buffer.from(msg, 'utf8'), privateKey).toString('base64') };
+}
+test('a wallet signature checks out, and a wrong one is refused', () => {
+  const w = wallet();
+  verifyWallet(w.raw, 'hello', w.sign('hello'));
+  assert.throws(() => verifyWallet(w.raw, 'hello', w.sign('hullo')), e => e.status === 401);
+  assert.throws(() => verifyWallet(w.raw.subarray(1), 'hello', w.sign('hello')), e => e.status === 400);
+});
+test('signed payloads need the right prefix and a fresh timestamp', () => {
+  const w = wallet();
+  const make = (prefix, ts) => { const payload = JSON.stringify({ wallet: 'W', ts, mint: 'M' }); return { payload, signature: w.sign(prefix + '\n' + sha256hex(payload)) }; };
+  const decode = () => w.raw;
+  assert.equal(signedPayload(make('Back a change', Date.now()), 'Back a change', decode).mint, 'M');
+  assert.throws(() => signedPayload(make('Propose a change', Date.now()), 'Back a change', decode), e => e.status === 401);
+  assert.throws(() => signedPayload(make('Back a change', Date.now() - 11 * 60e3), 'Back a change', decode), e => e.status === 401);
+});
+
+/* ---------- the block-0 tax ---------- */
+const VAULT = named('quote vault').toBase58();
+const buyTx = (lamportsIn, extraLogs = []) => ({
+  meta: {
+    err: null, logMessages: ['Program log: Instruction: Swap', ...extraLogs],
+    preTokenBalances: [{ accountIndex: 2, uiTokenAmount: { amount: '1000' } }],
+    postTokenBalances: [{ accountIndex: 2, uiTokenAmount: { amount: String(1000n + BigInt(lamportsIn)) } }],
+  },
+  transaction: { message: { accountKeys: [{ pubkey: 'payer' }, { pubkey: 'pool' }, { pubkey: VAULT }] } },
+});
+test('a buy is the SOL it put into the vault; sells and failures count as 0', () => {
+  assert.equal(buyIntoVault(buyTx(5_000_000_000), VAULT), 5_000_000_000n);
+  assert.equal(buyIntoVault(buyTx(-300), VAULT), 0n);
+  assert.equal(buyIntoVault({ ...buyTx(9), meta: { ...buyTx(9).meta, err: { x: 1 } } }, VAULT), 0n);
+  assert.equal(buyIntoVault(buyTx(9), 'another vault'), 0n);
+});
+test('the block0 tax: 50% of every block0 buy, less Meteora’s cut, in both fee buckets, leaving out the launch', async () => {
+  // DBC takes a 50% fee in block0; Meteora keeps 20% of it, and the rest splits 38 creator / 62 partner (reset is both then).
+  const sigs = [
+    { signature: 'later', slot: 101 },
+    { signature: 'sniper1', slot: 100 },
+    { signature: 'launch', slot: 100 },
+    { signature: 'failed', slot: 100, err: { InstructionError: [0, 1] } },
+    { signature: 'sniper2', slot: 100 },
+    { signature: 'prelaunch', slot: 100 },
+    { signature: 'older', slot: 99 },
+  ];
+  const txs = {
+    sniper1: buyTx(1_000_000_000),
+    sniper2: buyTx(2_500_000_000),
+    prelaunch: buyTx(7_000_000_000, ['Program log: Instruction: InitializeVirtualPoolWithSplToken']),
+  };
+  const asked = [];
+  const rpc = async (method, params) => {
+    if (method === 'getSignaturesForAddress') return params[1].before ? [] : sigs;
+    if (method === 'getTransaction') { asked.push(params[0]); return txs[params[0]]; }
+    throw new Error('unexpected ' + method);
+  };
+  const inflow = await block0Inflow({ rpc, pool: 'pool', quoteVault: VAULT, activationSlot: 100, launchSig: 'launch' });
+  assert.equal(inflow, 3_500_000_000n);                  // the two snipers' 3.5 SOL
+  const { creator, partner } = block0Shares(inflow);
+  assert.equal(creator, 532_000_000n);                   // 3.5 × 50% × 80% × 38%
+  assert.equal(partner, 868_000_000n);                   // 3.5 × 50% × 80% × 62%
+  assert.equal(creator + partner, 1_400_000_000n);       // 40% of what went in
+  assert.deepEqual(asked.sort(), ['prelaunch', 'sniper1', 'sniper2']);
+  assert.equal(await block0Inflow({ rpc: async () => [], pool: 'p', quoteVault: VAULT, activationSlot: 1 }), null);
+  assert.equal(RULES.taxBps, 5000);
+});
+
+/* ---------- the co-sign check ---------- */
+const A = named('reset authority'), PAYER = named('dev wallet'), MINT = named('mint'), CONFIG = named('config');
+const ticket = { payer: PAYER.toBase58(), mint: MINT.toBase58(), config: CONFIG.toBase58(), name: 'Night Train', symbol: 'NIGHT', uri: 'https://cdn.jsdelivr.net/gh/x/y@abc/coins/1.json', devLamports: 800_000_000 };
+const meta = (pk, isSigner = false, isWritable = false) => ({ pubkey: pk, isSigner, isWritable });
+const ix = (program, keys, data) => ({ programId: new PublicKey(program), keys, data });
+const initIx = (o = {}) => ix(DBC_ID, [
+  meta(CONFIG), meta(named('pool authority')), o.authMeta || meta(A, true, false), meta(MINT, true, true), meta(named('wsol')), meta(named('pool'), false, true),
+  meta(PAYER, true, true),
+], cat(Uint8Array.from(DISC.init), bstr(o.name ?? ticket.name), bstr(ticket.symbol), bstr(ticket.uri)));
+const swapIx = amount => ix(DBC_ID, [meta(PAYER, true, true), meta(named('pool'), false, true)], cat(Uint8Array.from(DISC.swap), u64(amount), u64(1)));
+const swap2Ix = (a0, a1, mode) => ix(DBC_ID, [meta(PAYER, true, true)], cat(Uint8Array.from(DISC.swap2), u64(a0), u64(a1), Uint8Array.of(mode)));
+const budget = ix('ComputeBudget111111111111111111111111111111', [], Uint8Array.of(2, 0, 0, 0, 0));
+const tx = (instructions, feePayer = PAYER) => ({ feePayer, instructions });
+const refuses = (t, re, tk = ticket) => assert.throws(() => checkCosign(L, { tx: t, ticket: tk, authority: A }), e => e.status === 400 && re.test(e.message));
+
+test('co-signs the launch as prepared', () => {
+  assert.equal(checkCosign(L, { tx: tx([budget, initIx(), swapIx(800_000_000)]), ticket, authority: A }), true);
+  assert.equal(checkCosign(L, { tx: tx([budget, initIx(), swap2Ix(500_000_000, 1, 0)]), ticket, authority: A }), true);
+  assert.equal(checkCosign(L, { tx: tx([initIx()]), ticket: { ...ticket, devLamports: 0 }, authority: A }), true);
+});
+test('refuses a bigger dev buy than prepared, or a second buy', () => {
+  refuses(tx([initIx(), swapIx(800_000_001)]), /bigger/);
+  refuses(tx([initIx(), swap2Ix(1, 900_000_000, 2)]), /bigger/);          // exact-out: amount_1 is the most it spends
+  refuses(tx([initIx(), swapIx(100), swapIx(100)]), /Only the dev/);
+  refuses(tx([initIx(), swapIx(1)]), /bigger/, { ...ticket, devLamports: 0 });
+});
+test('refuses unknown programs, other pool actions, and reset in any other role', () => {
+  refuses(tx([initIx(), ix(named('some router').toBase58(), [meta(PAYER, true, true)], Uint8Array.of(1))]), /program/);
+  refuses(tx([initIx(), ix(DBC_ID, [meta(PAYER, true, true)], Uint8Array.of(9, 9, 9, 9, 9, 9, 9, 9))]), /besides/);
+  refuses(tx([initIx({ authMeta: meta(A, true, true) })]), /creator/);          // writable: reset would be paying
+  refuses(tx([initIx(), ix('11111111111111111111111111111111', [meta(A, true, true), meta(PAYER)], Uint8Array.of(2))]), /shouldn’t/);
+  refuses(tx([initIx({ name: 'Other' })]), /changed/);
+  refuses(tx([initIx()], A), /fee payer/);
+  refuses(tx([initIx()], named('someone else')), /isn’t paid/);
+  refuses(tx([budget]), /isn’t a launch/);
+});
+test('reads the most a swap can spend', () => {
+  assert.equal(swapMaxIn(swapIx(123).data), 123n);
+  assert.equal(swapMaxIn(swap2Ix(7, 9, 0).data), 7n);
+  assert.equal(swapMaxIn(swap2Ix(7, 9, 1).data), 7n);
+  assert.equal(swapMaxIn(swap2Ix(7, 9, 2).data), 9n);
+});
+
+/* ---------- Metaplex ---------- */
+test('reads a metadata account and builds the rename and hand-over instructions', () => {
+  const dev = named('dev');
+  const acct = metadataAccount({ authority: A, mint: MINT, name: 'Night Train', symbol: 'NIGHT', uri: 'https://x/y.json', sellerFeeBps: 0 });
+  const md = decodeMetadata(L, acct);
+  assert.equal(md.name, 'Night Train'); assert.equal(md.symbol, 'NIGHT'); assert.equal(md.uri, 'https://x/y.json');
+  assert.ok(md.updateAuthority.equals(A)); assert.ok(md.mint.equals(MINT)); assert.equal(md.isMutable, true);
+  const r = renameIx(L, { metadata: named('md'), authority: A, current: md, name: 'Last Train', symbol: 'LAST', uri: 'https://x/z.json' });
+  assert.deepEqual([...r.data.subarray(0, 2)], [15, 1]);
+  assert.deepEqual([...r.data.subarray(-6)], [0, 0, 0, 0, 0, 0]);  // no creators, collection or uses; authority, sale flag, mutability kept
+  assert.equal(r.keys[1].isSigner, true);
+  const h = authorityIx(L, { metadata: named('md'), authority: A, newAuthority: dev });
+  assert.equal(h.data.length, 37);
+  assert.deepEqual([...h.data.subarray(0, 3)], [15, 0, 1]);
+  assert.deepEqual([...h.data.subarray(3, 35)], [...dev.toBytes()]);
+  assert.deepEqual([...h.data.subarray(35)], [0, 0]);
+});
+
+/* ---------- the rules and Stake bars ---------- */
+test('the launch rules', () => {
+  assert.equal(RULES.devMaxPct, 4);
+  assert.equal(RULES.feeBps, 100);                             // 1% on every trade
+  assert.equal(RULES.protocolPct, 20);                         // Meteora's cut of every fee
+  assert.equal(RULES.creatorPct, 38);                          // whole percents only: the closest to 30% of the whole fee
+  assert.equal((100 - RULES.protocolPct) * RULES.creatorPct / 100, 30.4);   // the dev's share of the whole fee
+  assert.equal(RULES.holdersPct, 40);
+  assert.ok(Math.abs(100 - RULES.protocolPct - (100 - RULES.protocolPct) * RULES.creatorPct / 100 - RULES.holdersPct - 9.6) < 1e-9);   // 9.6% buys and burns $RESET
+  assert.equal(Math.round(PUMP_START_SOL * 100) / 100, 27.96); // pump.fun: 30 SOL against 1.073B tokens, for 1B
+  assert.equal(RULES.startMcapSol, 55.92);                     // 2× pump.fun
+  assert.equal(RULES.migrationMcapSol, 540);
+  assert.equal(RULES.barUsd, 250);
+  assert.equal(RULES.windowH, 24);
+});
+test('every change needs a reason', () => {
+  assert.equal(cleanReason('  the   meta moved  '), 'the meta moved');
+  assert.equal(cleanReason('x'.repeat(300)).length, 140);
+  assert.throws(() => cleanReason(' a '), e => e.status === 400);
+  assert.throws(() => cleanReason(null), e => e.status === 400);
+});
+test('a vamp source has to be on Meteora', () => {
+  const mint = 'Coin111111111111111111111111111111111111111';
+  const pair = (dexId, chainId = 'solana', base = mint) => ({ chainId, dexId, baseToken: { address: base }, quoteToken: { address: 'So11111111111111111111111111111111111111112' } });
+  assert.ok(onMeteoraDex({ pairs: [pair('meteora')] }, mint));
+  assert.ok(onMeteoraDex({ pairs: [pair('pumpswap'), pair('meteoradbc')] }, mint));
+  assert.ok(!onMeteoraDex({ pairs: [pair('pumpswap'), pair('raydium')] }, mint));
+  assert.ok(!onMeteoraDex({ pairs: [pair('meteora', 'base')] }, mint));
+  assert.ok(!onMeteoraDex({ pairs: [pair('meteora', 'solana', 'Other11111111111111111111111111111111111111')] }, mint));
+  assert.ok(!onMeteoraDex(null, mint));
+});
+test('backing is priced in dollars', () => {
+  // 2,000,000 coins (6 decimals) at $0.0001 each = $200
+  assert.equal(backingUsd(2_000_000n * 10n ** 6n, 0.0001), 200);
+  assert.equal(backingUsd(1234567n, 1), 1.23);
+  assert.equal(backingUsd(10n ** 12n, null), null);           // no price, no pass
+  // a coin at 30 SOL market cap is 3e-8 SOL each
+  const sqrt = BigInt(Math.round(Math.sqrt(3e-8 * 1e3) * 2 ** 64));
+  assert.ok(Math.abs(priceSolFromSqrt(sqrt) * 1e9 - 30) < 1e-6);
+});
+test('dollar prices come from the deepest pool', () => {
+  const mint = 'Coin111111111111111111111111111111111111111';
+  const j = { pairs: [
+    { chainId: 'solana', baseToken: { address: mint }, quoteToken: { symbol: 'SOL' }, priceUsd: '0.00011', liquidity: { usd: 900 } },
+    { chainId: 'solana', baseToken: { address: mint }, quoteToken: { symbol: 'SOL' }, priceUsd: '0.0001', liquidity: { usd: 25000 } },
+    { chainId: 'bsc', baseToken: { address: mint }, quoteToken: { symbol: 'BNB' }, priceUsd: '9', liquidity: { usd: 1e9 } },
+  ] };
+  assert.equal(bestUsd(j, mint), 0.0001);
+  assert.equal(bestUsd(j, mint, /^(USDC|USDT)$/), null);
+  assert.equal(bestUsd(null, mint), null);
+});
+
+/* ---------- what works without the Solana libraries (env.js) ---------- */
+test('RESET_KEY is read and checked without the Solana libraries', () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const pub = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
+  const seed = Buffer.from(privateKey.export({ format: 'jwk' }).d, 'base64url');
+  const secret = Buffer.concat([seed, pub]);
+  const before = process.env.RESET_KEY;
+  try {
+    process.env.RESET_KEY = b58encode(secret);                       // the way Phantom exports it
+    assert.equal(resetKey().address, b58encode(pub));
+    assert.deepEqual([...resetKey().secret], [...secret]);
+    process.env.RESET_KEY = JSON.stringify([...secret]);            // the [1,2,...] form
+    assert.equal(resetKey().address, b58encode(pub));
+    const wrong = Buffer.from(secret); wrong[40] ^= 1;               // a public half that doesn't match the seed
+    process.env.RESET_KEY = b58encode(wrong);
+    assert.equal(resetKey(), null);
+    assert.match(setup().reason, /isn’t a valid private key/);
+    process.env.RESET_KEY = 'not a key';
+    assert.equal(resetKey(), null);
+    process.env.RESET_KEY = '';
+    assert.equal(resetKey(), null);
+    assert.match(setup().reason, /Add RESET_KEY/);
+  } finally { if (before === undefined) delete process.env.RESET_KEY; else process.env.RESET_KEY = before; }
+});
+
+test('an address is base58 for exactly 32 bytes', () => {
+  assert.ok(isAddress('So11111111111111111111111111111111111111112'));
+  assert.ok(isAddress(b58encode(crypto.randomBytes(32))));
+  assert.ok(!isAddress(b58encode(crypto.randomBytes(31))));
+  assert.ok(!isAddress('So1111111111111111111111111111111111111111O'));   // O isn't base58
+  assert.ok(!isAddress(42));
+});
+
+test('when the Solana code fails to load, that is the first thing setup says', () => {
+  const st = setup('The server couldn’t load its Solana code (boom).');
+  assert.equal(st.launch, false);
+  assert.equal(st.stake, false);
+  assert.match(st.reason, /boom/);
+});
+
+test('the coin list, uploads and the RPC pass-through never load the Solana libraries', () => {
+  const api = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'api');
+  const seen = new Set();
+  const walk = file => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const src = fs.readFileSync(file, 'utf8');
+    for (const [, spec] of src.matchAll(/^import\s[^;]*?from\s+'([^']+)'/gm)) {
+      if (spec.startsWith('.')) { assert.ok(!/sol\.js$/.test(spec), `${path.basename(file)} imports ${spec}`); walk(path.join(path.dirname(file), spec)); }
+      else assert.ok(['crypto', 'fs', 'path', 'url'].includes(spec), `${path.basename(file)} imports ${spec}`);
+    }
+  };
+  for (const r of ['coins.js', 'meta.js', 'rpc.js', 'config.js', 'launch.js', 'proposals.js', 'admin.js']) walk(path.join(api, r));
+  assert.ok(seen.size > 6);
+});
+
+/* ---------- the admin panel ---------- */
+function withEnv(vars, fn) {
+  const before = Object.fromEntries(Object.keys(vars).map(k => [k, process.env[k]]));
+  for (const [k, v] of Object.entries(vars)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  try { return fn(); } finally { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+}
+
+test('the admin password and sessions', () => withEnv({ ADMIN_PASSWORD: 'correct horse battery', SESSION_SECRET: undefined }, () => {
+  assert.ok(passwordOk('correct horse battery'));
+  assert.ok(!passwordOk('correct horse batter'));
+  assert.ok(!passwordOk(''));
+  const now = Date.now(), tok = makeSession(now);
+  assert.ok(validSession(tok, now + 60_000));
+  assert.ok(!validSession(tok, now + 13 * 3600_000), 'a session ends after 12 hours');
+  assert.ok(!validSession(tok.slice(0, -2) + 'AA', now), 'a changed token is refused');
+  assert.ok(!validSession('', now));
+  process.env.ADMIN_PASSWORD = 'a new password';
+  assert.ok(!validSession(tok, now + 60_000), 'changing the password logs everyone out');
+  delete process.env.ADMIN_PASSWORD;
+  assert.ok(!passwordOk(''), 'no password set means no log-in at all');
+  assert.ok(!validSession(makeSession(now), now));
+}));
+
+test('wallet lists from the panel', () => {
+  const a = b58encode(crypto.randomBytes(32)), b = b58encode(crypto.randomBytes(32));
+  assert.deepEqual(parseWallets(`${a}\n${b}, ${a}\n\n`), [a, b]);
+  assert.deepEqual(parseWallets(''), []);
+  assert.throws(() => parseWallets(`${a}\nnope`), e => e.status === 400 && /nope/.test(e.message));
+});
+
+function solanaKey() {                                   // a real key in Phantom's export format
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  return b58encode(Buffer.concat([Buffer.from(privateKey.export({ format: 'jwk' }).d, 'base64url'), Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url')]));
+}
+test('settings saved in the panel replace Vercel’s, one by one', () => withEnv({ OPEN: undefined, ALLOWED_WALLETS: undefined, HOUSE_MINT: undefined, RESET_KEY: solanaKey(), GITHUB_TOKEN: 't' }, () => {
+  const a = b58encode(crypto.randomBytes(32)), m = b58encode(crypto.randomBytes(32));
+  process.env.ALLOWED_WALLETS = a;
+  let set = merge({});
+  assert.deepEqual([set.open, set.allowed, set.houseMint, set.from.open], [false, [a], '', 'vercel']);
+  set = merge({ open: true });
+  assert.equal(set.open, true);
+  assert.deepEqual(set.allowed, [a], 'the list still comes from Vercel');
+  set = merge({ allowed: [], houseMint: m, hidden: [m, 'junk'] });
+  assert.deepEqual([set.allowed, set.houseMint, set.hidden, set.from.allowed], [[], m, [m], 'panel']);
+  assert.equal(setup('', set).launch, false);
+  assert.match(setup('', set).reason, /isn’t open yet/);
+  assert.throws(() => gate(a, set), e => e.status === 503);
+  assert.doesNotThrow(() => gate(b58encode(crypto.randomBytes(32)), merge({ open: true })));
+  process.env.OPEN = '1';
+  assert.equal(envSettings().open, true);
+  assert.equal(merge({ open: false }).open, false, 'closing it in the panel wins over OPEN=1');
+}));
+
+/* ---------- calls from the pages on GitHub Pages ---------- */
+function preflight(handler, asked) {
+  return new Promise(resolve => {
+    const headers = {};
+    const res = { statusCode: 200, setHeader: (k, v) => { headers[k.toLowerCase()] = v; }, end: () => resolve({ status: res.statusCode, headers }) };
+    handler({ method: 'OPTIONS', url: '/', headers: { 'access-control-request-headers': asked } }, res);
+  });
+}
+test('the pages on another domain may send web3.js’s own header', async () => {
+  const api = route(async () => { throw new Error('not reached'); });
+  const r = await preflight(api, 'content-type,solana-client');
+  assert.equal(r.status, 204);
+  assert.equal(r.headers['access-control-allow-origin'], '*');
+  assert.equal(r.headers['access-control-allow-headers'], 'content-type, solana-client');
+  assert.equal(r.headers['access-control-max-age'], '7200');
+  assert.equal(allowHeaders(''), 'Content-Type, solana-client');
+  assert.equal(allowHeaders('x-ok, bad header\r\nInjected: 1'), 'x-ok');
+  const admin = route(async () => {}, { cors: false });
+  const a = await preflight(admin, 'content-type');
+  assert.equal(a.headers['access-control-allow-origin'], undefined, 'the admin panel only answers its own page');
+});
+
+/* ---------- the owner's buyback & burn share ---------- */
+test('the owner’s share is 9.6% of every fee, and the holders’ 40% is never touched', () => {
+  // HEETLA on Dec 7: fees of 40,497,001 lamports in all (Meteora 8,099,399; trading 32,397,602)
+  const heetla = { partnerNow: 20_086_515n, totalTrading: 32_397_602n };
+  let s = ownerShare(heetla);
+  assert.equal(s.yours, 3_887_713n);                          // 9.6% of 40,497,001, to the lamport
+  assert.equal(s.reserved, 16_198_802n);                      // the holders' 40%
+  // after claiming it, nothing more is the owner's, even though reset's side still holds the holders' part
+  s = ownerShare({ partnerNow: 16_198_802n, totalTrading: 32_397_602n, partnerClaimed: 3_887_713n });
+  assert.equal(s.yours, 0n);
+  // the same if the record of that claim was lost: the pool's own running total covers it, give or take Meteora's
+  // rounding (under a lamport per trade)
+  s = ownerShare({ partnerNow: 16_198_802n, totalTrading: 32_397_602n, partnerClaimed: 0n });
+  assert.ok(s.yours <= 1n, `${s.yours}`);
+  // more trading after the claim: only 12/62 of the new partner fees are the owner's
+  s = ownerShare({ partnerNow: 16_198_802n + 6_200n, totalTrading: 32_397_602n + 10_000n, partnerClaimed: 3_887_713n });
+  assert.equal(s.yours, 1_200n);
+  // reset's side of a block0 tax is all the owner's
+  s = ownerShare({ partnerNow: 1_000_000n + 6_200n, totalTrading: 1_000_000n * 100n / 62n + 10_000n, block0Partner: 1_000_000n });
+  assert.equal(s.yours, 1_000_000n + 1_200n);
+  // never more than what's in the bucket, never below zero
+  assert.equal(ownerShare({ partnerNow: 0n, totalTrading: 0n }).yours, 0n);
+  assert.equal(ownerShare({ partnerNow: 5n, totalTrading: 1_000_000n }).yours, 0n);
+});

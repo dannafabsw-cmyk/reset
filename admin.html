@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>reset · Admin</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/flap.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="assets/reset.css">
+<style>
+  /* the admin panel: a setup checklist, two settings cards and the coin list, on the site's own paper and rules */
+  .adm-login { max-width: 420px; }
+  .adm-login .btn { margin-top: 4px; }
+  .adm-checks { list-style: none; margin: 0; padding: 0; }
+  .adm-checks li { display: grid; grid-template-columns: 8px 190px minmax(0, 1fr) 64px; gap: 16px; align-items: start; padding: 15px 0; border-bottom: 1px solid var(--line); }
+  .adm-checks .dot { margin-top: 7px; }
+  .dot.red { background: var(--red); }
+  .adm-checks b { font-weight: 600; }
+  .adm-checks .txt { color: var(--ink2); font-size: 14.5px; overflow-wrap: anywhere; }
+  .adm-checks .txt .rec-line { display: block; margin-top: 4px; font: 400 13px var(--mono); color: var(--ink); }
+  .adm-checks .st { text-align: right; }
+  .adm-checks .st.ok { color: var(--green); }
+  .adm-checks .st.warn { color: var(--amber-d); }
+  .adm-checks .st.bad { color: var(--red); }
+  .adm-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 40px; }
+  .adm-cols .panel h3 { margin-bottom: 14px; }
+  .adm-opt { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 15px; cursor: pointer; }
+  .adm-opt input { flex: none; width: 16px; height: 16px; accent-color: var(--ink); margin: 0; }
+  .adm-opts { margin-bottom: 14px; }
+  .adm-area { font: 400 13px/1.6 var(--mono); resize: vertical; min-height: 92px; }
+  .adm-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+  .adm-cols .hint:empty { display: none; }
+  .adm-cols .hint + .adm-btns, .adm-cols .field + .adm-btns { margin-top: 14px; }
+  .adm-coin { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 100px minmax(0, 1fr) 128px; gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .adm-coin.head-row { padding: 0 0 10px; }
+  .adm-coin.off { background: repeating-linear-gradient(135deg, transparent 0 9px, rgba(17,18,20,.035) 9px 10px); }
+  .adm-coin .nm { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .adm-coin .nm b { font-weight: 600; white-space: nowrap; }
+  .adm-coin .nm span { color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .adm-coin a { font: 400 13px var(--mono); text-decoration: none; color: var(--ink); }
+  .adm-coin a:hover { text-decoration: underline; }
+  .adm-coin .when { font: 400 13px var(--mono); color: var(--ink2); }
+  .adm-coin .tag { font: 400 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--red); }
+  .adm-coin .btn { justify-self: end; width: 116px; }
+  #server { text-transform: none; letter-spacing: .02em; }
+  .adm-lede { margin: 0 0 6px; max-width: 70ch; color: var(--ink2); font-size: 14.5px; }
+  .adm-to { margin: 0 0 18px; font: 400 13px/1.6 var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
+  .adm-to a { color: var(--ink); }
+  .adm-fee { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, minmax(0, 150px)); gap: 16px; align-items: baseline; padding: 11px 0; border-bottom: 1px solid var(--line); font: 400 13.5px var(--mono); }
+  .adm-fee > :not(:first-child) { text-align: right; }
+  .adm-fee b { font: 600 14px var(--sans); }
+  .adm-fee .yours { color: var(--ink); font-weight: 600; }
+  .adm-fee.head-row { padding: 0 0 10px; font: 400 11.5px/1.35 var(--mono); }
+  .adm-fee.pay { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 130px)) minmax(0, 270px); }
+  .adm-fee .yours.bad { color: var(--red, #b42318); font: 400 13px/1.45 var(--sans); }
+  .adm-fee .yours a { color: inherit; }
+  .adm-claim { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 18px; }
+  .adm-claim .hint { margin: 0; max-width: 60ch; }
+  .adm-log { list-style: none; margin: 14px 0 0; padding: 0; font: 400 13px/1.9 var(--mono); color: var(--ink2); }
+  .adm-log a { color: var(--ink); }
+  #dash > section:first-child .sec-h { margin-top: 8px; }
+  .adm-coin .nm .tag { flex: none; overflow: visible; }
+  @media (max-width: 760px) {
+    .adm-cols { grid-template-columns: minmax(0, 1fr); }
+    .adm-checks li { grid-template-columns: 8px minmax(0, 1fr) 56px; row-gap: 6px; }
+    .adm-checks .st { grid-column: 3; grid-row: 1; }
+    .adm-checks .txt { grid-column: 2 / -1; grid-row: 2; }
+    .adm-coin { grid-template-columns: minmax(0, 1fr) auto; }
+    .adm-coin .when, .adm-coin .dev, .adm-coin.head-row { display: none; }
+    .adm-coin .ca { grid-row: 2; }
+    .adm-fee { grid-template-columns: minmax(0, 1fr) auto; }
+    .adm-fee.pay { grid-template-columns: auto minmax(0, 1fr); }
+    .adm-fee .pool, .adm-fee .hold, .adm-fee.head-row { display: none; }
+  }
+</style>
+</head>
+<body data-page="admin">
+<header class="top">
+  <div class="pill">
+    <a class="brand" href="index.html" aria-label="reset, the site"><span class="flap sm" data-flap="RESET" aria-label="RESET"><span class="t"><span>R</span></span><span class="t"><span>E</span></span><span class="t"><span>S</span></span><span class="t"><span>E</span></span><span class="t"><span>T</span></span></span></a>
+    <nav aria-label="Admin">
+      <a href="index.html">Open the site</a>
+    </nav>
+    <button class="wallet" id="logout" type="button" hidden>Log out</button>
+  </div>
+</header>
+<div class="note-bar" id="note" hidden><div></div></div>
+
+<main class="wrap">
+  <section class="head">
+    <div class="crumb lbl"><a href="index.html">reset</a><span>/</span><span>admin</span></div>
+    <h1>Admin.</h1>
+    <p class="sub">Setup, who can launch, $RESET’s CA and which coins show on Explore.</p>
+  </section>
+
+  <form class="panel adm-login" id="login" hidden>
+    <label class="field"><span class="lab">Password</span><input class="input" id="pw" type="password" autocomplete="current-password" required></label>
+    <button class="btn dark block" id="go" type="submit">Log in</button>
+    <p class="hint" id="loginMsg" aria-live="polite"></p>
+  </form>
+
+  <div id="dash" hidden>
+    <section aria-labelledby="h-setup">
+      <div class="sec-h"><h2 class="lbl ink" id="h-setup"><span class="sq green"></span>Setup</h2><span class="lbl" id="server"></span></div>
+      <ul class="adm-checks" id="checks"></ul>
+    </section>
+
+    <div class="adm-cols">
+      <form class="panel" id="launches" aria-labelledby="h-launch">
+        <h3 class="lbl ink" id="h-launch">Who can launch</h3>
+        <div class="adm-opts" role="radiogroup" aria-labelledby="h-launch">
+          <label class="adm-opt"><input type="radio" name="who" value="open"> Everyone</label>
+          <label class="adm-opt"><input type="radio" name="who" value="list"> Only these wallets</label>
+        </div>
+        <label class="field"><span class="lab">Wallets <span class="optl">one per line</span></span><textarea class="area adm-area" id="allowed" rows="4" spellcheck="false" autocomplete="off"></textarea></label>
+        <p class="hint" id="launchFrom"></p>
+        <div class="adm-btns"><button class="btn dark" type="submit">Save</button></div>
+        <p class="hint" id="launchMsg" aria-live="polite"></p>
+      </form>
+
+      <form class="panel" id="house" aria-labelledby="h-house">
+        <h3 class="lbl ink" id="h-house">$RESET</h3>
+        <label class="field"><span class="lab">CA</span><input class="input" id="houseMint" spellcheck="false" autocomplete="off" placeholder="Paste it once $RESET is live"></label>
+        <p class="hint" id="houseFrom"></p>
+        <div class="adm-btns"><button class="btn dark" type="submit">Save</button><button class="btn line" type="button" id="houseClear">Clear</button></div>
+        <p class="hint" id="houseMsg" aria-live="polite"></p>
+      </form>
+    </div>
+
+    <section aria-labelledby="h-pay">
+      <div class="sec-h"><h2 class="lbl ink" id="h-pay"><span class="sq green"></span>Holder payouts</h2><span class="lbl" id="payWhen"></span></div>
+      <p class="adm-lede">The holders’ 40% of every fee, paid in wrapped SOL every hour by the payout bot on Railway to each wallet that held $20 or more of the coin all hour, once it’s owed $3. The dev and reset’s own wallets are left out.</p>
+      <form id="payMode">
+        <div class="adm-opts" role="radiogroup" aria-label="Holder payouts">
+          <label class="adm-opt"><input type="radio" name="pay" value="off"> Off</label>
+          <label class="adm-opt"><input type="radio" name="pay" value="test"> Test: work out each hour’s payouts and show them here, send nothing</label>
+          <label class="adm-opt"><input type="radio" name="pay" value="on"> On: claim the holders’ 40% and pay it out every hour</label>
+        </div>
+        <div class="adm-btns"><button class="btn dark" type="submit">Save</button></div>
+        <p class="hint" id="payMsg" aria-live="polite"></p>
+      </form>
+      <p class="adm-to" id="payWallet"></p>
+      <div id="payRows"></div>
+    </section>
+
+    <section aria-labelledby="h-fees">
+      <div class="sec-h"><h2 class="lbl ink" id="h-fees"><span class="sq"></span>Buyback &amp; burn</h2><span class="lbl" id="feeTotal"></span></div>
+      <p class="adm-lede">Your 10% of every trade’s fee (9.6% exactly), plus reset’s side of any block0 tax. It builds up in each coin’s pool until you claim it here. The holders’ 40% is never touched here: the payout bot pays that out (Holder payouts, above).</p>
+      <p class="adm-to" id="feeTo"></p>
+      <div id="feeRows"></div>
+      <div class="adm-claim">
+        <button class="btn dark" id="claimBtn" type="button" disabled>Claim</button>
+        <p class="hint" id="claimMsg" aria-live="polite">Coins with less than 0.0001 SOL for you wait for a later claim: each claim costs about 0.00001 SOL. Up to 4 coins per press.</p>
+      </div>
+      <ul class="adm-log" id="claimLog"></ul>
+    </section>
+
+    <section aria-labelledby="h-coins">
+      <div class="sec-h"><h2 class="lbl ink" id="h-coins"><span class="sq"></span>Coins</h2><span class="lbl" id="coinCount"></span></div>
+      <div id="coins"></div>
+      <div class="empty" id="noCoins" hidden><b>No coins yet.</b><span>Coins launched on reset show up here.</span></div>
+    </section>
+  </div>
+</main>
+
+<script type="module" src="js/admin.js"></script>
+</body>
+</html>

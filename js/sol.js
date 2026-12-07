@@ -1,0 +1,307 @@
+/* The Solana side of the pages. Nothing secret lives here: every transaction the page sends is signed by the
+   connected wallet (launch transactions are built and co-signed by our server first, see /api/launch).
+   Coin info is Metaplex Token Metadata; coins trade on Meteora's Dynamic Bonding Curve (DBC). */
+
+export const W3_URL = 'https://esm.sh/@solana/web3.js@1.99.0';
+export const DBC_URL = 'https://esm.sh/@meteora-ag/dynamic-bonding-curve-sdk@2.0.1?deps=@solana/web3.js@1.99.0';
+export const BN_URL = 'https://esm.sh/bn.js@5.2.1';
+export const WSOL = 'So11111111111111111111111111111111111111112';
+export const MPL_ID = 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s';
+export const LIMITS = { name: 32, symbol: 10, uri: 200, desc: 500 };
+export const SUPPLY = 1_000_000_000;
+
+let libsP = null;
+export function loadLibs() {
+  if (!libsP) libsP = Promise.all([import(W3_URL), import(DBC_URL), import(BN_URL)])
+    .then(([w3, dbc, bn]) => ({ w3, dbc, BN: bn.default || bn.BN || bn }))
+    .catch(e => { libsP = null; throw e; });
+  return libsP;
+}
+
+/* ---------- bytes ---------- */
+const te = new TextEncoder();
+export const byteLen = s => te.encode(s).length;
+function cat(...parts) { const n = parts.reduce((a, p) => a + p.length, 0); const o = new Uint8Array(n); let i = 0; for (const p of parts) { o.set(p, i); i += p.length; } return o; }
+function bstr(s) { const b = te.encode(s); const o = new Uint8Array(4 + b.length); new DataView(o.buffer).setUint32(0, b.length, true); o.set(b, 4); return o; }
+function u16(n) { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, n, true); return b; }
+function u32(n) { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n, true); return b; }
+function u64(n) { const b = new Uint8Array(8); new DataView(b.buffer).setBigUint64(0, BigInt(n), true); return b; }
+export function b64(bytes) { let s = ''; const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); }
+export function unb64(s) { const bin = atob(s); const o = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i); return o; }
+export async function sha256hex(str) {
+  if (!globalThis.crypto || !crypto.subtle) throw new Error('Open this page over https, not a plain http address.');
+  const h = await crypto.subtle.digest('SHA-256', te.encode(str)); return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+/* ---------- coin info (Metaplex metadata) ---------- */
+export function metadataPda(w3, mint) {
+  const id = new w3.PublicKey(MPL_ID);
+  return w3.PublicKey.findProgramAddressSync([te.encode('metadata'), id.toBytes(), new w3.PublicKey(mint).toBytes()], id)[0];
+}
+
+export function decodeMetadata(w3, data) {
+  const b = data instanceof Uint8Array ? data : new Uint8Array(data);
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let o = 0;
+  const u8 = () => b[o++];
+  const pk = () => { const p = new w3.PublicKey(b.slice(o, o + 32)); o += 32; return p; };
+  const str = () => { const n = dv.getUint32(o, true); o += 4; const s = new TextDecoder().decode(b.slice(o, o + n)).replace(/\0+$/, ''); o += n; return s; };
+  const key = u8(), updateAuthority = pk(), mint = pk();
+  const name = str(), symbol = str(), uri = str();
+  const sellerFeeBps = dv.getUint16(o, true); o += 2;
+  let creators = null;
+  if (u8()) { const n = dv.getUint32(o, true); o += 4; creators = []; for (let i = 0; i < n; i++) creators.push({ address: pk(), verified: u8() === 1, share: u8() }); }
+  const primarySale = u8() === 1, isMutable = u8() === 1;
+  let collection = null, uses = null;
+  try {
+    if (u8()) o += 1;                                   // edition nonce
+    if (u8()) o += 1;                                   // token standard
+    if (u8()) collection = { verified: u8() === 1, key: pk() };
+    if (u8()) { uses = { useMethod: u8(), remaining: dv.getBigUint64(o, true), total: dv.getBigUint64(o + 8, true) }; o += 16; }
+  } catch { /* older accounts can end early */ }
+  return { key, updateAuthority, mint, name, symbol, uri, sellerFeeBps, creators, primarySale, isMutable, collection, uses };
+}
+
+export async function readCoin(w3, conn, mint) {
+  const pda = metadataPda(w3, mint);
+  const info = await conn.getAccountInfo(pda);
+  if (!info) return null;
+  return { pda, ...decodeMetadata(w3, info.data) };
+}
+
+/* many coins at once: one getMultipleAccounts call per 100 */
+export async function readCoins(w3, conn, mints) {
+  const out = new Map();
+  for (let i = 0; i < mints.length; i += 100) {
+    const chunk = mints.slice(i, i + 100);
+    const infos = await conn.getMultipleAccountsInfo(chunk.map(m => metadataPda(w3, m)));
+    infos.forEach((inf, k) => { if (inf) { try { out.set(chunk[k], decodeMetadata(w3, inf.data)); } catch { /* skip unreadable */ } } });
+  }
+  return out;
+}
+
+/* the off-chain info file: { name, symbol, description, image, ... } */
+const infoCache = new Map();
+export async function fetchInfo(uri, fetchImpl = fetch) {
+  if (!uri || !/^https:\/\//.test(uri)) return {};
+  if (!infoCache.has(uri)) infoCache.set(uri, fetchImpl(uri).then(r => r.ok ? r.json() : {}).catch(() => ({})));
+  const j = await infoCache.get(uri);
+  return j && typeof j === 'object' ? j : {};
+}
+
+/* Update Metadata Accounts v2 (instruction 15). Keeps royalty, creators, collection and uses as they are, and leaves
+   the update authority, primary-sale flag and mutability unchanged. */
+export function renameIx(w3, { metadata, authority, current, name, symbol, uri }) {
+  const parts = [Uint8Array.of(15), Uint8Array.of(1), bstr(name), bstr(symbol), bstr(uri), u16(current.sellerFeeBps || 0)];
+  if (current.creators && current.creators.length) {
+    parts.push(Uint8Array.of(1), u32(current.creators.length));
+    for (const c of current.creators) parts.push(c.address.toBytes(), Uint8Array.of(c.verified ? 1 : 0, c.share));
+  } else parts.push(Uint8Array.of(0));
+  if (current.collection) parts.push(Uint8Array.of(1, current.collection.verified ? 1 : 0), current.collection.key.toBytes());
+  else parts.push(Uint8Array.of(0));
+  if (current.uses) parts.push(Uint8Array.of(1, current.uses.useMethod), u64(current.uses.remaining), u64(current.uses.total));
+  else parts.push(Uint8Array.of(0));
+  parts.push(Uint8Array.of(0), Uint8Array.of(0), Uint8Array.of(0));
+  return new w3.TransactionInstruction({
+    programId: new w3.PublicKey(MPL_ID),
+    keys: [{ pubkey: metadata, isSigner: false, isWritable: true }, { pubkey: authority, isSigner: true, isWritable: false }],
+    data: cat(...parts),
+  });
+}
+
+export async function buildRename({ w3, conn, wallet, mint, name, symbol, uri }) {
+  const cur = await readCoin(w3, conn, mint);
+  if (!cur) throw new Error('No coin info found at that address.');
+  if (!cur.isMutable) throw new Error('This coin’s info is locked for good, so nobody can change it.');
+  if (!cur.updateAuthority.equals(wallet)) throw new Error('Only the dev’s wallet can rename this coin. Connect that wallet.');
+  const tx = new w3.Transaction().add(renameIx(w3, { metadata: cur.pda, authority: wallet, current: cur, name, symbol, uri }));
+  return { tx, current: cur };
+}
+
+/* ---------- the curve: progress and price, straight from the pool ---------- */
+export function priceFromSqrt(sqrtPrice, baseDec = 6, quoteDec = 9) {
+  const q = BigInt(sqrtPrice.toString());
+  const whole = Number(q >> 64n) + Number(q & ((1n << 64n) - 1n)) / 2 ** 64;
+  return whole * whole * 10 ** (baseDec - quoteDec);        // SOL per coin
+}
+
+export async function readPools(d, conn, pools) {
+  const client = new d.DynamicBondingCurveClient(conn, 'confirmed');
+  const out = new Map();
+  await Promise.all(pools.map(async addr => {
+    try {
+      const r = await client.state.getPool(addr);
+      const ps = r && (r.poolState || r);
+      if (!ps || !ps.config) return;
+      const cfg = await cachedConfig(client, ps.config);
+      const thr = Number(cfg.migrationQuoteThreshold.toString());
+      const raised = Number(ps.quoteReserve.toString());
+      const migrated = !!(ps.isMigrated && Number(ps.isMigrated));
+      const priceSol = priceFromSqrt(ps.sqrtPrice);
+      out.set(String(addr), {
+        raisedSol: raised / 1e9, thresholdSol: thr / 1e9,
+        curvePct: migrated ? 100 : Math.min(100, thr ? raised / thr * 100 : 0),
+        migrated, priceSol, mcapSol: priceSol * SUPPLY, creator: ps.creator ? ps.creator.toBase58() : '',
+        creatorQuoteFee: BigInt(ps.creatorQuoteFee ? ps.creatorQuoteFee.toString() : '0'),   // unclaimed trading fees, in lamports
+      });
+    } catch { /* a pool we can't read yet just shows dashes */ }
+  }));
+  return out;
+}
+
+/* 24h volume and market cap from DexScreener's public API, 30 coins per call. Used for Trending, and for the price
+   after a coin graduates to its Meteora pool. */
+export async function dexStats(mints, fetchImpl = fetch) {
+  const out = new Map();
+  for (let i = 0; i < mints.length; i += 30) {
+    const chunk = mints.slice(i, i + 30);
+    const j = await fetchImpl(`https://api.dexscreener.com/latest/dex/tokens/${chunk.join(',')}`).then(r => r.json()).catch(() => ({}));
+    for (const p of j.pairs || []) {
+      const m = p.chainId === 'solana' && p.baseToken && p.baseToken.address;
+      if (!m || !chunk.includes(m)) continue;
+      const liq = (p.liquidity && p.liquidity.usd) || 0;
+      const cur = out.get(m) || { vol24Usd: 0, mcapUsd: null, priceUsd: null, liq: -1 };
+      cur.vol24Usd += Number(p.volume && p.volume.h24) || 0;
+      if (liq > cur.liq) { cur.liq = liq; cur.mcapUsd = Number(p.marketCap || p.fdv) || null; cur.priceUsd = Number(p.priceUsd) || null; }
+      out.set(m, cur);
+    }
+  }
+  return out;
+}
+
+/* The dev claims the coin's trading fees (paid in SOL). Same call reset's server makes for the block0 tax. */
+export async function buildClaim({ d, BN, w3, conn, wallet, pool, lamports }) {
+  const client = new d.DynamicBondingCurveClient(conn, 'confirmed');
+  const t = await client.creator.claimCreatorTradingFee({
+    creator: wallet, payer: wallet, receiver: wallet, pool: new w3.PublicKey(pool),
+    maxBaseAmount: new BN(0), maxQuoteAmount: new BN(String(lamports)),
+  });
+  return new w3.Transaction().add(...t.instructions);
+}
+const cfgCache = new Map();
+function cachedConfig(client, key) {
+  const k = key.toBase58();
+  if (!cfgCache.has(k)) cfgCache.set(k, client.state.getPoolConfig(key).catch(e => { cfgCache.delete(k); throw e; }));
+  return cfgCache.get(k);
+}
+
+/* SOL in dollars, from DexScreener's public API (cached for a minute) */
+let solP = null, solAt = 0;
+export function solUsd(fetchImpl = fetch) {
+  if (solP && Date.now() - solAt < 60_000) return solP;
+  solAt = Date.now();
+  solP = fetchImpl(`https://api.dexscreener.com/latest/dex/tokens/${WSOL}`).then(r => r.json()).then(j => {
+    const ps = (j.pairs || []).filter(p => p.chainId === 'solana' && p.baseToken && p.baseToken.address === WSOL && /^(USDC|USDT)$/.test(p.quoteToken && p.quoteToken.symbol) && Number(p.priceUsd) > 0);
+    ps.sort((a, b) => ((b.liquidity && b.liquidity.usd) || 0) - ((a.liquidity && a.liquidity.usd) || 0));
+    return ps.length ? Number(ps[0].priceUsd) : null;
+  }).catch(() => null);
+  return solP;
+}
+
+/* ---------- sending ---------- */
+export async function waitFor(conn, sig, raw, lastValidBlockHeight) {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  for (let i = 0; i < 60; i++) {
+    await sleep(2000);
+    const st = (await conn.getSignatureStatuses([sig])).value[0];
+    if (st && st.err) throw new Error('The transaction failed on-chain: ' + JSON.stringify(st.err));
+    if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) return;
+    if (i % 3 === 2) {
+      const h = await conn.getBlockHeight('confirmed').catch(() => 0);
+      if (lastValidBlockHeight && h > lastValidBlockHeight) throw new Error('The transaction expired before it landed. Nothing was spent; try again.');
+      conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
+    }
+  }
+  throw new Error('Still not confirmed after 2 minutes. Check the transaction link before trying again.');
+}
+
+/* A transaction we build here: add a compute budget, a fresh blockhash, then the wallet signs it. */
+export async function signAndSend({ w3, conn, provider, wallet, tx, signers = [], units = 200_000, microLamports = 200_000, onStatus = () => {} }) {
+  tx.instructions.unshift(w3.ComputeBudgetProgram.setComputeUnitLimit({ units }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }));
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
+  tx.feePayer = wallet; tx.recentBlockhash = blockhash;
+  onStatus('Approve it in your wallet…');
+  const fromWallet = await provider.signTransaction(tx);
+  const signed = w3.Transaction.from(fromWallet.serialize({ requireAllSignatures: false, verifySignatures: false }));
+  if (signers.length) signed.partialSign(...signers);
+  const raw = signed.serialize();
+  onStatus('Sending…');
+  const sig = await conn.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 5 });
+  onStatus('Waiting for the network to confirm…', sig);
+  await waitFor(conn, sig, raw, lastValidBlockHeight);
+  return sig;
+}
+
+/* The launch: the wallet approves both transactions at once, we add the keys made in this browser (the new coin's
+   mint and its config), reset co-signs the second one last (as the pool's creator), then both go out in order. */
+export async function signLaunch({ w3, conn, provider, txs, signers = [], cosign, onStatus = () => {} }) {
+  const list = txs.map(t => w3.Transaction.from(unb64(t.tx)));
+  onStatus(`Approve the ${list.length} launch transactions in your wallet…`);
+  const fromWallet = provider.signAllTransactions ? await provider.signAllTransactions(list) : await Promise.all(list.map(t => provider.signTransaction(t)));
+  const signed = fromWallet.map(t => w3.Transaction.from(t.serialize({ requireAllSignatures: false, verifySignatures: false })));
+  for (const s of signed) {
+    const mine = signers.filter(k => s.signatures.some(x => x.publicKey.equals(k.publicKey)));
+    if (mine.length) s.partialSign(...mine);
+  }
+  for (let i = 0; i < signed.length; i++) {
+    if (!txs[i].cosign) continue;
+    onStatus('Getting reset’s signature…');
+    signed[i] = w3.Transaction.from(unb64(await cosign(b64(signed[i].serialize({ requireAllSignatures: false, verifySignatures: false })))));
+  }
+  const sigs = [];
+  for (let i = 0; i < signed.length; i++) {
+    const raw = signed[i].serialize();
+    onStatus(`Sending ${i + 1} of ${signed.length}…`);
+    const sig = await conn.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 5 });
+    onStatus('Waiting for the network to confirm…', sig);
+    await waitFor(conn, sig, raw, txs[i].lastValidBlockHeight);
+    sigs.push(sig);
+  }
+  return sigs;
+}
+
+/* Launch tickets are kept in this browser until the coin is settled, so a closed tab can finish later. */
+const TK = 'reset.tickets';
+export function keepTicket(mint, ticket, sig) {
+  try { const all = JSON.parse(localStorage.getItem(TK) || '{}'); all[mint] = { ticket, sig: sig || all[mint]?.sig || null, t: Date.now() }; localStorage.setItem(TK, JSON.stringify(all)); } catch { /* private mode */ }
+}
+export function ticketFor(mint) { try { return JSON.parse(localStorage.getItem(TK) || '{}')[mint] || null; } catch { return null; } }
+export function dropTicket(mint) { try { const all = JSON.parse(localStorage.getItem(TK) || '{}'); delete all[mint]; localStorage.setItem(TK, JSON.stringify(all)); } catch { /* ignore */ } }
+
+/* ---------- picture + info upload (stored by /api/meta, signed by the wallet) ---------- */
+export async function prepImage(file) {
+  const ok = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  if (!ok.includes(file.type)) throw new Error('Use a PNG, JPG, WebP or GIF picture.');
+  const toB64 = async blob => b64(new Uint8Array(await blob.arrayBuffer()));
+  if (file.type === 'image/gif') {
+    if (file.size > 2_000_000) throw new Error('That GIF is over 2 MB. Use a smaller one.');
+    return { mime: 'image/gif', base64: await toB64(file) };
+  }
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * s)); c.height = Math.max(1, Math.round(bmp.height * s));
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  let mime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+  let blob = await new Promise(r => c.toBlob(r, mime, 0.9));
+  if (blob.size > 2_000_000) { mime = 'image/jpeg'; blob = await new Promise(r => c.toBlob(r, mime, 0.85)); }
+  return { mime, base64: await toB64(blob) };
+}
+
+export async function signText(provider, text) {
+  const out = await provider.signMessage(te.encode(text), 'utf8');
+  return b64(out && out.signature ? out.signature : out);
+}
+
+export async function uploadInfo({ provider, wallet, api, name, symbol, description, links, image, imageUrl, fetchImpl = fetch }) {
+  const payload = JSON.stringify({
+    wallet: wallet.toBase58(), ts: Date.now(), name, symbol, description: description || '', links: links || {},
+    ...(image ? { image: image.base64, imageType: image.mime } : { imageUrl: imageUrl || '' }),
+  });
+  const signature = await signText(provider, 'Upload coin info\n' + await sha256hex(payload));
+  const r = await fetchImpl(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ payload, signature }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Upload failed (${r.status}).`);
+  if (!j.uri || byteLen(j.uri) > LIMITS.uri) throw new Error('The upload came back without a usable link.');
+  return j;
+}

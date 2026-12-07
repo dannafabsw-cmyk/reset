@@ -1,0 +1,216 @@
+/* The admin panel: log in with ADMIN_PASSWORD, then the setup checks (read live by the server), who can launch,
+   $RESET's CA, and every coin with Hide / Show again for Explore. Everything goes through /api/admin. */
+import CONFIG from './config.js';
+import { $, el, short, links, note } from './common.js';
+
+/* The log-in cookie only works on the server's own address (the Vercel one, which opens straight into this panel). */
+if (CONFIG.api) {
+  try { const there = new URL(CONFIG.api, location.href); if (there.origin !== location.origin) location.replace(there.origin + '/'); } catch { /* bad setting: stay */ }
+}
+
+const login = $('#login'), dash = $('#dash'), out = $('#logout');
+const STATE = { ok: 'Done', warn: 'Check', bad: 'Fix' };
+/* lamports (a string) → "0.0039 SOL"; small amounts keep more digits so they don't show as 0 */
+const sol = l => { const n = Number(l || 0) / 1e9; return `${n === 0 ? '0' : n < 0.001 ? n.toFixed(7).replace(/0+$/, '') : n.toFixed(4)} SOL`; };
+const DOT = { ok: 'on', warn: 'amber', bad: 'red' };
+
+async function call(body) {
+  const opts = body === undefined ? { cache: 'no-store', credentials: 'same-origin' }
+    : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch('/api/admin', opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || `The server said no (${r.status}).`); e.status = r.status; e.body = j; throw e; }
+  return j;
+}
+const say = (p, text, bad = false) => { p.textContent = text || ''; p.classList.toggle('bad', bad); };
+
+function showLogin(ready = true, msg = '') {
+  dash.hidden = true; out.hidden = true; login.hidden = false;
+  $('#pw').disabled = $('#go').disabled = !ready;
+  say($('#loginMsg'), msg || (ready ? '' : 'Add ADMIN_PASSWORD in Vercel (Settings → Environment Variables), then redeploy.'), !ready || !!msg);
+  if (ready) $('#pw').focus();
+}
+
+/* ---------- the dashboard ---------- */
+function render(d) {
+  login.hidden = true; dash.hidden = false; out.hidden = false;
+  note('');
+
+  $('#checks').replaceChildren(...d.checks.map(c => el('li', {},
+    el('span', { class: `dot ${DOT[c.state] || ''}`, 'aria-hidden': 'true' }),
+    el('b', { text: c.title }),
+    el('div', { class: 'txt' }, c.text,
+      c.address ? el('span', { class: 'rec-line' },
+        el('a', { href: links.account(c.address), target: '_blank', rel: 'noopener', text: short(c.address) }),
+        c.sol != null ? ` · ${c.sol.toFixed(c.sol < 1 ? 4 : 2)} SOL` : '') : null),
+    el('span', { class: `lbl st ${c.state}`, text: STATE[c.state] || '' }))));
+  const s = d.server || {};
+  $('#server').textContent = [s.node && `Node ${s.node}`, s.commit && `build ${s.commit}`].filter(Boolean).join(' · ');
+
+  const set = d.settings;
+  for (const r of document.querySelectorAll('input[name=who]')) r.checked = (r.value === 'open') === set.open;
+  $('#allowed').value = set.allowed.join('\n');
+  say($('#launchFrom'), set.from.open === 'panel' || set.from.allowed === 'panel'
+    ? 'Saved here. OPEN and ALLOWED_WALLETS in Vercel no longer apply.'
+    : 'This is what OPEN and ALLOWED_WALLETS in Vercel say. Saving here replaces them.');
+  $('#houseMint').value = set.houseMint || '';
+  say($('#houseFrom'), set.from.houseMint === 'panel'
+    ? 'Saved here. HOUSE_MINT in Vercel no longer applies.'
+    : 'This is what HOUSE_MINT in Vercel says. Saving here replaces it. It shows on the home page with Copy CA and Chart.');
+
+  renderFees(d.fees);
+  renderPayouts(d.payouts);
+
+  const coins = d.coins || [];
+  $('#coinCount').textContent = coins.length ? `${coins.length} launched · ${coins.filter(c => c.hidden).length} hidden` : '';
+  $('#noCoins').hidden = coins.length > 0;
+  $('#coins').replaceChildren(...(coins.length ? [el('div', { class: 'adm-coin head-row lbl' },
+    el('span', { text: 'Coin' }), el('span', { text: 'CA' }), el('span', { text: 'Launched' }), el('span', { text: 'Dev' }), el('span', {}))] : []),
+    ...coins.map(c => {
+      const b = el('button', { class: `btn sm ${c.hidden ? 'dark' : 'line'}`, type: 'button', text: c.hidden ? 'Show again' : 'Hide' });
+      b.addEventListener('click', () => act(b, { action: 'hide', mint: c.mint, hidden: !c.hidden }));
+      return el('div', { class: `adm-coin${c.hidden ? ' off' : ''}` },
+        el('div', { class: 'nm' }, el('b', { text: `$${c.symbol || '?'}` }), el('span', { text: c.name || '' }), c.hidden ? el('span', { class: 'tag', text: 'Hidden' }) : null),
+        el('a', { class: 'ca', href: links.coin(c.mint), target: '_blank', rel: 'noopener', text: short(c.mint) }),
+        el('span', { class: 'when', text: c.createdAt ? new Date(c.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—' }),
+        c.dev ? el('a', { class: 'dev', href: links.account(c.dev), target: '_blank', rel: 'noopener', text: short(c.dev) }) : el('span', { class: 'dev', text: '—' }),
+        b);
+    }));
+}
+
+/* ---------- holder payouts (the bot on Railway) ---------- */
+const minsAgo = t => { const m = Math.round((Date.now() - t) / 60_000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+function renderPayouts(p) {
+  if (!p) return;
+  for (const r of document.querySelectorAll('input[name=pay]')) r.checked = r.value === p.mode;
+  const rep = p.report;
+  $('#payWhen').textContent = rep && rep.at ? `Bot reported ${minsAgo(rep.at)}` : 'No report from the bot yet';
+  $('#payWallet').replaceChildren(...(rep && rep.wallet ? [
+    'Payout wallet ', el('a', { href: links.account(rep.wallet), target: '_blank', rel: 'noopener', text: short(rep.wallet) }),
+    rep.walletLamports != null ? ` holds ${sol(rep.walletLamports)}, of which ${sol(rep.books || 0)} is waiting for holders.` : '.',
+    rep.error ? el('span', { class: 'hint bad', style: 'display:block', text: rep.error }) : null,
+  ].filter(Boolean) : ['Once the bot runs on Railway, its payout wallet and every coin’s payouts show here.']));
+  const all = (rep && rep.coins) || [], coins = all.slice(0, 100);   // problems first, then the coins paying most
+  $('#payRows').replaceChildren(...(coins.length ? [el('div', { class: 'adm-fee pay head-row lbl' },
+    el('span', { text: 'Coin' }), el('span', { class: 'pool', text: 'Paid to holders' }), el('span', { class: 'hold', text: 'Waiting' }), el('span', { text: p.mode === 'test' ? 'Would pay this hour' : 'Last hour' }))] : []),
+    ...coins.map(c => el('div', { class: 'adm-fee pay' },
+      el('b', { text: `$${c.symbol || '?'}` }), el('span', { class: 'pool', text: sol(c.paid) }), el('span', { class: 'hold', text: sol(c.waiting) }), payLine(c, p.mode))),
+    ...(all.length > coins.length ? [el('p', { class: 'hint', text: `Showing ${coins.length} of ${all.length} coins: problems first, then the ones that paid most.` })] : []));
+}
+/* the last column: what the bot did (or, in test, would do) this hour */
+function payLine(c, mode) {
+  const bad = text => el('span', { class: 'yours bad', text });
+  if (c.error) return bad(c.error);
+  if (c.quiet) return el('span', { class: 'yours', text: 'No trades for 48 hours' });
+  if (mode === 'test') {
+    const v = c.preview;
+    if (!v) return el('span', { class: 'yours', text: 'Working out the first hour' });
+    return el('span', { class: 'yours', text: !v.holders ? 'No wallet held $20+ all hour' : `${v.wallets} wallets · ${sol(v.sending)}` });
+  }
+  const l = c.last;
+  if (!l || l.mode === 'test') return el('span', { class: 'yours', text: 'First payout within the hour' });
+  if (l.error) return bad(l.error);
+  if (l.skipped) return bad(l.skipped);
+  if (!l.holders) return el('span', { class: 'yours', text: 'No wallet held $20+ all hour' });
+  if (!l.wallets) return el('span', { class: 'yours', text: `${l.holders} holders · nobody owed $3 yet, carried over` });
+  const text = `${l.paidWallets || 0} of ${l.wallets} wallets · ${sol(l.sent || 0)}`;
+  return el('span', { class: 'yours' }, l.sigs && l.sigs.length ? el('a', { href: links.tx(l.sigs[0]), target: '_blank', rel: 'noopener', text }) : text);
+}
+$('#payMode').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const r = document.querySelector('input[name=pay]:checked');
+  if (!r) return say($('#payMsg'), 'Pick Off, Test or On.', true);
+  act(ev.submitter || $('#payMode .btn'), { action: 'payouts', mode: r.value }, $('#payMsg'), {
+    off: 'Saved. From the bot’s next check (within 10 minutes) nothing more is claimed or sent. Payouts already on their way still finish.',
+    test: 'Saved. The bot picks this up within 10 minutes. Each coin’s preview shows here at the end of its hour; nothing is sent.',
+    on: 'Saved. The bot picks this up within 10 minutes, and each coin pays at the end of its hour.',
+  }[r.value]);
+});
+
+/* ---------- buyback & burn ---------- */
+function renderFees(f) {
+  const btn = $('#claimBtn'), rows = $('#feeRows');
+  if (!f || f.error) {
+    $('#feeTotal').textContent = '';
+    $('#feeTo').textContent = f ? f.error : 'This shows once Server code and Storage above say Done.';
+    rows.replaceChildren(); $('#claimLog').replaceChildren();
+    btn.disabled = true; btn.textContent = 'Claim';
+    return;
+  }
+  const total = BigInt(f.total || 0);
+  $('#feeTotal').textContent = `${sol(f.total)} yours to claim`;
+  $('#feeTo').replaceChildren(...(f.toWallet
+    ? ['Claims go to your wallet ', el('a', { href: links.account(f.to), target: '_blank', rel: 'noopener', text: short(f.to) }), ' (RESET_TREASURY in Vercel).']
+    : ['Claims stay in reset’s own wallet ', el('a', { href: links.account(f.to), target: '_blank', rel: 'noopener', text: short(f.to) }), '. To get them in your wallet, set RESET_TREASURY in Vercel to your address, then redeploy.']));
+  rows.replaceChildren(...(f.coins.length ? [el('div', { class: 'adm-fee head-row lbl' },
+    el('span', { text: 'Coin' }), el('span', { class: 'pool', text: 'reset’s side' }), el('span', { class: 'hold', text: 'Holders’ 40%' }), el('span', { text: 'Yours' }))] : []),
+    ...f.coins.map(r => el('div', { class: 'adm-fee' },
+      el('b', { text: `$${r.symbol || '?'}` }),
+      el('span', { class: 'pool', text: r.error ? '—' : sol(r.inPool) }),
+      el('span', { class: 'hold', text: r.error ? '—' : sol(r.forHolders) }),
+      el('span', { class: 'yours', text: r.error || sol(r.yours) }))));
+  btn.disabled = !f.claimable;
+  const now = f.coins.reduce((a, r) => (BigInt(r.yours || 0) >= BigInt(f.min) ? a + BigInt(r.yours) : a), 0n);   // what this press takes
+  btn.textContent = f.claimable ? `Claim ${sol(now.toString())}` : 'Nothing to claim yet';
+  $('#claimLog').replaceChildren(...(f.log || []).map(x => el('li', {},
+    `${new Date(x.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · $${x.symbol} · ${sol(x.lamports)} · `,
+    el('a', { href: links.tx(x.sig), target: '_blank', rel: 'noopener', text: 'transaction' }))));
+}
+
+$('#claimBtn').addEventListener('click', async () => {
+  const btn = $('#claimBtn'), msg = $('#claimMsg');
+  btn.disabled = true; btn.textContent = 'Claiming…';
+  say(msg, 'Claiming, one transaction per coin. This can take up to a minute.');
+  try {
+    const d = await call({ action: 'claim' });
+    render(d);
+    const got = (d.claimed || []).reduce((a, x) => a + BigInt(x.lamports), 0n);
+    say(msg, `Claimed ${sol(got.toString())} from ${d.claimed.length === 1 ? 'one coin' : `${d.claimed.length} coins`}.${d.claimError ? ` Then one failed: ${d.claimError}` : ''}`, !!d.claimError);
+  } catch (e) {
+    if (e.status === 401) return showLogin(true, e.message);
+    say(msg, e.message, true);
+    btn.disabled = false; btn.textContent = 'Try again';
+  }
+});
+
+/* send a change, then show the fresh state. msgEl gets "Saved." or the error. */
+async function act(btn, body, msgEl, done = 'Saved.') {
+  const was = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    render(await call(body));
+    if (msgEl) say(msgEl, done);
+  } catch (e) {
+    if (e.status === 401) return showLogin(true, e.message);
+    if (msgEl) say(msgEl, e.message, true); else note(`**Couldn’t save that.** ${e.message}`);
+  } finally { btn.disabled = false; btn.textContent = was; }
+}
+
+/* ---------- events ---------- */
+login.addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const go = $('#go');
+  go.disabled = true; go.textContent = 'Logging in…'; say($('#loginMsg'), '');
+  try { render(await call({ action: 'login', password: $('#pw').value })); $('#pw').value = ''; }
+  catch (e) { say($('#loginMsg'), e.message, true); $('#pw').select(); }
+  finally { go.disabled = false; go.textContent = 'Log in'; }
+});
+out.addEventListener('click', async () => { await call({ action: 'logout' }).catch(() => {}); showLogin(true); });
+
+$('#launches').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const who = document.querySelector('input[name=who]:checked');
+  act(ev.submitter || $('#launches .btn'), { action: 'launches', open: !!who && who.value === 'open', allowed: $('#allowed').value }, $('#launchMsg'));
+});
+$('#house').addEventListener('submit', ev => {
+  ev.preventDefault();
+  act(ev.submitter || $('#house .btn'), { action: 'house', houseMint: $('#houseMint').value.trim() }, $('#houseMsg'));
+});
+$('#houseClear').addEventListener('click', ev => { $('#houseMint').value = ''; act(ev.currentTarget, { action: 'house', houseMint: '' }, $('#houseMsg')); });
+
+/* ---------- start ---------- */
+call().then(render).catch(e => {
+  if (e.status === 401) return showLogin(!e.body || e.body.ready !== false);
+  showLogin(true);
+  note(`**Couldn’t reach the server.** ${/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? 'Check your connection and reload.' : e.message}`);
+});

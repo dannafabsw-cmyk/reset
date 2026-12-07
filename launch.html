@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reset · Launch a coin</title>
+<meta name="description" content="Launch a coin on Meteora with a fair start, then change its name, ticker and picture any time.">
+<meta property="og:title" content="reset · Launch a coin">
+<meta property="og:description" content="reset the trenches. Built on Meteora.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/flap.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="assets/reset.css">
+</head>
+<body data-page="launch">
+<header class="top">
+  <div class="pill">
+    <a class="brand" href="./" aria-label="reset, home"><span class="flap sm" data-flap="RESET" aria-label="RESET"><span class="t"><span>R</span></span><span class="t"><span>E</span></span><span class="t"><span>S</span></span><span class="t"><span>E</span></span><span class="t"><span>T</span></span></span></a>
+    <nav aria-label="Main">
+      <a href="launch.html" aria-current="page">Launch</a>
+      <a href="explore.html">Explore</a>
+      <a class="opt" href="./#reset">$RESET</a>
+      <a class="opt" href="how.html">How it works</a>
+    </nav>
+    <a class="ico-btn" href="https://x.com/resetonmeteora" target="_blank" rel="noopener" aria-label="reset on X (@resetonmeteora)"><b aria-hidden="true">X</b></a>
+    <button class="wallet" id="wallet" type="button">Connect wallet</button>
+    <script>/* show the wallet this tab was connected with on the last page, before anything else loads */try{var w=sessionStorage.getItem("reset:wallet"),b=document.getElementById("wallet");if(w){b.textContent=w;b.classList.add("on")}}catch(e){}</script>
+  </div>
+</header>
+<div class="note-bar" id="note" hidden><div></div></div>
+
+<main class="wrap">
+  <section class="head">
+    <div class="crumb lbl"><a href="./">reset</a><span>/</span><span>launch</span></div>
+    <h1>Launch a coin.</h1>
+    <p class="sub">Fair from block0: you buy 4% at most, and every other buy in block0 pays a 50% tax. After launch, the name, ticker and picture can change. The CA stays. <a href="how.html">How it works</a></p>
+  </section>
+
+  <div class="launch">
+    <form id="form" novalidate autocomplete="off">
+      <section class="step" aria-labelledby="s1">
+        <div class="step-h"><h2 class="lbl ink" id="s1">01 — The coin</h2><span class="lbl">Required</span></div>
+        <label class="field">
+          <span class="lab">Name <span class="count" id="nameN">0/32</span></span>
+          <input class="input big" id="name" maxlength="64" placeholder="What’s it called?">
+        </label>
+        <div class="row2">
+          <label class="field">
+            <span class="lab">Ticker <span class="count" id="symN">0/10</span></span>
+            <span class="pre"><span>$</span><input class="input" id="sym" maxlength="10" placeholder="TICKER" spellcheck="false"></span>
+          </label>
+          <div class="field">
+            <span class="lab">Picture</span>
+            <div class="pic">
+              <span class="thumb" id="thumb" aria-hidden="true">+</span>
+              <div>
+                <label class="btn-file">Choose picture<input type="file" id="pic" accept="image/png,image/jpeg,image/webp,image/gif" class="sr"></label>
+                <small id="picN">PNG, JPG, WebP or GIF, under 2 MB</small>
+              </div>
+            </div>
+          </div>
+        </div>
+        <label class="field">
+          <span class="lab"><span>Description <span class="optl">· optional</span></span><span class="count" id="descN">0/500</span></span>
+          <textarea class="area" id="desc" maxlength="500" placeholder="A line or two about it."></textarea>
+        </label>
+      </section>
+
+      <section class="step" aria-labelledby="s2">
+        <div class="step-h"><h2 class="lbl ink" id="s2">02 — Links</h2><span class="lbl">Optional</span></div>
+        <div class="row2">
+          <label class="field"><span class="lab">X</span><input class="input" id="x" placeholder="x.com/…"></label>
+          <label class="field"><span class="lab">Website</span><input class="input" id="web" placeholder="yoursite.com"></label>
+        </div>
+      </section>
+
+      <section class="step" aria-labelledby="s3">
+        <div class="step-h"><h2 class="lbl ink" id="s3">03 — Dev buy</h2><span class="lbl">Optional</span></div>
+        <label class="field">
+          <span class="lab">Buy your own coin in the launch transaction</span>
+          <span class="post"><input class="input big" id="devBuy" inputmode="decimal" placeholder="0"><span>SOL</span></span>
+        </label>
+        <p class="hint" id="devHint">Up to 4% of the supply. You pay the normal fee, not the block0 tax.</p>
+      </section>
+    </form>
+
+    <aside class="ticket" aria-label="Preview">
+      <div class="tk">
+        <div class="tk-board">
+          <div class="lbl"><span>Ticker</span><b>Block0 · 50% tax</b></div>
+          <div class="tick"><span class="dollar">$</span><span class="flap md" id="tkFlap" data-flap="TICKER" data-min="6"><span class="t blank"><span> </span></span><span class="t blank"><span> </span></span><span class="t blank"><span> </span></span><span class="t blank"><span> </span></span><span class="t blank"><span> </span></span><span class="t blank"><span> </span></span></span></div>
+        </div>
+        <div class="tk-id">
+          <span class="img" id="tkImg">?</span>
+          <div><div class="nm" id="tkName">Your coin</div><div class="sy" id="tkMode">Holders propose, you approve</div></div>
+        </div>
+        <div class="curve">
+          <div class="bar" aria-hidden="true"><i style="width:0"></i></div>
+          <div class="lbl"><span>0% on the curve</span><span id="tkGrad">Graduates at 540 SOL market cap</span></div>
+        </div>
+        <div class="tk-sec">
+          <div class="lbl ink">What you pay</div>
+          <dl class="kv">
+            <div><dt>Dev buy</dt><span class="lead"></span><dd id="payDev">None</dd></div>
+            <div><dt>Network rent</dt><span class="lead"></span><dd>≈ 0.03 SOL</dd></div>
+          </dl>
+        </div>
+        <div class="tk-sec">
+          <div class="lbl ink">Every launch</div>
+          <dl class="kv">
+            <div><dt>Supply</dt><span class="lead"></span><dd>1,000,000,000</dd></div>
+            <div><dt>Dev buy</dt><span class="lead"></span><dd>4% max</dd></div>
+            <div><dt>Block0</dt><span class="lead"></span><dd class="tax">50% tax</dd></div>
+            <div><dt>Trading fee</dt><span class="lead"></span><dd id="kvFee">1%</dd></div>
+            <div><dt>Fees to holders</dt><span class="lead"></span><dd>40%</dd></div>
+            <div><dt>Fees to dev</dt><span class="lead"></span><dd>30%</dd></div>
+            <div><dt>Opens at</dt><span class="lead"></span><dd id="kvOpen">—</dd></div>
+            <div><dt>Liquidity</dt><span class="lead"></span><dd>Locked forever</dd></div>
+          </dl>
+        </div>
+        <div class="tk-foot">
+          <button class="btn dark block arrow" id="go" type="button">Connect wallet to launch</button>
+          <div class="status" id="status" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+      <section class="tk-fees" aria-labelledby="feesH">
+        <h2 class="lbl ink" id="feesH">Where the 1% goes</h2>
+        <div data-split data-compact></div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <div class="cols">
+    <div><span class="flap sm" data-flap="RESET" aria-label="RESET"><span class="t"><span>R</span></span><span class="t"><span>E</span></span><span class="t"><span>S</span></span><span class="t"><span>E</span></span><span class="t"><span>T</span></span></span><p class="tag">reset the trenches. Built on Meteora.</p></div>
+    <div><div class="lbl">Pad</div><ul><li><a href="launch.html">Launch a coin</a></li><li><a href="explore.html">Explore</a></li><li><a href="how.html">How it works</a></li></ul></div>
+    <div><div class="lbl">Elsewhere</div><ul><li><a href="https://x.com/resetonmeteora" target="_blank" rel="noopener">X · @resetonmeteora</a></li><li><a href="https://www.meteora.ag" target="_blank" rel="noopener">Meteora</a></li></ul></div>
+  </div>
+  <div class="base lbl">Built on Solana and Meteora. Memecoins are high risk: only trade what you can afford to lose.</div>
+</div></footer>
+
+<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
+<script type="module" src="js/launch.js"></script>
+</body>
+</html>

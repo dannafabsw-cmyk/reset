@@ -1,0 +1,121 @@
+/* POST /api/launch
+   { action: 'prepare', ... }  build the two launch transactions (4% dev cap and block0 tax built in) + a ticket.
+                               reset makes the config's key itself and signs transaction 1 with it, so the config
+                               (fees, block0 tax, curve) can only be the one reset built.
+   { action: 'cosign', ticket, tx }  reset signs transaction 2 as the pool's creator, after the wallet has signed
+   { action: 'settle', ticket, sig } right after block0: take the block0 tax, hand the dev's fees to the dev's wallet, and
+                                      add the coin to the Explore list. reset keeps the rename rights on every coin. */
+import { route, send, readBody, HttpError, signTicket, readTicket, ticketSecret } from './_lib/http.js';
+import { solana, rpc, resetKey, status, gate, isAddress } from './_lib/env.js';
+import { RULES, LIMIT, buildLaunch, checkCosign, readPool, block0Inflow, block0Shares, buildSettle, curveParams, maxDevBuyLamports } from './_lib/core.js';
+import { cdnPrefix, readJson, coinPath, saveCoin } from './_lib/store.js';
+import { settings } from './_lib/settings.js';
+
+const bytes = s => Buffer.byteLength(String(s || ''), 'utf8');
+const b64 = tx => tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64');
+
+export default route(async (req, res) => {
+  if (req.method !== 'POST') throw new HttpError(405, 'Use POST.');
+  const body = await readBody(req);
+  if (!resetKey()) throw new HttpError(503, status().reason || 'Launching isn’t set up yet.');
+  const { L, conn, client, authority, treasury, sendAndConfirm } = await solana();
+  const { w3 } = L;
+  const a = authority();
+  const secret = ticketSecret(a.secretKey);
+
+  if (body.action === 'prepare') {
+    const p = body;
+    gate(p.payer, await settings());
+    for (const k of ['payer', 'mint']) if (!isAddress(p[k])) throw new HttpError(400, `That ${k} address isn’t valid.`);
+    if (p.payer === a.publicKey.toBase58()) throw new HttpError(400, 'Launch from a wallet of your own.');
+    const feeWallet = p.payer;                              // the dev's fees always go to the wallet that launches
+    const name = String(p.name || '').trim(), symbol = String(p.symbol || '').trim(), uri = String(p.uri || ''), image = String(p.image || '');
+    if (!name || bytes(name) > LIMIT.name) throw new HttpError(400, 'The name needs 1 to 32 characters.');
+    if (!/^[A-Z0-9]{1,10}$/.test(symbol)) throw new HttpError(400, 'The ticker needs 1 to 10 letters or numbers.');
+    const pre = cdnPrefix();
+    if (!uri.startsWith(pre) || bytes(uri) > LIMIT.uri) throw new HttpError(400, 'Upload the picture and info first.');
+    if (image && !image.startsWith(pre)) throw new HttpError(400, 'The picture has to come from this site’s upload.');
+    const mode = 'stake';                                   // every coin: holders propose, the dev approves
+    const devBuySol = Number(p.devBuySol || 0);
+    if (!(devBuySol >= 0) || devBuySol > 100) throw new HttpError(400, 'That dev buy isn’t a valid amount.');
+    const links = {};
+    for (const k of ['x', 'web']) { const v = String((p.links && p.links[k]) || '').trim(); if (v) { if (v.length > 200) throw new HttpError(400, 'That link is too long.'); links[k] = v; } }
+
+    const devLamports = Math.round(devBuySol * 1e9);
+    if (devLamports > 0) {                                  // the 4% cap
+      const most = maxDevBuyLamports(L, client(), curveParams(L.d));
+      if (devLamports > most) throw new HttpError(400, `That dev buy is over ${RULES.devMaxPct}% of the supply. The most is ${(most / 1e9).toFixed(3)} SOL.`);
+    }
+    const cfg = w3.Keypair.generate();                      // used once, to create the config in transaction 1
+    const b = await buildLaunch(L, {
+      conn: conn(), client: client(), authority: a.publicKey, treasury: treasury(),
+      payer: new w3.PublicKey(p.payer), mint: new w3.PublicKey(p.mint), config: cfg.publicKey,
+      name, symbol, uri, devLamports,
+    });
+    b.tx1.partialSign(cfg);
+    const config = cfg.publicKey.toBase58();
+    const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startMcapSol: RULES.startMcapSol, mode, links, devBuySol, devLamports }, secret);
+    return send(res, 200, {
+      ticket, pool: b.pool.toBase58(), config, expectedTokens: b.expectedTokens.toString(),
+      txs: [{ tx: b64(b.tx1), lastValidBlockHeight: b.lastValidBlockHeight }, { tx: b64(b.tx2), lastValidBlockHeight: b.lastValidBlockHeight, cosign: true }],
+    });
+  }
+
+  if (body.action === 'cosign') {
+    const t = readTicket(body.ticket, secret, 60 * 60 * 1000);
+    let tx;
+    try { tx = w3.Transaction.from(Buffer.from(String(body.tx || ''), 'base64')); } catch { throw new HttpError(400, 'That transaction wasn’t readable.'); }
+    checkCosign(L, { tx, ticket: t, authority: a.publicKey });
+    tx.partialSign(a);
+    return send(res, 200, { tx: b64(tx) });
+  }
+
+  if (body.action === 'settle') {
+    const t = readTicket(body.ticket, secret, 7 * 24 * 60 * 60 * 1000);
+    const pool = new w3.PublicKey(t.pool);
+    const info = await readPool(L, client(), pool).catch(() => null);
+    if (!info) throw new HttpError(425, 'The launch hasn’t landed yet.');
+    if (info.config.toBase58() !== t.config || info.baseMint.toBase58() !== t.mint) throw new HttpError(400, 'That pool doesn’t match the ticket.');
+    const fresh = coinRecord(t, body.sig);
+    if (!info.creator.equals(a.publicKey)) {               // already handed over (a retry, or a second tab)
+      const have = (await readJson(coinPath(t.mint))).data;
+      if (have) return send(res, 200, { coin: have, already: true });
+      await saveCoin(fresh, `Listed $${t.symbol}`);
+      return send(res, 200, { coin: fresh, already: true });
+    }
+    const slot = await conn().getSlot('confirmed');
+    if (slot <= info.activationPoint) throw new HttpError(425, 'Block0 isn’t over yet.');
+    /* The block0 tax lands in both fee buckets: 38% in the creator's (claimed here, before the dev takes over) and
+       62% in the partner's, which is reset's anyway. The partner side is recorded so payouts leave it out. */
+    const inflow = await block0Inflow({ rpc, pool: t.pool, quoteVault: info.quoteVault.toBase58(), activationSlot: info.activationPoint, launchSig: body.sig }).catch(() => null);
+    let tax, partnerTax;
+    if (inflow === null) {                                  // RPC without history: right after launch, it's all block0
+      tax = slot - info.activationPoint < 150 ? info.creatorQuoteFee : 0n;
+      partnerTax = tax * BigInt(100 - RULES.creatorPct) / BigInt(RULES.creatorPct);
+    } else ({ creator: tax, partner: partnerTax } = block0Shares(inflow));
+    if (tax > info.creatorQuoteFee) tax = info.creatorQuoteFee;
+    if (partnerTax > info.partnerQuoteFee) partnerTax = info.partnerQuoteFee;
+    const claim = tax >= BigInt(RULES.minTaxClaim) ? tax : 0n;
+    const { tx, lastValidBlockHeight } = await buildSettle(L, {
+      conn: conn(), client: client(), authority: a.publicKey, treasury: treasury(), pool,
+      feeWallet: new w3.PublicKey(t.feeWallet), taxLamports: claim,
+    });
+    tx.sign(a);
+    const sig = await sendAndConfirm(tx, lastValidBlockHeight);
+    const coin = { ...fresh, taxLamports: claim.toString(), block0PartnerLamports: partnerTax.toString(), settleSig: sig };
+    await saveCoin(coin, `Launched $${t.symbol}`);
+    return send(res, 200, { coin, taxLamports: claim.toString(), sig });
+  }
+
+  throw new HttpError(400, 'Unknown action.');
+});
+
+function coinRecord(t, sig) {
+  return {
+    mint: t.mint, pool: t.pool, config: t.config, mode: t.mode, feeBps: t.feeBps, startMcapSol: t.startMcapSol,
+    barUsd: RULES.barUsd, windowH: RULES.windowH,
+    createdAt: t.t, dev: t.payer, feeWallet: t.feeWallet, name: t.name, symbol: t.symbol, uri: t.uri, image: t.image, links: t.links || {},
+    launchSig: typeof sig === 'string' && /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sig) ? sig : null,
+    history: [{ t: t.t, name: t.name, symbol: t.symbol, uri: t.uri, image: t.image, by: 'launch', sig: typeof sig === 'string' ? sig : null }],
+  };
+}

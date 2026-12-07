@@ -1,0 +1,28 @@
+{
+  "name": "reset-launchpad",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node bot/index.js",
+    "test": "node --test tests/server.test.mjs tests/bot.test.mjs tests/browser.test.mjs tests/ui.test.mjs"
+  },
+  "dependencies": {
+    "@meteora-ag/dynamic-bonding-curve-sdk": "2.0.1",
+    "@solana/web3.js": "1.99.0",
+    "bn.js": "5.2.1"
+  },
+  "overrides": {
+    "rpc-websockets": "9.3.8"
+  },
+  "pnpm": {
+    "overrides": {
+      "rpc-websockets": "9.3.8"
+    }
+  },
+  "resolutions": {
+    "rpc-websockets": "9.3.8"
+  }
+}
