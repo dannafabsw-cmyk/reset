@@ -105,13 +105,13 @@ function payLine(c, mode) {
   if (mode === 'test') {
     const v = c.preview;
     if (!v) return el('span', { class: 'yours', text: 'Working out the first hour' });
-    return el('span', { class: 'yours', text: !v.holders ? 'No wallet held $20+ all hour' : `${v.wallets} wallets · ${sol(v.sending)}` });
+    return el('span', { class: 'yours', text: !v.holders ? 'No wallet holds $20+' : `${v.wallets} wallets · ${sol(v.sending)}` });
   }
   const l = c.last;
   if (!l || l.mode === 'test') return el('span', { class: 'yours', text: 'First payout within the hour' });
   if (l.error) return bad(l.error);
   if (l.skipped) return bad(l.skipped);
-  if (!l.holders) return el('span', { class: 'yours', text: 'No wallet held $20+ all hour' });
+  if (!l.holders) return el('span', { class: 'yours', text: 'No wallet holds $20+' });
   if (!l.wallets) return el('span', { class: 'yours', text: `${l.holders} holders · nobody owed $3 yet, carried over` });
   const text = `${l.paidWallets || 0} of ${l.wallets} wallets · ${sol(l.sent || 0)}`;
   return el('span', { class: 'yours' }, l.sigs && l.sigs.length ? el('a', { href: links.tx(l.sigs[0]), target: '_blank', rel: 'noopener', text }) : text);

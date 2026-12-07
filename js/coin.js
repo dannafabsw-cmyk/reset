@@ -219,7 +219,7 @@ function renderPayouts() {
     el('div', { class: 'claim' },
       el('div', {}, el('div', { class: 'lbl', text: 'So far' }), el('b', { text: PREVIEW ? '—' : sol(p.paid) })),
       el('div', { class: 'lbl', style: 'text-align:right' }, '40% of the trading fees', el('br'), 'in wrapped SOL, every hour')),
-    el('p', { class: 'hint', text: `Every wallet that held $20 or more of the coin all hour gets a share, by how much it held, paid once it’s owed $3. ${when}` }),
+    el('p', { class: 'hint', text: `Every wallet holding $20 or more of the coin when the payout runs gets a share, by how much it holds, paid once it’s owed $3. ${when}` }),
     ...(recent.length ? [el('div', { class: 'rec pay-rec' }, ...recent.map(r => el('div', {},
       el('span', { text: `${r.wallets} wallet${r.wallets === 1 ? '' : 's'} · ${ago(r.at)}` }),
       r.sig ? el('a', { href: links.tx(r.sig), target: '_blank', rel: 'noopener', text: `${sol(r.sent)} ↗` }) : el('b', { text: sol(r.sent) }))))] : []),

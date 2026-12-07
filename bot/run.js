@@ -2,20 +2,20 @@
    1. Settle anything in flight from earlier ticks (a payout batch or a claim): landed, failed, or, once it can no
       longer land, put back. Nothing is ever sent twice: a batch is only retried after Solana has said it isn't there
       and its blockhash has expired, so the original can never land later.
-   2. If payouts are on (or in test), read the holders of every coin that traded in the last 48 hours or still has
-      money waiting, and fold the reading into the hour (see math.js).
-   3. Once a coin's hour is up, run its round: in test, only work out what would be paid; when on, claim the holders'
+   2. If payouts are on (or in test), go through every coin. Nothing is read for a coin until its payout is due,
+      once an hour; then, if it traded in the last 48 hours or still has money waiting, read who holds it right then.
+   3. Run its round: in test, only work out what would be paid; when on, claim the holders'
       part from the pool to the payout wallet, share it out, and send it in wrapped SOL to every wallet owed $3 or
       more, up to 18 wallets per transaction (fewer when wSOL accounts have to be opened).
    Every money move is written to the coin's record before it's sent (state.js), and the payout wallet's balance is
    checked against what the records say it holds before anything is paid out of it. */
-import { PAYOUT, foldReading, minTokensFor, lamportsFor, allocate, payable, makeBatches } from './math.js';
+import { PAYOUT, minTokensFor, lamportsFor, allocate, payable, makeBatches } from './math.js';
 import { readHolders, walletsOnly, complete, TOKEN_PROGRAM } from './holders.js';
 import { ownerShare, buildPartnerClaim, ataOf, WSOL } from '../api/_lib/core.js';
 import { notRecorded } from './ledger.js';
 import { b58encode } from '../api/_lib/env.js';
 
-export const TIMING = { tickMs: 10 * 60_000, roundMs: 60 * 60_000, slackMs: 90_000, activeMs: 48 * 3600_000, minReadings: 3, confirmTries: 20, confirmEveryMs: 3_000, expiryMargin: 30 };
+export const TIMING = { tickMs: 10 * 60_000, roundMs: 60 * 60_000, slackMs: 90_000, activeMs: 48 * 3600_000, confirmTries: 20, confirmEveryMs: 3_000, expiryMargin: 30 };
 export const CLAIM_MIN = 1_000_000n;            // claim holders' money from a pool once 0.001 SOL or more is waiting
 const KEEP_ROUNDS = 48, PRIORITY = 100_000;      // micro-lamports per compute unit, for claims
 const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL', TX_MAX = 1232;
@@ -189,7 +189,7 @@ export function makeBot(d) {
   }
 
   /* ---------- a coin's round ---------- */
-  async function round(c, meta, pool, mode, t) {
+  async function round(c, meta, pool, mode, t, weights) {
     const [price, sol] = await Promise.all([coinUsd({ client, pool: new w3.PublicKey(meta.pool), mint: meta.mint }), solUsd()]);
     const minTokens = minTokensFor(PAYOUT.minUsd, price), minPay = lamportsFor(PAYOUT.minPayoutUsd, sol);
     const r0 = { at: t, mode, price, solUsd: sol, holders: 0, wallets: 0, opened: 0, sent: '0', sigs: [] };
@@ -202,7 +202,7 @@ export function makeBot(d) {
     }).reserved;
 
     if (mode === 'test') {                                          // what would happen: nothing claimed, nothing sent
-      const r = allocate({ owed: c.owed, pot: c.pot, newMoney: inPool, weights: c.hour.low, minTokens });
+      const r = allocate({ owed: c.owed, pot: c.pot, newMoney: inPool, weights, minTokens });
       const due = [...r.owed].filter(([, v]) => v >= minPay).map(([w]) => w);
       const dep = await deposits();
       const list = payable(r.owed, { min: minPay, hasAccount: await withWsol(due), deposit: dep.token });
@@ -213,7 +213,7 @@ export function makeBot(d) {
 
     if (inPool >= CLAIM_MIN && !c.pendingClaim) await claim(c, meta, inPool);
     const newMoney = BigInt(c.newMoney || 0); c.newMoney = '0';   // whatever landed from claims since the last round
-    const r = allocate({ owed: c.owed, pot: c.pot, newMoney, weights: c.hour.low, minTokens });
+    const r = allocate({ owed: c.owed, pot: c.pot, newMoney, weights, minTokens });
     c.owed = r.owed; c.pot = r.pot;
     const rec = { ...r0, holders: r.holders, claimed: str(newMoney), shared: str(r.shared), forfeited: str(r.forfeited) };
     c.rounds = [rec, ...c.rounds].slice(0, KEEP_ROUNDS);
@@ -236,24 +236,21 @@ export function makeBot(d) {
     await payOut(c, makeBatches(list, { deposit: dep.token }), rec);
   }
 
-  /* ---------- one coin, every tick ---------- */
+  /* ---------- one coin, every tick: nothing is read until its payout is due ---------- */
   async function step(c, meta, t, mode) {
+    // a new coin, or payouts were off (or the bot down) for over an hour: its first payout is an hour from now
+    if (!c.nextAt || t - c.nextAt > TIMING.roundMs) { c.nextAt = t + TIMING.roundMs; return; }
+    if (t < c.nextAt - TIMING.slackMs) return;
     const pool = await poolOf(meta);
     const traded = pool.totalTrading.toString();
     if (traded !== c.lastTrading) { c.lastTrading = traded; c.lastActiveAt = t; }
     const waiting = c.owed.size > 0 || c.pot !== 0n || c.inflight.length > 0 || !!c.pendingClaim;
-    if (!waiting && t - c.lastActiveAt > TIMING.activeMs) { c.hour = null; return; }
+    if (!waiting && t - c.lastActiveAt > TIMING.activeMs) { c.nextAt = t + TIMING.roundMs; return; }   // quiet for 48 hours, nothing owed
     const [raw, supply] = await Promise.all([readHolders({ rpc, mint: meta.mint }), rpc('getTokenSupply', [meta.mint, { commitment: 'confirmed' }])]);
-    if (!complete(raw, supply.value.amount)) throw new Error('The holder list came back incomplete, so this reading was skipped.');
+    if (!complete(raw, supply.value.amount)) throw new Error('The holder list came back incomplete, so this payout waits for the next check.');
     const people = walletsOnly(raw, { isWallet, exclude: new Set([meta.dev, meta.feeWallet, resetAddr, payerAddr, treasury].filter(Boolean)) });
-    // readings stopped for a while (the bot was down, or payouts were off): nobody saw who held through the gap, so the hour starts again
-    if (c.hour && t - (c.hour.last || c.hour.start) > 3 * TIMING.tickMs + TIMING.slackMs) c.hour = null;
-    if (!c.hour) { c.hour = { start: t, last: t, readings: 1, low: foldReading(null, people) }; return; }
-    c.hour.low = foldReading(c.hour.low, people);
-    c.hour.readings++; c.hour.last = t;
-    if (t - c.hour.start < TIMING.roundMs - TIMING.slackMs) return;
-    if (c.hour.readings >= TIMING.minReadings) await round(c, meta, pool, mode, t);
-    c.hour = { start: t, last: t, readings: 1, low: foldReading(null, people) };   // this reading opens the next hour
+    c.nextAt = t + TIMING.roundMs;
+    await round(c, meta, pool, mode, t, people);
   }
 
   /* ---------- the public summary (reg/payouts.json) ----------
@@ -269,7 +266,7 @@ export function makeBot(d) {
       if (!live && c.paid === 0n) continue;
       coins[c.mint] = !live ? { symbol: c.symbol, paid: str(c.paid), quiet: true } : {
         symbol: c.symbol, paid: str(c.paid), owed: str(owed), pot: str(pot), claimed: str(c.claimed), fees: str(c.fees), sending: c.inflight.length, error: c.error || '',
-        next: c.hour ? c.hour.start + TIMING.roundMs : null,       // when this coin's hour ends and its round runs
+        next: c.nextAt || null,                                   // when this coin's next payout runs
         preview: status.mode === 'test' ? c.preview : null, recent: c.rounds.slice(0, 6).map(lean),
       };
     }

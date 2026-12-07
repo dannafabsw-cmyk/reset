@@ -1,7 +1,7 @@
 /* The holder payout bot: its math, its snapshot parsing and its sending journal. Run: npm test */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PAYOUT, foldReading, minTokensFor, lamportsFor, allocate, payable, makeBatches, txCost, balanced } from '../bot/math.js';
+import { PAYOUT, minTokensFor, lamportsFor, allocate, payable, makeBatches, txCost, balanced } from '../bot/math.js';
 import { parseSlices, parseDas, walletsOnly, complete, readHolders, INCINERATOR } from '../bot/holders.js';
 import { b58encode } from '../api/_lib/env.js';
 import crypto from 'crypto';
@@ -16,16 +16,6 @@ import { mergeHolderClaims, notRecorded } from '../bot/ledger.js';
 
 const M = obj => new Map(Object.entries(obj).map(([k, v]) => [k, BigInt(v)]));
 const plain = m => Object.fromEntries([...m].map(([k, v]) => [k, Number(v)]));
-
-test('a wallet counts at its lowest balance of the hour, and only if it was there all hour', () => {
-  let h = foldReading(null, M({ a: 100, b: 300, z: 0 }));
-  assert.deepEqual(plain(h), { a: 100, b: 300 });
-  h = foldReading(h, M({ a: 40, b: 500, late: 1_000_000 }));     // a sold some, b bought more, late arrived mid-hour
-  h = foldReading(h, M({ a: 900, b: 500, late: 1_000_000 }));    // a bought back before the payout
-  assert.deepEqual(plain(h), { a: 40, b: 300 });                  // a counts at 40; late isn't in this hour
-  h = foldReading(h, M({ b: 500, late: 1_000_000 }));            // a sold everything once
-  assert.deepEqual(plain(h), { b: 300 });
-});
 
 test('$20 worth, in raw units', () => {
   assert.equal(minTokensFor(20, 0.0001), 200_000_000_000n);        // 200,000 coins at $0.0001
@@ -188,7 +178,7 @@ test('the bot: test mode moves nothing, then real rounds pay each wallet once, t
   assert.equal(ch.lamports.get('payer'), 10_000_000);
   assert.equal(ch.pools.get(POOL).partner, 62_000_000);
 
-  // hour 2, on: frank sells at minute 30, eve buys at minute 20 (too late for this hour)
+  // hour 2, on: eve buys at minute 20, frank sells at minute 30. Only who holds at payout time counts.
   mode = 'on';
   await hour(i => {
     if (i === 2) ch.setHolders(MINT, { ...base, eve: 40e12 });
@@ -201,11 +191,13 @@ test('the bot: test mode moves nothing, then real rounds pay each wallet once, t
   const share = ownerShare({ partnerNow: 12_000_000n, totalTrading: 100_000_000n, partnerClaimed: 50_000_000n, holdersPaid: 50_000_000n });
   assert.equal(share.yours, 12_000_000n);                          // your 9.6% is untouched
   const got = n => (ch.transfersTo.get(W(n)) || []);
-  const weights = 50 + 30 + 9, each = Math.ceil(Number(txCost(3, 3).fee) / 3);   // one transaction, opening three wSOL accounts
+  const weights = 50 + 30 + 9 + 40, each = Math.ceil(Number(txCost(3, 3).fee) / 3);   // one transaction, opening three wSOL accounts
   const expect = n => Math.floor(50_000_000 * n / weights) - each - RENT_TOKEN;
-  assert.deepEqual([got('alice'), got('bob'), got('carol')], [[expect(50)], [expect(30)], [expect(9)]]);
-  assert.deepEqual(['alice', 'bob', 'carol'].map(n => ch.opened.get(W(n))), [1, 1, 1]);
-  for (const n of ['dev', 'vault', 'dave', 'frank', 'eve']) assert.equal(got(n).length, 0, n);
+  assert.deepEqual([got('alice'), got('bob'), got('eve')], [[expect(50)], [expect(30)], [expect(40)]]);
+  assert.deepEqual(['alice', 'bob', 'eve'].map(n => ch.opened.get(W(n))), [1, 1, 1]);
+  assert.equal(got('carol').length, 0);                            // owed about $3.49: not enough yet to also open her wSOL account, so it waits
+  assert.ok(BigInt(coin().owed) > 0n);
+  for (const n of ['dev', 'vault', 'dave', 'frank']) assert.equal(got(n).length, 0, n);   // frank sold before the payout
 
   // hour 3: new fees; the payout lands but its answer is lost. It's still settled once, from its status.
   ch.pools.get(POOL).partner += 62_000_000; ch.pools.get(POOL).trading += 100_000_000;   // 50M more for holders
@@ -214,20 +206,20 @@ test('the bot: test mode moves nothing, then real rounds pay each wallet once, t
   await hour();
   c = coin();
   assert.equal(c.sending, 0);
-  for (const n of ['alice', 'bob', 'eve']) assert.equal(got(n).length, n === 'eve' ? 1 : 2, n);   // eve held all of hour 3 now
+  assert.deepEqual(['alice', 'bob', 'eve', 'carol'].map(n => got(n).length), [2, 2, 2, 1]);   // carol's two hours added up
 
   // hour 4: more fees, and the payout never reaches the network. It's put back only once it can no longer land.
   ch.pools.get(POOL).partner += 62_000_000; ch.pools.get(POOL).trading += 100_000_000;
   ch.opts.dropNextPayout = true;
   await hour();
-  const afterDrop = ['alice', 'bob', 'eve'].map(n => got(n).length);
-  assert.deepEqual(afterDrop, [2, 2, 1]);                          // nobody paid this hour, nobody paid twice
+  const afterDrop = ['alice', 'bob', 'eve', 'carol'].map(n => got(n).length);
+  assert.deepEqual(afterDrop, [2, 2, 2, 1]);                       // nobody paid this hour, nobody paid twice
   assert.ok(BigInt(coin().owed) > 0n);
 
   // restart from the records on disk, then hour 5 pays what was owed
   bot = await make();
   await hour();
-  assert.deepEqual(['alice', 'bob', 'eve'].map(n => got(n).length), [3, 3, 2]);
+  assert.deepEqual(['alice', 'bob', 'eve', 'carol'].map(n => got(n).length), [3, 3, 3, 2]);
 
   // every lamport accounted for, and the payout wallet holds exactly what the records say
   const fin = (await openStore(dir)).get(MINT);
@@ -244,14 +236,13 @@ test('the bot: test mode moves nothing, then real rounds pay each wallet once, t
   assert.equal(lostLedgerAnswer, false);
   assert.ok(published.length >= 5);
 
-  // payouts off for three hours, then on again: nobody watched who held in between, so the hour starts over
+  // payouts off for three hours, then on again: the next payout is an hour from then, not a burst of missed ones
   mode = 'off';
   for (let i = 0; i < 18; i++) { clock += TIMING.tickMs; await bot.tick(); }
   mode = 'on';
   clock += TIMING.tickMs; await bot.tick();
   const resumed = (await openStore(dir)).get(MINT);
-  assert.equal(resumed.hour.start, clock);
-  assert.equal(resumed.hour.readings, 1);
-  assert.deepEqual(['alice', 'bob', 'eve'].map(n => got(n).length), [3, 3, 2]);   // nothing paid on the stale hour
+  assert.equal(resumed.nextAt, clock + TIMING.roundMs);
+  assert.deepEqual(['alice', 'bob', 'eve', 'carol'].map(n => got(n).length), [3, 3, 3, 2]);
   fs.rmSync(dir, { recursive: true, force: true });
 });

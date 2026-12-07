@@ -195,7 +195,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.goto(base + '/coin.html?m=' + M);
       await p.waitForSelector('#pay:not([hidden])');
       assert.equal(await p.textContent('#pay .claim b'), '0.0123 SOL');
-      assert.match(await p.textContent('#pay .hint'), /held \$20 or more of the coin all hour.*Next payout in about 2[45] min/);
+      assert.match(await p.textContent('#pay .hint'), /holding \$20 or more of the coin when the payout runs.*Next payout in about 2[45] min/);
       assert.deepEqual(await p.locator('#pay .rec span').allTextContents(), ['12 wallets · 5m ago', '1 wallet · 1h ago']);
       assert.equal(await p.getAttribute('#pay .rec a', 'href'), 'https://solscan.io/tx/' + '5'.repeat(88));
       assert.equal(await p.textContent('#pay .rec b'), '0.0004 SOL');

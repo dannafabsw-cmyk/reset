@@ -2,10 +2,9 @@
    so every rule is tested on its own (tests/bot.test.mjs).
 
    A round, once an hour, for one coin:
-   1. Weights. The bot reads every wallet's balance every 10 minutes. A wallet counts at its lowest balance across the
-      hour's readings. One that wasn't there at the first reading, or that went to zero at any of them, counts as 0. So
-      buying just before a payout and selling right after earns nothing.
-   2. Who's in. Wallets whose weight is worth at least $20, except the pool and other program accounts, the dev, and
+   1. Weights. When a coin's payout is due, the bot reads every wallet's balance once. A wallet counts at that
+      balance, however long it has held.
+   2. Who's in. Wallets whose balance is worth at least $20 at that moment, except the pool and other program accounts, the dev, and
       reset's own wallets (the snapshot leaves those out).
    3. Forfeits. A wallet that's out this round loses what it was still owed, and that goes back to the coin's holders.
    4. The split. New money from the pool, plus forfeits, plus anything left from earlier rounds, is shared pro rata by
@@ -16,7 +15,7 @@
       unwrap. The wallets in a transaction split its network fee, exactly. */
 
 export const PAYOUT = {
-  minUsd: 20,                   // the least a wallet must hold, in dollars, all hour
+  minUsd: 20,                   // the least a wallet must hold, in dollars, when the payout runs
   minPayoutUsd: 3,              // the least a wallet is paid at once, in dollars of SOL
   slots: 18,                    // room in one transaction: a payment takes 1 slot, one that also opens a wSOL account 2
   baseFee: 5_000n,              // Solana's fee for the one signature
@@ -25,18 +24,6 @@ export const PAYOUT = {
 };
 
 const big = v => (typeof v === 'bigint' ? v : BigInt(v || 0));
-
-/* Fold one reading (Map wallet → raw balance) into the hour so far (Map wallet → lowest balance, or null at the
-   start of an hour). */
-export function foldReading(hour, reading) {
-  if (!hour) return new Map([...reading].filter(([, v]) => v > 0n));
-  const out = new Map();
-  for (const [w, low] of hour) {
-    const now = reading.get(w) || 0n;
-    if (now > 0n) out.set(w, now < low ? now : low);    // a wallet that hit zero drops out for the rest of the hour
-  }
-  return out;
-}
 
 /* The least a wallet must hold, in raw units, to be worth `usd` at `priceUsd` per whole coin (6 decimals). */
 export function minTokensFor(usd, priceUsd, decimals = 6) {

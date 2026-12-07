@@ -11,7 +11,7 @@ const toMap = o => new Map(Object.entries(o || {}).map(([k, v]) => [k, B(v)]));
 export function freshCoin(meta) {
   return {
     mint: meta.mint, symbol: meta.symbol || '', pool: meta.pool, dev: meta.dev || '',
-    hour: null,                       // { start, last, readings, low: Map wallet → lowest balance }
+    nextAt: 0,                        // when the next payout runs
     owed: new Map(), pot: 0n,         // lamports owed to wallets, and lamports waiting to be shared
     claimed: 0n, paid: 0n, fees: 0n,  // claimed from the pool for holders, paid to holders (wSOL plus any account deposit), network fees
     ledgerPending: [],                // claims ({ sig, amount }) not yet written to the shared record on GitHub (retried every tick)
@@ -23,7 +23,6 @@ export function freshCoin(meta) {
 export function serialize(c) {
   return JSON.stringify({
     ...c,
-    hour: c.hour && { start: c.hour.start, last: c.hour.last, readings: c.hour.readings, low: toObj(c.hour.low) },
     owed: toObj(c.owed), pot: S(c.pot), claimed: S(c.claimed), paid: S(c.paid), fees: S(c.fees),
     inflight: c.inflight.map(b => ({ ...b, gross: S(b.gross), fee: S(b.fee), deposits: S(b.deposits), wrap: S(b.wrap),
       items: b.items.map(i => ({ w: i.w, gross: S(i.gross), net: S(i.net), open: !!i.open, deposit: S(i.deposit) })) })),
@@ -31,10 +30,9 @@ export function serialize(c) {
 }
 
 export function deserialize(text) {
-  const o = JSON.parse(text);
+  const { hour, ...o } = JSON.parse(text);          // `hour`: from the old hold-all-hour rule, no longer used
   return {
     ...freshCoin(o), ...o,
-    hour: o.hour && { start: o.hour.start, last: o.hour.last || o.hour.start, readings: o.hour.readings, low: toMap(o.hour.low) },
     owed: toMap(o.owed), pot: B(o.pot), claimed: B(o.claimed), paid: B(o.paid), fees: B(o.fees),
     ledgerPending: o.ledgerPending || [],
     inflight: (o.inflight || []).map(b => ({ ...b, gross: B(b.gross), fee: B(b.fee), deposits: B(b.deposits), wrap: B(b.wrap),
