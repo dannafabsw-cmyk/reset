@@ -57,7 +57,10 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       const p = await open(1280, 900);
       await p.goto(base + '/index.html');
       assert.equal(await p.locator('#live tr').count(), 5);
-      assert.equal(await p.textContent('#houseCa'), 'CA soon');
+      // the pill: just a picture, the ticker and Copy CA (greyed until the CA is set in the admin panel)
+      assert.equal(await p.textContent('#houseSym'), '$RESET');
+      assert.equal(await p.textContent('#houseCopy'), 'CA soon');
+      assert.equal(await p.locator('#reset a, #reset code, #reset small').count(), 0);
       // the board flips one ticker through RESET → THE → META
       assert.equal(await p.getAttribute('#heroFlap', 'aria-label'), 'RESET');
       await p.waitForFunction(() => document.querySelector('#heroFlap').getAttribute('aria-label') === 'THE', null, { timeout: 4000 });
@@ -66,8 +69,16 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.getAttribute('#houseCopy', 'aria-disabled'), 'true');
       await p.click('#houseCopy', { force: true });          // aria-disabled, but it still explains itself
       assert.match(await p.textContent('#note'), /isn’t live yet/);
-      // the starting market cap in dollars: 55.92 SOL at the preview's example $80; where the 1% goes, Meteora included
-      assert.equal(await p.textContent('#startLive'), '$4.5K');
+      // every coin opens at $5K; the curve's SOL target is never shown
+      assert.match(await p.textContent('.strip'), /Starts at\s*\$5K/);
+      assert.doesNotMatch(await p.textContent('body'), /\d\s*SOL market cap|to bond|540/);
+      // the menu's $RESET link explains itself until $RESET's CA is set
+      await p.click('header a[data-house]');
+      assert.match(await p.textContent('#note'), /isn’t live yet/);
+      assert.equal(new URL(p.url()).pathname, '/index.html');
+      // the footer: the logo, the line, a few links
+      assert.equal(await p.textContent('.foot .tag'), 'reset the trenches.');
+      assert.doesNotMatch(await p.textContent('.foot'), /high risk|How it works/);
       const split = p.locator('.split-card .split');
       assert.deepEqual(await split.locator('tbody .nm').allTextContents(), ['Holders', 'Dev', '$RESET buyback & burn', 'Meteora']);
       assert.deepEqual(await split.locator('tbody .sh').allTextContents(), ['40%', '30%', '10%', '20%']);
@@ -97,7 +108,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.match(await p.textContent('#devHint'), /in SOL/);
       assert.match(await p.textContent('#tkMode'), /Holders propose, you approve/);
       assert.equal(await p.textContent('#kvFee'), '1%');
-      assert.equal(await p.textContent('#kvOpen'), '$4.5K');
+      assert.equal(await p.textContent('#kvOpen'), '$5K');
       // the form only asks for what the dev fills in: the coin, links, dev buy. The fixed rules live on How it works.
       assert.deepEqual(await p.locator('form .step-h h2').allTextContents(), ['01 — The coin', '02 — Links', '03 — Dev buy']);
       assert.equal(await p.locator('input[type="radio"]').count(), 0);
@@ -127,6 +138,29 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.match(await p.textContent('#status'), /design preview/);
     });
 
+    await t.test('the dive: a depth gauge on Home and How it works that reaches the trenches at the footer', async () => {
+      const p = await open(1280, 900);
+      await p.goto(base + '/index.html');
+      assert.equal(await p.locator('.gauge').count(), 1);
+      assert.equal(await p.textContent('.gauge .g-m'), '0 m');
+      assert.equal(await p.textContent('.gauge .g-z'), 'Sunlight zone');
+      assert.equal(await p.locator('canvas.snow').count(), 1);
+      assert.equal(await p.locator('.scope .ping.go').count(), 1);     // the board's first word sends a ping
+      await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await p.waitForFunction(() => document.querySelector('.gauge .g-m').textContent === '10,935 m');
+      assert.equal(await p.textContent('.gauge .g-z'), 'The trenches');
+      // at the bottom it rests above the footer's links instead of covering them
+      const [g, f] = await p.evaluate(() => [document.querySelector('.gauge').getBoundingClientRect().bottom, document.querySelector('.foot-bar').getBoundingClientRect().top]);
+      assert.ok(g <= f, `gauge ${g} overlaps the footer at ${f}`);
+      // the page is no wider than the window, light rays included
+      assert.equal(await p.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - innerWidth), 0);
+      for (const page of ['launch.html', 'explore.html']) {
+        await p.goto(base + '/' + page);
+        assert.equal(await p.locator('.gauge').count(), 0, page);
+        assert.equal(await p.locator('.rays').count(), 1, page);
+      }
+    });
+
     await t.test('how it works: everything in one page', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/how.html');
@@ -135,7 +169,8 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       for (const id of ['fees', 'fair', 'changes', 'reset-coin', 'faq']) assert.equal(await p.locator(`#${id}`).count(), 1, id);
       assert.equal(await p.textContent('#fees .big'), 'Holders and the dev both win.');
       assert.deepEqual(await p.locator('#fees tbody .sh').allTextContents(), ['40%', '30%', '10%', '20%']);
-      assert.equal(await p.textContent('#startLive'), '$4.5K');
+      assert.match(await p.textContent('#fair'), /\$5K/);
+      assert.doesNotMatch(await p.textContent('main'), /SOL market cap|540 SOL/);
       assert.equal(await p.locator('#changes .spec-row').count(), 4);
       assert.match(await p.textContent('#changes'), /\$250 of the coin within 24 hours/);
       // every page links here
@@ -167,7 +202,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.locator('#change .prop').count(), 2);                 // ready first, then open
       assert.match(await p.textContent('#change .prop.ready .lbl2'), /Waiting for the dev/);
       assert.equal(await p.locator('#change .prop.ready button').count(), 2);    // approve and reject
-      assert.match(await p.textContent('#change .prop:not(.ready) .lbl2'), /\$96 of \$250 backed/);
+      assert.match(await p.textContent('#change .prop:not(.ready) .lbl2'), /\$96 of \$250 vouched/);
       assert.match(await p.textContent('#change .hist.closed'), /The dev said no/);
       assert.equal(await p.textContent('#modeV'), 'Holders · $250');
       assert.match(await p.textContent('#hist'), /Vamped by holders, approved by the dev/);

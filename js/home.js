@@ -1,41 +1,41 @@
 /* Home: the hero board, reset's own coin ($RESET), and the live table. */
-import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtSol, short, links, note, friendly, ago, liveStart } from './common.js';
+import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtSol, links, note, friendly, ago } from './common.js';
 import { setFlap, mountFlaps } from './flap.js';
 import './split.js';
 
 initPage();
 mountFlaps($('main'));
 
-/* ---------- the hero board: one ticker flipping RESET → THE → META, on the same CA ---------- */
+/* ---------- the hero board: one ticker flipping RESET → THE → META, on the same CA. Each new word sends a sonar
+   ping out across the scope behind it. ---------- */
 const board = $('#heroFlap');
+const pinger = $('.scope .ping');
+const ping = () => { if (!pinger) return; pinger.classList.remove('go'); void pinger.offsetWidth; pinger.classList.add('go'); };
 const WORDS = [['RESET', 1800], ['THE', 1300], ['META', 2600]];    // word, how long it stays up (ms)
 let w = 0;
+ping();
 (function next() {
   setTimeout(() => {
-    if (!document.hidden) { w = (w + 1) % WORDS.length; setFlap(board, WORDS[w][0], { min: 5 }); }
+    if (!document.hidden) { w = (w + 1) % WORDS.length; setFlap(board, WORDS[w][0], { min: 5 }); ping(); }
     next();
   }, WORDS[w][1]);
 })();
 
-/* ---------- the starting market cap, in dollars, live ---------- */
-liveStart(v => { $('#startLive').textContent = v; });
-
-/* ---------- $RESET: shows its CA once it's set on the server (HOUSE_MINT). Until then: "CA soon". ---------- */
+/* ---------- $RESET: its picture, ticker and a Copy CA button, once its CA is set in the admin panel ---------- */
+const copy = $('#houseCopy');
+copy.addEventListener('click', () => { if (copy.getAttribute('aria-disabled') === 'true') note('**$RESET isn’t live yet.** Its CA is copyable here the moment it launches.'); });
 siteConfig().then(cfg => {
-  const m = cfg.houseMint;
+  const m = cfg.houseMint, card = cfg.houseCoin || {};
   if (!m) return;
-  $('#houseCa').textContent = short(m);
-  $('#houseCa').title = m;
-  const copy = $('#houseCopy');
+  if (card.symbol) $('#houseSym').textContent = `$${card.symbol}`;
+  if (card.image) { const img = $('#houseImg'); img.replaceChildren(); img.classList.add('has'); img.setAttribute('style', bg(card.image)); }
   copy.removeAttribute('aria-disabled');
+  copy.textContent = 'Copy CA';
+  copy.title = m;
   copy.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(m); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy CA'; }, 1500); } catch { note(m); }
   });
-  const chart = $('#houseChart');
-  chart.removeAttribute('aria-disabled');
-  chart.href = links.coin(m);
 }).catch(() => {});
-for (const c of [$('#houseCopy'), $('#houseChart')]) c.addEventListener('click', e => { if (c.getAttribute('aria-disabled') === 'true') { e.preventDefault(); note('**$RESET isn’t live yet.** Its CA shows here the moment it launches.'); } });
 
 /* ---------- live now ---------- */
 function row(c) {

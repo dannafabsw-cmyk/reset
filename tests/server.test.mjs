@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import { signTicket, readTicket, ticketSecret, verifyWallet, signedPayload, sha256hex, HttpError, route, allowHeaders } from '../api/_lib/http.js';
-import { block0Inflow, block0Shares, buyIntoVault, checkCosign, swapMaxIn, DISC, DBC_ID, decodeMetadata, renameIx, authorityIx, RULES, PUMP_START_SOL, backingUsd, priceSolFromSqrt, cleanReason, onMeteoraDex, ownerShare } from '../api/_lib/core.js';
+import { block0Inflow, block0Shares, buyIntoVault, checkCosign, swapMaxIn, DISC, DBC_ID, decodeMetadata, renameIx, authorityIx, RULES, PUMP_START_SOL, startMcapSolFor, backingUsd, priceSolFromSqrt, cleanReason, onMeteoraDex, ownerShare } from '../api/_lib/core.js';
 import { bestUsd } from '../api/_lib/price.js';
 import { resetKey, isAddress, b58encode, status as setup, gate, envSettings } from '../api/_lib/env.js';
 import { merge } from '../api/_lib/settings.js';
@@ -169,7 +169,11 @@ test('the launch rules', () => {
   assert.equal(RULES.holdersPct, 40);
   assert.ok(Math.abs(100 - RULES.protocolPct - (100 - RULES.protocolPct) * RULES.creatorPct / 100 - RULES.holdersPct - 9.6) < 1e-9);   // 9.6% buys and burns $RESET
   assert.equal(Math.round(PUMP_START_SOL * 100) / 100, 27.96); // pump.fun: 30 SOL against 1.073B tokens, for 1B
-  assert.equal(RULES.startMcapSol, 55.92);                     // 2× pump.fun
+  assert.equal(RULES.startUsd, 5000);                          // every coin starts at $5K...
+  assert.equal(startMcapSolFor(59.15), 85);                    // ...set in whole SOL at launch: 84.5 SOL at $59.15
+  assert.equal(startMcapSolFor(200), 25);
+  assert.equal(startMcapSolFor(null), null);                   // no price, no launch
+  assert.equal(startMcapSolFor(1), 300);                       // kept well inside the curve
   assert.equal(RULES.migrationMcapSol, 540);
   assert.equal(RULES.barUsd, 250);
   assert.equal(RULES.windowH, 24);
@@ -189,6 +193,23 @@ test('a vamp source has to be on Meteora', () => {
   assert.ok(!onMeteoraDex({ pairs: [pair('meteora', 'base')] }, mint));
   assert.ok(!onMeteoraDex({ pairs: [pair('meteora', 'solana', 'Other11111111111111111111111111111111111111')] }, mint));
   assert.ok(!onMeteoraDex(null, mint));
+});
+test('a vamp copies something newer than the coin, and the original of its ticker', async () => {
+  const { bornAt, firstWithTicker, staleReason, normTicker } = await import('../api/_lib/vamp.js');
+  const ME = 'Mine1111111111111111111111111111111111111111', OG = 'Og111111111111111111111111111111111111111111', CP = 'Copy1111111111111111111111111111111111111111', OLD = 'Old11111111111111111111111111111111111111111';
+  const pair = (address, symbol, at, chainId = 'solana') => ({ chainId, baseToken: { address, symbol }, pairCreatedAt: at });
+  const since = 1_000;                                          // when this reset coin launched
+  const search = { pairs: [pair(OG, 'META', 5_000), pair(OG, 'META', 7_000), pair(CP, '$meta', 9_000), pair('Base11111', 'META', 1, 'base'), pair(OLD, 'OLDIE', 10)] };
+  assert.equal(normTicker('$meta '), 'META');
+  assert.equal(bornAt({ pairs: [pair(OG, 'META', 7_000), pair(OG, 'META', 5_000)] }, OG), 5_000);   // its first pool
+  assert.equal(bornAt({ pairs: [] }, OG), null);              // too new for DexScreener
+  const check = (source, born) => staleReason({ symbol: 'META', born, since, first: firstWithTicker(search, 'META', new Set([source, ME])), self: 'MINE' });
+  assert.equal(check(OG, 5_000), null);                        // the original, newer than this coin: fine
+  assert.match(check(CP, 9_000), /was a ticker before that coin launched \(the original is Og11…1111\)/);   // a copycat of it: no
+  assert.match(check(CP, null), /the original is Og11/);       // a brand-new copycat: no
+  assert.equal(staleReason({ symbol: 'NEW', born: null, since, first: null, self: 'MINE' }), null);   // brand new and the first: fine
+  assert.match(staleReason({ symbol: 'OLDIE', born: 10, since, first: null, self: 'MINE' }), /launched before \$MINE/);   // older than this coin: no
+  assert.equal(firstWithTicker(search, 'META', new Set([OG, CP])), null);   // other chains never count
 });
 test('backing is priced in dollars', () => {
   // 2,000,000 coins (6 decimals) at $0.0001 each = $200

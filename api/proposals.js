@@ -37,6 +37,13 @@ async function stakeCoin(mint) {
   return coin;
 }
 
+/* a signed request under any of these wordings */
+function signedAs(body, prefixes) {
+  let err;
+  for (const x of prefixes) { try { return signedPayload(body, x, decode); } catch (e) { err = e; } }
+  throw err;
+}
+
 export default route(async (req, res) => {
   if (req.method === 'GET') {
     const m = query(req, 'm');
@@ -73,7 +80,7 @@ export default route(async (req, res) => {
   }
 
   if (body.action === 'back') {
-    const p = signedPayload(body, 'Back a change', decode);
+    const p = signedAs(body, ['Vouch for a change', 'Back a change']);   // the old wording still works for pages open from before
     const coin = await stakeCoin(String(p.mint || ''));
     const pid = String(p.id || '');
     const held = await balanceOf(p.wallet, coin.mint);

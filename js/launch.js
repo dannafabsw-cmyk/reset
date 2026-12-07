@@ -157,7 +157,6 @@ if (!PREVIEW) {
   siteConfig().then(cfg => {
     if (cfg.maxDevBuySol > 0) { maxDev = cfg.maxDevBuySol; F.devBuy.placeholder = `0 to ${fmtSol(maxDev, 2).replace(' SOL', '')}`; F.devBuy.dispatchEvent(new Event('input')); }
     if (cfg.solUsd) setSolPrice(cfg.solUsd);
-    if (cfg.curve) $('#tkGrad').textContent = `Graduates at ${cfg.curve.migrationMcapSol} SOL market cap`;
     if (!cfg.ready || !cfg.ready.launch) note(`**Launching is off.** ${cfg.reason || 'The server isn’t set up yet.'}`);
   }).catch(e => note(`**Launching is off.** ${e.status ? friendly(e) : 'Couldn’t reach this site’s server (/api). It needs to be deployed on Vercel.'}`));
   libs().catch(() => {});

@@ -9,8 +9,8 @@
      that's Meteora 20, dev 30.4, reset 49.6; reset pays 40 of it to holders and uses the other 9.6 to buy back and
      burn $RESET. The site shows this as 40 / 30 / 10 / 20 and says the exact numbers. After graduation the locked
      liquidity is split the same way, 38 creator / 62 partner, so its fees follow suit.
-     Every coin starts at 2× pump.fun's starting market cap (pump.fun starts at 30 SOL / 1.073B tokens = 27.96 SOL
-     for 1B, so ours is 55.92 SOL; like pump.fun's, its dollar value moves with SOL) and graduates at 540 SOL.
+     Every coin starts at a $5K market cap: the curve's starting market cap is set in SOL at launch, from SOL's price
+     then (rounded to a whole SOL, so it stays put between launches a few minutes apart). It graduates at 540 SOL.
    - The pool is created with reset's authority as its creator, so the block0 tax lands with reset. Right after
      block0, "settle" claims the creator side of the block0 tax, records the partner side (it stays in reset's partner
      bucket), then hands the pool's creator rights (and so the dev's 30% of all later fees) to the dev's wallet.
@@ -32,7 +32,8 @@ export const RULES = {
   protocolPct: 20,                  // Meteora keeps 20% of every trading fee
   creatorPct: 38,                   // of the rest, the dev's wallet gets 38% (whole percents only): 30.4% of the fee
   holdersPct: 40,                   // of the whole fee, shared out to holders by reset; the rest of reset's side buys and burns $RESET
-  startMcapSol: Math.round(PUMP_START_SOL * 2 * 100) / 100,   // 2× pump.fun's start: 55.92 SOL
+  startUsd: 5000,                   // every coin starts at a $5K market cap, set in SOL at launch from SOL's price
+  startMcapSol: Math.round(PUMP_START_SOL * 2 * 100) / 100,   // only a fallback for code that doesn't pass one (55.92 SOL)
   migrationMcapSol: 540,
   barUsd: 250,                      // Stake coins: a vamp is ready for the dev once backers hold $250 of the coin
   windowH: 24,                      // ...within 24 hours of being proposed
@@ -40,6 +41,12 @@ export const RULES = {
   minTaxClaim: 10_000_000,          // don't bother claiming less than 0.01 SOL (the claim itself costs rent)
 };
 const bad400 = msg => Object.assign(new Error(msg), { status: 400 });
+/* The curve's starting market cap in SOL for a $5K start at SOL's price, rounded to a whole SOL. Kept well inside
+   the curve (it graduates at 540 SOL). null when there's no price: then nothing launches. */
+export function startMcapSolFor(solUsd) {
+  if (!(solUsd > 0)) return null;
+  return Math.min(300, Math.max(10, Math.round(RULES.startUsd / solUsd)));
+}
 
 /* Every change needs a reason. */
 export function cleanReason(r) {
@@ -123,9 +130,9 @@ export function maxDevBuyLamports(L, client, params) {
    1. the config (signed by the wallet and the new config key, made in the browser)
    2. the coin + pool, with the dev's first buy (signed by the wallet, the new mint key, and reset as pool creator,
       which co-signs last, see checkCosign) */
-export async function buildLaunch(L, { conn, client, authority, treasury, payer, mint, config, name, symbol, uri, devLamports, microLamports = 150_000 }) {
+export async function buildLaunch(L, { conn, client, authority, treasury, payer, mint, config, name, symbol, uri, devLamports, startMcapSol = RULES.startMcapSol, microLamports = 150_000 }) {
   const { w3, BN } = L;
-  const params = curveParams(L.d);
+  const params = curveParams(L.d, RULES.feeBps, startMcapSol);
   let firstBuyParam;
   let expectedTokens = 0n;
   if (devLamports > 0) {

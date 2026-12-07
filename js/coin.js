@@ -1,6 +1,6 @@
 /* A coin's page: who it is right now (read live from Solana), its market, how it changes, its fees and its history.
-   Every change is a vamp of a coin on Meteora, with a reason: holders propose it and back it with the coins they hold,
-   and at $250 backed within 24 hours the dev checks it's valid and approves or rejects it. reset applies approved
+   Every change is a vamp of a coin on Meteora, with a reason: holders propose it and vouch for it with the coins they
+   hold, and at $250 vouching within 24 hours the dev checks it's valid and approves or rejects it. reset applies approved
    changes with the rename rights it keeps.
    Fees: the dev claims the coin's trading fees here, and the holders' payouts (sent every hour by reset's payout bot)
    show here too.
@@ -106,12 +106,12 @@ function render() {
   if (grad && x && x.mcapUsd > 0) { mcapUsd = x.mcapUsd; priceUsd = x.priceUsd; }
   $('#mcap').textContent = mcapUsd != null ? fmtUsd(mcapUsd) : p ? fmtSol(p.mcapSol, 0) : '—';
   $('#price').textContent = priceUsd ? fmtPrice(priceUsd) : p ? fmtSol(p.priceSol, 10) : '—';
-  const raised = PREVIEW ? c.raisedSol : p ? p.raisedSol : null, thr = PREVIEW ? c.thresholdSol : p ? p.thresholdSol : null;
+  const raised = PREVIEW ? c.raisedSol : p ? p.raisedSol : null;
   $('#raised').textContent = raised != null ? fmtSol(raised, 1) : '—';
   const pct = PREVIEW ? c.curvePct : p ? p.curvePct : null;
   $('#curveV').textContent = pct == null ? '—' : grad ? '100%' : `${pct.toFixed(1)}%`;
   $('#curveBar').style.width = `${Math.min(100, grad ? 100 : pct || 0)}%`;
-  $('#curveL').textContent = raised != null && thr ? `${fmtSol(grad ? thr : raised, 1)} of ${fmtSol(thr, 1)}` : '';
+  $('#curveL').textContent = pct == null ? '' : grad ? 'Curve full' : `${pct.toFixed(1)}% of the curve`;
   $('#curveR').textContent = grad ? 'Moved to a Meteora pool' : pct != null ? 'Then it moves to a Meteora pool' : '';
   $('#fee').textContent = c.feeBps ? `${c.feeBps / 100}%` : '—';
   $('#modeV').textContent = c.mode ? `Holders · ${usd(c.barUsd || 250)}` : '—';
@@ -119,7 +119,7 @@ function render() {
   // chart (DexScreener, by the coin's address so it follows the coin after graduation)
   const ch = $('#chart');
   if (PREVIEW) ch.replaceChildren(el('div', { class: 'ph', text: 'The live chart goes here (from DexScreener) once the coin has trades.' }));
-  else if (c.pool && !ch.querySelector('iframe')) ch.replaceChildren(el('iframe', { title: 'Price chart', loading: 'lazy', src: `https://dexscreener.com/solana/${MINT}?embed=1&theme=light&trades=0&info=0` }));
+  else if (c.pool && !ch.querySelector('iframe')) ch.replaceChildren(el('iframe', { title: 'Price chart', loading: 'lazy', src: `https://dexscreener.com/solana/${MINT}?embed=1&theme=dark&trades=0&info=0` }));
 
   renderChange();
   renderClaim();
@@ -293,7 +293,7 @@ function renderChange() {
   box.replaceChildren(el('h2', { id: 'chH', text: 'Changes' }), el('p', { class: 'lede', text: 'This coin wasn’t launched on reset, so it can’t be changed here.' }));
 }
 
-/* holders propose and back vamps; at $250 within 24 hours the dev checks them and approves or rejects */
+/* holders propose and vouch for vamps; at $250 within 24 hours the dev checks them and approves or rejects */
 function renderStake(box) {
   const P = C.props || { proposals: [] };
   const bar = P.barUsd || C.coin.barUsd || 250, win = P.windowH || C.coin.windowH || 24;
@@ -308,7 +308,7 @@ function renderStake(box) {
     const ready = p.status === 'ready';
     const pct = ready ? 100 : Math.min(100, (p.backedUsd || 0) / bar * 100);
     const acts = el('div', { class: 'acts2' });
-    if (!ready) { const b = el('button', { class: 'btn amber sm', type: 'button', text: 'Back it' }); b.addEventListener('click', () => back(p, b, st)); acts.append(b); }
+    if (!ready) { const b = el('button', { class: 'btn amber sm', type: 'button', text: 'Vouch' }); b.addEventListener('click', () => vouch(p, b, st)); acts.append(b); }
     else if (isDev || PREVIEW) {
       const yes = el('button', { class: 'btn dark sm', type: 'button', text: 'Approve' });
       const no = el('button', { class: 'btn line sm', type: 'button', text: 'Reject' });
@@ -323,7 +323,7 @@ function renderStake(box) {
         p.reason ? el('div', { class: 'why', text: p.reason }) : null,
         sourceLink(p.source),
         el('div', { class: 'bar' }, el('i', { style: `width:${pct}%` })),
-        el('div', { class: 'lbl2' }, el('span', { text: ready ? `${usd(p.backedUsd)} backed` : `${usd(p.backedUsd)} of ${usd(bar)} backed` }), el('span', { text: ready ? 'Waiting for the dev' : timeLeft(p.endsAt) }))),
+        el('div', { class: 'lbl2' }, el('span', { text: ready ? `${usd(p.backedUsd)} vouched` : `${usd(p.backedUsd)} of ${usd(bar)} vouched` }), el('span', { text: ready ? 'Waiting for the dev' : timeLeft(p.endsAt) }))),
       acts);
   };
   const ended = { applied: 'Went live', rejected: 'The dev said no', expired: `Didn’t reach ${usd(bar)} in time` };
@@ -341,8 +341,8 @@ function renderStake(box) {
 
   box.replaceChildren(
     el('h2', { id: 'chH', text: 'Proposals' }),
-    el('p', { class: 'lede', text: `Holders propose vamps of coins on Meteora, with a reason. Once backers hold ${usd(bar)} of this coin within ${win} hours, the dev checks it’s valid and approves or rejects it. Backing counts the coins you hold, and they never leave your wallet.` }),
-    el('div', { class: 'who' }, el('span', { class: 'dot amber' }), el('span', {}, 'Ready at ', el('b', { text: `${usd(bar)} backed` }), ' · open ', el('b', { text: `${win} hours` }), ' · then the dev approves or rejects', isDev ? ' (that’s you)' : '')),
+    el('p', { class: 'lede', text: `Holders propose vamps of coins on Meteora, with a reason, and vouch for the ones they want by signing with the coins they hold. Once the wallets vouching for one hold ${usd(bar)} of this coin within ${win} hours, the dev checks it’s valid and approves or rejects it. Your coins never leave your wallet.` }),
+    el('div', { class: 'who' }, el('span', { class: 'dot amber' }), el('span', {}, 'Ready at ', el('b', { text: `${usd(bar)} vouched` }), ' · open ', el('b', { text: `${win} hours` }), ' · then the dev approves or rejects', isDev ? ' (that’s you)' : '')),
     el('ul', { class: 'props' }, ...(live.length ? live.map(item) : [el('li', { class: 'empty', style: 'padding:22px 0' }, el('b', { text: 'No open proposals.' }), el('span', { text: 'Propose the next vamp below.' }))])),
     st,
     ...closedList,
@@ -363,22 +363,22 @@ async function propose(v, go) {
     const r = await api('/api/proposals', { action: 'create', ...s });
     C.props = await api('/api/proposals?m=' + encodeURIComponent(MINT));
     renderChange();
-    note(r.ready ? '**Proposed.** It’s already backed enough, so it’s the dev’s call now.' : '**Proposed.** Holders can back it now.');
+    note(r.ready ? '**Proposed.** Enough is already vouching for it, so it’s the dev’s call now.' : '**Proposed.** Holders can vouch for it now.');
   } catch (e) { console.error(e); say(v.st, friendly(e), 'bad'); }
   finally { go.disabled = false; }
 }
 
-async function back(p, btn, st) {
-  if (PREVIEW) return say(st, 'This is a design preview. Backing turns on in the real site.');
+async function vouch(p, btn, st) {
+  if (PREVIEW) return say(st, 'This is a design preview. Vouching turns on in the real site.');
   if (!S.wallet) { await connect().catch(e => say(st, friendly(e), 'bad')); if (!S.wallet) return; }
   btn.disabled = true;
   try {
-    say(st, 'Sign in your wallet to back it (no fee, your coins stay put)…');
-    const s = await signed('Back a change', { mint: MINT, id: p.id });
+    say(st, 'Sign in your wallet to vouch for it (no fee, your coins stay put)…');
+    const s = await signed('Vouch for a change', { mint: MINT, id: p.id });
     const r = await api('/api/proposals', { action: 'back', ...s });
     C.props = await api('/api/proposals?m=' + encodeURIComponent(MINT));
     renderChange();
-    note(r.ready ? `**Backed.** $${p.symbol} reached ${usd(C.props.barUsd)}, so it’s the dev’s call now.` : `**Backed.** It’s at ${usd(r.backedUsd)} of ${usd(C.props.barUsd)}.`);
+    note(r.ready ? `**Vouched.** $${p.symbol} reached ${usd(C.props.barUsd)}, so it’s the dev’s call now.` : `**Vouched.** It’s at ${usd(r.backedUsd)} of ${usd(C.props.barUsd)}.`);
   } catch (e) { console.error(e); say(st, friendly(e), 'bad'); btn.disabled = false; }
 }
 

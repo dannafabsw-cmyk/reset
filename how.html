@@ -16,7 +16,7 @@
     <nav aria-label="Main">
       <a href="launch.html">Launch</a>
       <a href="explore.html">Explore</a>
-      <a class="opt" href="./#reset">$RESET</a>
+      <a class="opt" href="./#reset" data-house>$RESET</a>
       <a class="opt" href="how.html" aria-current="page">How it works</a>
     </nav>
     <a class="ico-btn" href="https://x.com/resetonmeteora" target="_blank" rel="noopener" aria-label="reset on X (@resetonmeteora)"><b aria-hidden="true">X</b></a>
@@ -47,7 +47,7 @@
     <div class="duo">
       <div>
         <h4>For holders</h4>
-        <p>Holding a coin earns from its trading: every hour, 40% of its fees goes out in wrapped SOL to every wallet holding $20 or more of it at that moment, shared by how much each holds. Holders steer the coin too. They bring and back every change to its name, ticker and picture.</p>
+        <p>Holding a coin earns from its trading: every hour, 40% of its fees goes out in wrapped SOL to every wallet holding $20 or more of it at that moment, shared by how much each holds. Holders steer the coin too. They bring every change to its name, ticker and picture, and vouch for it.</p>
       </div>
       <div>
         <h4>For the dev</h4>
@@ -62,25 +62,25 @@
     <div class="spec">
       <div class="spec-row"><div class="lbl ink">Dev buy</div><div class="v">4% max</div><div class="d">The dev can buy up to 4% of the supply, inside the launch transaction, at the normal fee.</div></div>
       <div class="spec-row"><div class="lbl ink">Block0</div><div class="v v-red">50% tax</div><div class="d">Every other buy in the launch block pays a 50% fee. Snipers and bundles pay it, and it goes to reset and Meteora, never to the dev.</div></div>
-      <div class="spec-row"><div class="lbl ink">Starting market cap</div><div class="v"><span id="startLive">—</span><small>2× pump.fun’s starting market cap</small></div><div class="d">Set in SOL, so its dollar value moves with SOL’s price.</div></div>
-      <div class="spec-row"><div class="lbl ink">Graduation</div><div class="v">540 SOL</div><div class="d">When the curve fills at a 540 SOL market cap, the coin moves to a Meteora pool.</div></div>
+      <div class="spec-row"><div class="lbl ink">Starting market cap</div><div class="v">$5K<small>on every coin</small></div><div class="d">Every coin opens at a $5K market cap, set from SOL’s price the moment it launches.</div></div>
+      <div class="spec-row"><div class="lbl ink">Graduation</div><div class="v">Curve full</div><div class="d">When the bonding curve fills, the coin moves to a Meteora pool.</div></div>
       <div class="spec-row"><div class="lbl ink">Liquidity</div><div class="v">Locked forever</div><div class="d">After graduation the liquidity is locked for good, and its fees split the same way as the curve’s.</div></div>
     </div>
   </section>
 
   <section id="changes" aria-labelledby="h-changes">
     <div class="sec-h"><h2 class="lbl ink" id="h-changes"><span class="sq"></span>Changes</h2></div>
-    <div class="sec-title"><h3 class="big">How a coin changes.</h3><p>Holders bring the change and put their coins behind it, and the dev has the final say. The CA, supply and pool never change.</p></div>
+    <div class="sec-title"><h3 class="big">How a coin changes.</h3><p>Holders bring the change and vouch for it with their coins, and the dev has the final say. The CA, supply and pool never change.</p></div>
     <div class="spec">
       <div class="spec-row">
         <div class="lbl ink">1 · Propose</div>
-        <div class="v">A holder brings a vamp.<small>A coin on Meteora, and a reason.</small></div>
-        <div class="d">Any holder pastes the CA of a coin on Meteora and says why. That coin’s name, ticker and picture are the change.</div>
+        <div class="v">A holder brings a vamp.<small>A newer coin on Meteora, and a reason.</small></div>
+        <div class="d">Any holder pastes the CA of a coin on Meteora and says why. That coin’s name, ticker and picture are the change. It has to be newer than this coin, and the original of its ticker: a copycat of an older coin is turned down.</div>
       </div>
       <div class="spec-row">
-        <div class="lbl ink">2 · Back</div>
+        <div class="lbl ink">2 · Vouch</div>
         <div class="v">$250 in 24 hours.<small>Coins never leave the wallet.</small></div>
-        <div class="d">Holders back it with the coins they hold. Once backers hold $250 of the coin within 24 hours, it’s ready for the dev.</div>
+        <div class="d">Holders who want it vouch for it: they sign with the coins they hold, to show they mean it. Once those wallets hold $250 of the coin within 24 hours, it’s ready for the dev.</div>
       </div>
       <div class="spec-row">
         <div class="lbl ink">3 · The dev decides</div>
@@ -107,22 +107,23 @@
   <section id="faq" aria-labelledby="h-faq">
     <div class="sec-h"><h2 class="lbl ink" id="h-faq"><span class="sq"></span>Good to know</h2></div>
     <dl class="faq">
-      <div><dt>Who holds the rename rights?</dt><dd>reset does, on every coin. That’s how every change follows the rules: reset applies a change only after holders back it and the dev approves it.</dd></div>
+      <div><dt>Who holds the rename rights?</dt><dd>reset does, on every coin. That’s how every change follows the rules: reset applies a change only after holders vouch for it and the dev approves it.</dd></div>
       <div><dt>What counts as a coin on Meteora?</dt><dd>A coin launched on reset, a coin DexScreener lists on a Meteora pool, or a coin on Meteora’s bonding curve.</dd></div>
+      <div><dt>Which coins can be vamped?</dt><dd>Only coins that launched after this one, and only the original of a ticker. If someone copies an older coin’s name and ticker, the copy is turned down, so a change can’t borrow an old coin’s name through a fresh copy.</dd></div>
       <div><dt>Why does a terminal still show the old name?</dt><dd>Some terminals keep old names for a while. Every change is listed on the coin’s page with its transaction.</dd></div>
-      <div><dt>How do holders get paid?</dt><dd>Automatically, every hour, in wrapped SOL (wSOL), so it shows in your wallet as its own token; swap or unwrap it to SOL any time. Each hour reset’s payout bot checks who holds the coin and sends every wallet with $20 or more of it its share of the holders’ 40%, by how much it holds, once it’s owed $3 or more. Smaller shares wait and add up while the wallet keeps holding; sell out, or below $20, and what was waiting goes back to the holders who stayed. If your wallet has never held wSOL, your first payout opens a wSOL account for it; the account’s small deposit comes out of that payout and comes back to you when you unwrap. Pools, the dev’s wallet and reset’s own wallets are left out. Every payout is listed on the coin’s page with its transaction.</dd></div>
+      <div><dt>How do holders get paid?</dt><dd>Automatically, every hour, in wrapped SOL (wSOL), which shows in your wallet as its own token. Every wallet holding $20 or more of the coin gets its share of the holders’ 40%, by how much it holds, once it’s owed $3. Smaller shares wait and add up; sell below $20 and they go back to the holders who stayed. Your first payout opens a wSOL account for your wallet, and its small deposit comes out of that payout (you get it back when you unwrap). Pools, the dev and reset’s own wallets are left out. Every payout is on the coin’s page with its transaction.</dd></div>
       <div><dt>Is it safe?</dt><dd>Memecoins are high risk. Only trade what you can afford to lose.</dd></div>
     </dl>
   </section>
 </main>
 
 <footer class="foot"><div class="wrap">
-  <div class="cols">
-    <div><span class="flap sm" data-flap="RESET" aria-label="RESET"><span class="t"><span>R</span></span><span class="t"><span>E</span></span><span class="t"><span>S</span></span><span class="t"><span>E</span></span><span class="t"><span>T</span></span></span><p class="tag">reset the trenches. Built on Meteora.</p></div>
-    <div><div class="lbl">Pad</div><ul><li><a href="launch.html">Launch a coin</a></li><li><a href="explore.html">Explore</a></li><li><a href="how.html">How it works</a></li></ul></div>
-    <div><div class="lbl">Elsewhere</div><ul><li><a href="https://x.com/resetonmeteora" target="_blank" rel="noopener">X · @resetonmeteora</a></li><li><a href="https://www.meteora.ag" target="_blank" rel="noopener">Meteora</a></li></ul></div>
+  <div class="foot-bar">
+    <a class="foot-brand" href="./" aria-label="reset, home"><span class="flap sm" data-flap="RESET" aria-label="RESET"><span class="t"><span>R</span></span><span class="t"><span>E</span></span><span class="t"><span>S</span></span><span class="t"><span>E</span></span><span class="t"><span>T</span></span></span><span class="tag">reset the trenches.</span></a>
+    <nav class="foot-links" aria-label="More">
+      <a href="launch.html">Launch a coin</a><a href="explore.html">Explore</a><a href="https://x.com/resetonmeteora" target="_blank" rel="noopener">X</a><a href="https://www.meteora.ag" target="_blank" rel="noopener">Meteora</a>
+    </nav>
   </div>
-  <div class="base lbl">Built on Solana and Meteora. Memecoins are high risk: only trade what you can afford to lose.</div>
 </div></footer>
 
 <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>

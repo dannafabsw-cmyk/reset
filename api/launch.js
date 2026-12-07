@@ -7,7 +7,8 @@
                                       add the coin to the Explore list. reset keeps the rename rights on every coin. */
 import { route, send, readBody, HttpError, signTicket, readTicket, ticketSecret } from './_lib/http.js';
 import { solana, rpc, resetKey, status, gate, isAddress } from './_lib/env.js';
-import { RULES, LIMIT, buildLaunch, checkCosign, readPool, block0Inflow, block0Shares, buildSettle, curveParams, maxDevBuyLamports } from './_lib/core.js';
+import { RULES, LIMIT, buildLaunch, checkCosign, readPool, block0Inflow, block0Shares, buildSettle, curveParams, maxDevBuyLamports, startMcapSolFor } from './_lib/core.js';
+import { solUsd } from './_lib/price.js';
 import { cdnPrefix, readJson, coinPath, saveCoin } from './_lib/store.js';
 import { settings } from './_lib/settings.js';
 
@@ -41,20 +42,22 @@ export default route(async (req, res) => {
     const links = {};
     for (const k of ['x', 'web']) { const v = String((p.links && p.links[k]) || '').trim(); if (v) { if (v.length > 200) throw new HttpError(400, 'That link is too long.'); links[k] = v; } }
 
+    const startMcapSol = startMcapSolFor(await solUsd());   // a $5K start, in SOL at today's price
+    if (!startMcapSol) throw new HttpError(503, 'Couldn’t get SOL’s price to set the $5K start. Try again in a minute.');
     const devLamports = Math.round(devBuySol * 1e9);
     if (devLamports > 0) {                                  // the 4% cap
-      const most = maxDevBuyLamports(L, client(), curveParams(L.d));
+      const most = maxDevBuyLamports(L, client(), curveParams(L.d, RULES.feeBps, startMcapSol));
       if (devLamports > most) throw new HttpError(400, `That dev buy is over ${RULES.devMaxPct}% of the supply. The most is ${(most / 1e9).toFixed(3)} SOL.`);
     }
     const cfg = w3.Keypair.generate();                      // used once, to create the config in transaction 1
     const b = await buildLaunch(L, {
       conn: conn(), client: client(), authority: a.publicKey, treasury: treasury(),
       payer: new w3.PublicKey(p.payer), mint: new w3.PublicKey(p.mint), config: cfg.publicKey,
-      name, symbol, uri, devLamports,
+      name, symbol, uri, devLamports, startMcapSol,
     });
     b.tx1.partialSign(cfg);
     const config = cfg.publicKey.toBase58();
-    const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startMcapSol: RULES.startMcapSol, mode, links, devBuySol, devLamports }, secret);
+    const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startUsd: RULES.startUsd, startMcapSol, mode, links, devBuySol, devLamports }, secret);
     return send(res, 200, {
       ticket, pool: b.pool.toBase58(), config, expectedTokens: b.expectedTokens.toString(),
       txs: [{ tx: b64(b.tx1), lastValidBlockHeight: b.lastValidBlockHeight }, { tx: b64(b.tx2), lastValidBlockHeight: b.lastValidBlockHeight, cosign: true }],
@@ -112,7 +115,7 @@ export default route(async (req, res) => {
 
 function coinRecord(t, sig) {
   return {
-    mint: t.mint, pool: t.pool, config: t.config, mode: t.mode, feeBps: t.feeBps, startMcapSol: t.startMcapSol,
+    mint: t.mint, pool: t.pool, config: t.config, mode: t.mode, feeBps: t.feeBps, startUsd: t.startUsd, startMcapSol: t.startMcapSol,
     barUsd: RULES.barUsd, windowH: RULES.windowH,
     createdAt: t.t, dev: t.payer, feeWallet: t.feeWallet, name: t.name, symbol: t.symbol, uri: t.uri, image: t.image, links: t.links || {},
     launchSig: typeof sig === 'string' && /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sig) ? sig : null,

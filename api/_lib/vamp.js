@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { HttpError } from './http.js';
 import { isAddress } from './env.js';
 import { LIMIT, readMetadata, renameIx, onMeteoraDex } from './core.js';
-import { putFile, readJson, coinPath } from './store.js';
+import { putFile, readJson, coinPath, INDEX } from './store.js';
 import { fetchJson, fetchImage } from './fetch.js';
 import { getJson } from './price.js';
 
@@ -22,6 +22,51 @@ export async function isOnMeteora(S, mint) {
   return !!pool;
 }
 
+/* ---------- fresh, and the original ----------
+   Vamps are for riding something new. The coin copied has to have launched after the coin that's changing, and it
+   has to be the original of its ticker: if another coin on Solana had that ticker first, that one is the original,
+   and a copy of it can't be vamped. So a copycat of an older coin is refused, and so is the older coin itself.
+   Ages come from DexScreener (when a coin's first pool was made). A coin too new for DexScreener counts as brand new.
+   Coins launched on reset are left out of the ticker check: their names change, so their age says nothing about who
+   had a ticker first. */
+export const normTicker = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const sol = p => p && p.chainId === 'solana' && p.baseToken && Number(p.pairCreatedAt) > 0;
+
+/* when a coin's first pool was made (ms), or null if DexScreener doesn't list it yet */
+export function bornAt(j, mint) {
+  const t = ((j && j.pairs) || []).filter(p => sol(p) && p.baseToken.address === mint).map(p => Number(p.pairCreatedAt));
+  return t.length ? Math.min(...t) : null;
+}
+/* the earliest other coin with this ticker: { mint, at }, or null */
+export function firstWithTicker(j, symbol, skip = new Set()) {
+  const want = normTicker(symbol);
+  let first = null;
+  for (const p of (j && j.pairs) || []) {
+    if (!sol(p) || normTicker(p.baseToken.symbol) !== want || skip.has(p.baseToken.address)) continue;
+    const at = Number(p.pairCreatedAt);
+    if (!first || at < first.at) first = { mint: p.baseToken.address, at };
+  }
+  return first;
+}
+/* why a vamp isn't allowed, or null. born: the source's age (null if brand new); since: when this coin launched;
+   self: this coin's ticker */
+export function staleReason({ symbol, born, since, first, self }) {
+  if (born != null && since && born <= since) return `That coin launched before $${self}. Vamps have to copy a coin that’s newer than this one.`;
+  if (first && (born == null || first.at < born)) return `$${normTicker(symbol)} was a ticker before that coin launched (the original is ${first.mint.slice(0, 4)}…${first.mint.slice(-4)}). Vamps have to copy the original, and only if it’s newer than this coin.`;
+  return null;
+}
+async function checkFresh(source, symbol, coin) {
+  const [own, found, index] = await Promise.all([
+    getJson(`https://api.dexscreener.com/latest/dex/tokens/${source}`),
+    getJson(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(normTicker(symbol))}`),
+    readJson(INDEX).then(r => r.data).catch(() => null),
+  ]);
+  if (!own || !found) throw new HttpError(503, 'Couldn’t check how old that coin is right now. Try again in a minute.');
+  const skip = new Set([source, coin.mint, ...(((index && index.coins) || []).map(c => c.mint))]);
+  const why = staleReason({ symbol, born: bornAt(own, source), since: Number(coin.createdAt) || 0, first: firstWithTicker(found, symbol, skip), self: coin.symbol });
+  if (why) throw new HttpError(400, why);
+}
+
 /* Copy a Meteora coin's name, ticker and picture for `coin`. */
 export async function vampOf(S, source, coin) {
   if (!isAddress(source)) throw new HttpError(400, 'Paste the CA of the coin to vamp.');
@@ -31,6 +76,7 @@ export async function vampOf(S, source, coin) {
   if (!md) throw new HttpError(404, 'No coin info found at that CA.');
   const name = md.name.trim().slice(0, 32), symbol = md.symbol.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, LIMIT.symbol);
   if (!name || !symbol) throw new HttpError(400, 'That coin has no usable name or ticker to copy.');
+  await checkFresh(source, symbol, coin);
   const info = await fetchJson(md.uri);
   if (typeof info.image !== 'string') throw new HttpError(400, 'That coin has no picture to copy.');
   const img = await fetchImage(info.image);

@@ -1,6 +1,7 @@
 /* Shared by every page: the menu and wallet button, calls to our /api, the coin list, and small formatting helpers. */
 import CONFIG from './config.js';
 import { mountFlaps } from './flap.js';
+import { dive } from './sea.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
 
@@ -28,22 +29,9 @@ export function el(tag, props = {}, ...kids) {
 export const bg = url => url ? `background-image:url("${String(url).replace(/["\\\n]/g, encodeURIComponent)}")` : '';
 export const isAddr = s => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(s || ''));
 export const short = pk => { const s = String(pk || ''); return s.length > 10 ? s.slice(0, 4) + '…' + s.slice(-4) : s; };
-/* ---------- the starting market cap: 55.92 SOL (2× pump.fun's 27.96), shown in dollars at SOL's live price ---------- */
-export const START_SOL = 55.92;
-/* paint(text) gets "$4.5K", now and every 30s as SOL moves. The preview uses its example price. Only if no price can
-   be found at all does it show the SOL amount. Returns setPrice, for a price the page already has (the server's). */
-export function liveStart(paint) {
-  let p = CONFIG.exampleSolUsd || null, tried = false;
-  const show = () => paint(p ? fmtCap(START_SOL * p) : tried ? `${START_SOL} SOL` : '—');
-  const setPrice = v => { if (v > 0) p = v; tried = true; show(); };
-  show();
-  if (!PREVIEW) {
-    const tick = () => SOL.solUsd(T.fetch || fetch).then(setPrice);
-    tick();
-    setInterval(() => { if (!document.hidden) tick(); }, 30_000);
-  }
-  return setPrice;
-}
+/* ---------- the starting market cap: $5K on every coin (the server sets it in SOL at launch, from SOL's price) ---------- */
+export const START_USD = 5000;
+export function liveStart(paint) { paint(fmtCap(START_USD)); return () => {}; }
 /* a starting market cap, short: $4.5K, $12K, $1.2M */
 export function fmtCap(n) {
   if (!(n >= 0)) return '—';
@@ -214,6 +202,19 @@ export async function connect({ quiet = false } = {}) {
   return S.wallet;
 }
 
+/* The $RESET link in the menu opens $RESET's chart once its CA is set in the admin panel. */
+function houseLinks() {
+  const as = $$('a[data-house]');
+  if (!as.length) return;
+  const soon = e => { e.preventDefault(); note('**$RESET isn’t live yet.** Its chart opens here the moment it launches.'); };
+  for (const a of as) a.addEventListener('click', soon);
+  if (PREVIEW) return;
+  siteConfig().then(cfg => {
+    if (!cfg.houseMint) return;
+    for (const a of as) { a.removeEventListener('click', soon); a.href = links.dex(cfg.houseMint); a.target = '_blank'; a.rel = 'noopener'; }
+  }).catch(() => {});
+}
+
 export function note(text) {
   const n = $('#note');
   if (!n) return;
@@ -227,6 +228,8 @@ export function note(text) {
 
 export function initPage() {
   for (const r of $$('.top, .foot')) mountFlaps(r, { animate: false });
+  houseLinks();
+  dive(document.body.dataset.page);
   const b = $('#wallet');
   if (b) b.addEventListener('click', () => {
     if (S.wallet && S.provider && S.provider.disconnect) { S.provider.disconnect().catch(() => {}); S.wallet = null; paintWallet(); emit(); return; }
