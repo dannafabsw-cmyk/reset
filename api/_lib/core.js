@@ -34,7 +34,7 @@ export const RULES = {
   holdersPct: 40,                   // of the whole fee, shared out to holders by reset; the rest of reset's side buys and burns $RESET
   startUsd: 5000,                   // every coin starts at a $5K market cap, set in SOL at launch from SOL's price
   startMcapSol: Math.round(PUMP_START_SOL * 2 * 100) / 100,   // only a fallback for code that doesn't pass one (55.92 SOL)
-  migrationMcapSol: 540,
+  migrationMcapSol: 411,            // only a fallback: coins graduate where pump.fun's do (api/_lib/pump.js), ~411 SOL
   barUsd: 250,                      // no longer used: proposals once needed $250 of holders vouching
   depositSol: 3.5,                  // a proposal's deposit (api/_lib/deposit.js), sent back whatever the dev decides
   windowH: 24,                      // the dev's time to decide once the deposit is in
@@ -42,11 +42,18 @@ export const RULES = {
   minTaxClaim: 10_000_000,          // don't bother claiming less than 0.01 SOL (the claim itself costs rent)
 };
 const bad400 = msg => Object.assign(new Error(msg), { status: 400 });
-/* The curve's starting market cap in SOL for a $5K start at SOL's price, rounded to a whole SOL. Kept well inside
-   the curve (it graduates at 540 SOL). null when there's no price: then nothing launches. */
+/* The curve's starting market cap in SOL for a $5K start at SOL's price, rounded to a whole SOL. null when there's
+   no price: then nothing launches. */
 export function startMcapSolFor(solUsd) {
   if (!(solUsd > 0)) return null;
   return Math.min(300, Math.max(10, Math.round(RULES.startUsd / solUsd)));
+}
+/* Where the curve graduates, in SOL: where pump.fun's does (gradSol, read from pump.fun by api/_lib/pump.js),
+   rounded to a whole SOL, and always at least twice the start so the curve has room. null when there's no price. */
+export function endMcapSolFor(solUsd, gradSol = RULES.migrationMcapSol) {
+  const start = startMcapSolFor(solUsd);
+  if (start == null) return null;
+  return Math.min(5000, Math.max(start * 2, Math.round(gradSol)));
 }
 
 /* Every change needs a reason. */
@@ -78,7 +85,7 @@ export function priceSolFromSqrt(sqrtPrice) {
 export const backingUsd = (raw, priceUsd) => priceUsd > 0 ? Math.round(Number(BigInt(raw)) / 10 ** DECIMALS * priceUsd * 100) / 100 : null;
 
 /* ---------- the curve ---------- */
-export function curveParams(d, feeBps = RULES.feeBps, startMcapSol = RULES.startMcapSol) {
+export function curveParams(d, feeBps = RULES.feeBps, startMcapSol = RULES.startMcapSol, endMcapSol = RULES.migrationMcapSol) {
   return d.buildCurveWithMarketCap({
     token: {
       tokenType: d.TokenType.SPLToken, tokenBaseDecimal: d.TokenDecimal.SIX, tokenQuoteDecimal: d.TokenDecimal.NINE,
@@ -98,7 +105,7 @@ export function curveParams(d, feeBps = RULES.feeBps, startMcapSol = RULES.start
     lockedVesting: { totalLockedVestingAmount: 0, numberOfVestingPeriod: 0, cliffUnlockAmount: 0, totalVestingDuration: 0, cliffDurationFromMigrationTime: 0 },
     activationType: d.ActivationType.Slot,
     initialMarketCap: startMcapSol,
-    migrationMarketCap: RULES.migrationMcapSol,
+    migrationMarketCap: endMcapSol,
   });
 }
 
@@ -136,9 +143,9 @@ export function maxDevBuyLamports(L, client, params) {
    simulate, so it shows the launch plainly instead of a "could be malicious" warning (two transactions where the
    second needs the first's config can't be simulated). Needs three signatures: the wallet (it pays), the new mint's
    key (made in the browser) and reset's, as the pool's creator, added last. */
-export async function buildLaunch(L, { conn, client, authority, payer, mint, config, name, symbol, uri, devLamports, startMcapSol = RULES.startMcapSol, microLamports = 150_000 }) {
+export async function buildLaunch(L, { conn, client, authority, payer, mint, config, name, symbol, uri, devLamports, startMcapSol = RULES.startMcapSol, endMcapSol = RULES.migrationMcapSol, microLamports = 150_000 }) {
   const { w3, BN } = L;
-  const params = curveParams(L.d, RULES.feeBps, startMcapSol);
+  const params = curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol);
   let firstBuyParam;
   let expectedTokens = 0n;
   if (devLamports > 0) {
@@ -161,11 +168,11 @@ export async function buildLaunch(L, { conn, client, authority, payer, mint, con
 }
 
 /* the config transaction reset sends itself (it pays the rent): the fees, the block0 tax and the curve for one
-   starting market cap. Every coin launched at that start uses it. */
-export async function buildConfig(L, { conn, client, authority, treasury, config, startMcapSol, microLamports = 100_000 }) {
+   start and graduation (in SOL). Every coin launched with that pair uses it. */
+export async function buildConfig(L, { conn, client, authority, treasury, config, startMcapSol, endMcapSol, microLamports = 100_000 }) {
   const { w3 } = L;
   const t = await client.partner.createConfig({
-    ...curveParams(L.d, RULES.feeBps, startMcapSol), config, feeClaimer: authority, leftoverReceiver: treasury, quoteMint: new w3.PublicKey(WSOL), payer: authority,
+    ...curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol), config, feeClaimer: authority, leftoverReceiver: treasury, quoteMint: new w3.PublicKey(WSOL), payer: authority,
   });
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
   const tx = new w3.Transaction();

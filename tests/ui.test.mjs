@@ -219,6 +219,12 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.getAttribute('nav a[href="how.html"]', 'aria-current'), 'page');
       for (const id of ['fees', 'fair', 'changes', 'reset-coin']) assert.equal(await p.locator(`#${id}`).count(), 1, id);
       assert.equal(await p.locator('#faq').count(), 0);
+      // filling the curve, next to pump.fun's (example numbers in the preview)
+      await p.waitForSelector('#fill:not([hidden])');
+      assert.deepEqual(await p.locator('#fillRows td:first-child').allTextContents(), ['pump.fun', 'reset']);
+      assert.match(await p.textContent('#fillRows tr >> nth=0'), /\$2\.2K.*28 SOL.*\$32\.9K.*411 SOL.*85 SOL/);
+      assert.match(await p.textContent('#fillRows tr >> nth=1'), /\$5K.*63 SOL.*\$32\.9K.*411 SOL.*116 SOL/);
+      assert.match(await p.textContent('#fillLede'), /about 116 SOL on reset against 85 SOL on pump\.fun/);
       assert.equal(await p.textContent('#fees .big'), 'Holders and the dev both win.');
       assert.deepEqual(await p.locator('#fees tbody .sh').allTextContents(), ['40%', '30%', '10%', '20%']);
       assert.match(await p.textContent('#fair'), /\$5K/);

@@ -7,9 +7,10 @@
                                       add the coin to the Explore list. reset keeps the rename rights on every coin. */
 import { route, send, readBody, HttpError, signTicket, readTicket, ticketSecret } from './_lib/http.js';
 import { solana, rpc, resetKey, status, gate, isAddress } from './_lib/env.js';
-import { RULES, LIMIT, buildLaunch, checkCosign, readPool, block0Inflow, block0Shares, buildSettle, curveParams, maxDevBuyLamports, startMcapSolFor } from './_lib/core.js';
+import { RULES, LIMIT, buildLaunch, checkCosign, readPool, block0Inflow, block0Shares, buildSettle, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
 import { solUsd } from './_lib/price.js';
 import { sharedConfig } from './_lib/configs.js';
+import { pumpGraduationSol } from './_lib/pump.js';
 import { cdnPrefix, readJson, coinPath, saveCoin } from './_lib/store.js';
 import { settings } from './_lib/settings.js';
 
@@ -43,18 +44,20 @@ export default route(async (req, res) => {
     const links = {};
     for (const k of ['x', 'web']) { const v = String((p.links && p.links[k]) || '').trim(); if (v) { if (v.length > 200) throw new HttpError(400, 'That link is too long.'); links[k] = v; } }
 
-    const startMcapSol = startMcapSolFor(await solUsd());   // a $5K start, in SOL at today's price
+    const sol = await solUsd();
+    const startMcapSol = startMcapSolFor(sol);              // a $5K start, in SOL at today's price
+    const endMcapSol = endMcapSolFor(sol, await pumpGraduationSol());   // graduating where pump.fun's coins do
     if (!startMcapSol) throw new HttpError(503, 'Couldn’t get SOL’s price to set the $5K start. Try again in a minute.');
     const devLamports = Math.round(devBuySol * 1e9);
     if (devLamports > 0) {                                  // the 4% cap
-      const most = maxDevBuyLamports(L, client(), curveParams(L.d, RULES.feeBps, startMcapSol));
+      const most = maxDevBuyLamports(L, client(), curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol));
       if (devLamports > most) throw new HttpError(400, `That dev buy is over ${RULES.devMaxPct}% of the supply. The most is ${(most / 1e9).toFixed(3)} SOL.`);
     }
-    const config = await sharedConfig(await solana(), startMcapSol);
+    const config = await sharedConfig(await solana(), startMcapSol, endMcapSol);
     const b = await buildLaunch(L, {
       conn: conn(), client: client(), authority: a.publicKey,
       payer: new w3.PublicKey(p.payer), mint: new w3.PublicKey(p.mint), config: new w3.PublicKey(config),
-      name, symbol, uri, devLamports, startMcapSol,
+      name, symbol, uri, devLamports, startMcapSol, endMcapSol,
     });
     const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startUsd: RULES.startUsd, startMcapSol, mode, links, devBuySol, devLamports }, secret);
     return send(res, 200, {

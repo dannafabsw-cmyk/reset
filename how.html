@@ -63,8 +63,19 @@
       <div class="spec-row"><div class="lbl ink">Dev buy</div><div class="v">4% max</div><div class="d">The dev can buy up to 4% of the supply, inside the launch transaction, at the normal fee.</div></div>
       <div class="spec-row"><div class="lbl ink">Block0</div><div class="v v-red">50% tax</div><div class="d">Every other buy in the launch block pays a 50% fee. Snipers and bundles pay it, and it goes to reset and Meteora, never to the dev.</div></div>
       <div class="spec-row"><div class="lbl ink">Starting market cap</div><div class="v">$5K<small>on every coin</small></div><div class="d">Every coin opens at a $5K market cap, set from SOL’s price the moment it launches.</div></div>
-      <div class="spec-row"><div class="lbl ink">Graduation</div><div class="v">Curve full</div><div class="d">When the bonding curve fills, the coin moves to a Meteora pool.</div></div>
+      <div class="spec-row"><div class="lbl ink">Graduation</div><div class="v">Same as pump.fun</div><div class="d">The curve fills at the same market cap as pump.fun’s, read from pump.fun itself, and the coin moves to a Meteora pool.</div></div>
       <div class="spec-row"><div class="lbl ink">Liquidity</div><div class="v">Locked forever</div><div class="d">After graduation the liquidity is locked for good, and its fees split the same way as the curve’s.</div></div>
+    </div>
+    <div class="fill" id="fill" hidden aria-labelledby="h-fill">
+      <h4 id="h-fill">Filling the curve</h4>
+      <p id="fillLede"></p>
+      <div class="bb-wrap">
+        <table class="bb">
+          <thead><tr><th></th><th class="r">Starts at</th><th class="r">Graduates at</th><th class="r">SOL to fill</th></tr></thead>
+          <tbody id="fillRows"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="fillNote"></p>
     </div>
   </section>
 

@@ -583,6 +583,15 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
 .bb td.mono a:hover { color: var(--ink); }
 .st-daily > .lede { margin: 4px 0 0; color: var(--ink2); font-size: 14.5px; }
 
+/* ---------- filling the curve (How it works) ---------- */
+.fill { margin-top: 34px; max-width: 900px; }
+.fill h4 { margin: 0; font: 600 22px/1.2 var(--disp); letter-spacing: -.015em; }
+.fill > p { margin: 8px 0 0; color: var(--ink2); font-size: 15.5px; line-height: 1.55; max-width: 68ch; }
+.fill .bb td .sub { display: block; margin-top: 4px; font: 400 11.5px/1 var(--mono); color: var(--mut); }
+.fill .bb tr.us td { background: rgba(95,214,206,.06); }
+.fill .bb tr.us td:first-child { color: var(--flap); font-weight: 600; }
+.fill .hint { margin-top: 10px; }
+
 /* ---------- bought back & burned ($RESET) ---------- */
 .bn-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .bn-h h3 { margin: 0; font: 600 19px/1.2 var(--disp); letter-spacing: -.01em; }

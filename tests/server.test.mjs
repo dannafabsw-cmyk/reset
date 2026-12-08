@@ -4,12 +4,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import { signTicket, readTicket, ticketSecret, verifyWallet, signedPayload, sha256hex, HttpError, route, allowHeaders } from '../api/_lib/http.js';
-import { block0Inflow, block0Shares, buyIntoVault, checkCosign, swapMaxIn, DISC, DBC_ID, decodeMetadata, renameIx, authorityIx, RULES, PUMP_START_SOL, startMcapSolFor, backingUsd, priceSolFromSqrt, cleanReason, onMeteoraDex, ownerShare } from '../api/_lib/core.js';
+import { block0Inflow, block0Shares, buyIntoVault, checkCosign, swapMaxIn, DISC, DBC_ID, decodeMetadata, renameIx, authorityIx, RULES, PUMP_START_SOL, startMcapSolFor, endMcapSolFor, backingUsd, priceSolFromSqrt, cleanReason, onMeteoraDex, ownerShare } from '../api/_lib/core.js';
 import { bestUsd } from '../api/_lib/price.js';
 import { bestPool, toPoints, chartOf, ohlcvUrl, FRAMES, finerFrame, everyNth } from '../api/_lib/chart.js';
 import { checkPayment, payMemo, refundMemo, DEPOSIT_LAMPORTS } from '../api/_lib/deposit.js';
 import { statusOf } from '../api/proposals.js';
 import { tally, snapshot, daily, lastDays, volume24, dayOf } from '../api/_lib/stats.js';
+import { decodeGlobal, pumpEndSol, pumpGraduationSol, pumpCurve, PUMP_DEFAULTS } from '../api/_lib/pump.js';
 import { readBuyback, makeBuyback, buybackView } from '../api/_lib/buyback.js';
 import { tokenInfo, token2022Meta, metaplexMeta, webUrl, fromDex as dexCard, fromInfo, onCurve, findPda, metadataPda, TOKEN_2022 } from '../api/_lib/token.js';
 import { resetKey, isAddress, b58encode, b58decode, status as setup, gate, envSettings } from '../api/_lib/env.js';
@@ -180,7 +181,10 @@ test('the launch rules', () => {
   assert.equal(startMcapSolFor(200), 25);
   assert.equal(startMcapSolFor(null), null);                   // no price, no launch
   assert.equal(startMcapSolFor(1), 300);                       // kept well inside the curve
-  assert.equal(RULES.migrationMcapSol, 540);
+  assert.equal(endMcapSolFor(59.15, 410.88), 411);            // graduates where pump.fun's coins do, in whole SOL
+  assert.equal(endMcapSolFor(200, 410.88), 411);              // ...whatever SOL's price (pump.fun's is set in SOL too)
+  assert.equal(endMcapSolFor(1, 410.88), 600);                // always at least twice the start (300 at a silly price)
+  assert.equal(endMcapSolFor(null, 410.88), null);
   assert.equal(RULES.barUsd, 250);
   assert.equal(RULES.windowH, 24);
 });
@@ -640,4 +644,22 @@ test('buybacks: read from their transactions on Solana, never typed in', async (
   const v = buybackView({ list: [{ ...bb, at: 1 }, { ...bb, id: 'b', at: 2 }] });
   assert.equal(v.burned, 788_560);
   assert.equal(v.list[0].id, 'b');                                                               // newest first
+});
+
+test('graduation: read from pump.fun’s own settings on Solana', async () => {
+  assert.equal(Math.round(pumpEndSol(PUMP_DEFAULTS) * 100) / 100, 410.88);   // 30 SOL, 1.073B virtual tokens, 793.1M for sale
+  const c = pumpCurve(PUMP_DEFAULTS);
+  assert.deepEqual([Math.round(c.startSol * 100) / 100, Math.round(c.fillSol * 100) / 100], [27.96, 85.01]);   // starts at ~28 SOL, ~85 SOL fills it
+  const acct = (vt, vs, rt, sup) => {
+    const b = Buffer.alloc(129);
+    b.writeBigUInt64LE(vt, 73); b.writeBigUInt64LE(vs, 81); b.writeBigUInt64LE(rt, 89); b.writeBigUInt64LE(sup, 97);
+    return b;
+  };
+  assert.deepEqual(decodeGlobal(acct(1_073_000_000_000_000n, 30_000_000_000n, 793_100_000_000_000n, 1_000_000_000_000_000n)), PUMP_DEFAULTS);
+  assert.equal(decodeGlobal(acct(1n, 2n, 3n, 4n)), null);                       // a layout we don't know is ignored
+  assert.equal(decodeGlobal(Buffer.alloc(40)), null);
+  // if pump.fun changed its curve (say 40 SOL to start), reset would follow
+  const b64 = acct(1_073_000_000_000_000n, 40_000_000_000n, 793_100_000_000_000n, 1_000_000_000_000_000n).toString('base64');
+  const got = await pumpGraduationSol({ read: async () => ({ value: { data: [b64, 'base64'] } }), now: 1e15 });
+  assert.equal(Math.round(got), 548);
 });
