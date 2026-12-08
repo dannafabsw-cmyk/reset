@@ -1,7 +1,7 @@
 /* Explore: every coin launched here, as a board of cards with Trending / New / Final stretch / Graduated tabs.
    The list comes from /api/coins; names, pictures, curve and price are read live from Solana (a rename shows up as
    soon as it lands), and 24h volume for Trending comes from DexScreener. */
-import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtSol, ago, links, note, friendly, stillHere } from './common.js';
+import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtAmt, ago, links, note, friendly, stillHere } from './common.js';
 
 initPage();
 const here = stillHere();
@@ -31,7 +31,7 @@ function card(c) {
     grad ? el('span', { class: 'grad', text: 'Graduated' }) : null,
     el('span', { class: 'c-top' }, el('span', { class: 'img', style: bg(c.image) }), el('b', { text: c.name || 'Unnamed' })),
     el('span', { class: 'tile-row' }, el('span', { class: 'tk-sym', text: `$${c.symbol || '?'}` })),
-    el('span', { class: 'mc', text: c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol ? fmtSol(c.mcapSol, 0) : '—' }),
+    el('span', { class: 'mc', text: c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol ? fmtAmt(c.mcapSol, c.unit || 'SOL', 0) : '—' }),
     el('span', { class: 'meta' },
       el('span', { text: c.createdAt ? `Launched ${ago(c.createdAt)}` : 'Launched on reset' }),
       sub ? el('span', { text: sub }) : null),

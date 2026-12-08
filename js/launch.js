@@ -4,7 +4,7 @@
    "settles" the coin right after block0 (takes the block0 tax, hands the fees and rename rights to the dev) →
    the coin's page. */
 import CONFIG from './config.js';
-import { $, S, PREVIEW, T, initPage, connect, onWallet, note, friendly, libs, siteConfig, api, fmtSol, links, refreshWallet, settleLaunch, liveStart, navigate } from './common.js';
+import { $, S, PREVIEW, T, el, initPage, connect, onWallet, note, friendly, libs, siteConfig, api, fmtAmt, fmtTokUsd, showImage, links, refreshWallet, settleLaunch, liveStart, navigate } from './common.js';
 import { mountFlaps, clean } from './flap.js';
 import * as SOL from './sol.js';
 import { mountSplits } from './split.js';
@@ -18,7 +18,10 @@ const F = {
   name: $('#name'), sym: $('#sym'), desc: $('#desc'), pic: $('#pic'), x: $('#x'), web: $('#web'),
   devBuy: $('#devBuy'),
 };
-let picUrl = '', busy = false, maxDev = null;
+let picUrl = '', busy = false, maxDev = null, solMaxDev = null;
+let pair = null;                                             // the pairing token picked ({ mint, symbol, decimals, … }); null is SOL
+const unitSym = () => (pair ? pair.symbol : 'SOL');
+const fmtU = (n, d) => fmtAmt(n, unitSym(), d);
 const DEV_PCT = 4;
 const parseNum = s => { const t = String(s).trim().replace(',', '.'); return /^\d*\.?\d+$/.test(t) ? Number(t) : NaN; };
 
@@ -51,14 +54,115 @@ F.pic.addEventListener('change', () => {
 const setSolPrice = liveStart(v => { $('#kvOpen').textContent = v; });
 F.devBuy.addEventListener('input', () => {
   const v = parseSol(F.devBuy.value);
-  $('#payDev').textContent = v > 0 ? fmtSol(v, 3) : 'None';
+  $('#payDev').textContent = v > 0 ? fmtU(v, 3) : 'None';
   const over = maxDev != null && v > maxDev;
   $('#devHint').classList.toggle('bad', over || Number.isNaN(v));
-  $('#devHint').textContent = Number.isNaN(v) ? 'Enter an amount in SOL, like 0.5.' : over ? `That’s over ${DEV_PCT}% of the supply. The most you can buy is ${fmtSol(maxDev, 3)}.` : devHintText();
+  $('#devHint').textContent = Number.isNaN(v) ? `Enter an amount in ${unitSym()}, like 0.5.` : over ? `That’s over ${DEV_PCT}% of the supply. The most you can buy is ${fmtU(maxDev, 3)}.` : devHintText();
   paintGo();
 });
 const parseSol = s => String(s).trim() ? parseNum(s) : 0;
-const devHintText = () => maxDev != null ? `Up to ${DEV_PCT}% of the supply: at most ${fmtSol(maxDev, 3)}. You pay the normal fee, not the block0 tax.` : `Up to ${DEV_PCT}% of the supply. You pay the normal fee, not the block0 tax.`;
+const devHintText = () => maxDev != null ? `Up to ${DEV_PCT}% of the supply: at most ${fmtU(maxDev, 3)}. You pay the normal fee, not the block0 tax.` : `Up to ${DEV_PCT}% of the supply. You pay the normal fee, not the block0 tax.`;
+
+function setMaxDev(v) {
+  maxDev = v > 0 ? v : null;
+  F.devBuy.placeholder = maxDev ? `0 to ${fmtU(maxDev, 2).replace(' ' + unitSym(), '')}` : '0';
+  F.devBuy.dispatchEvent(new Event('input'));
+}
+
+/* ---------- the pairing token: SOL, or anything Meteora's curve can pair with (stocks, stablecoins, other coins) ---------- */
+const SOL_MINT = 'So11111111111111111111111111111111111111112', USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const isAddr = t => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(t);
+let pairBusy = false, tab = 'popular', lists = {}, searchSeq = 0;
+const P = { btn: $('#pairBtn'), panel: $('#pairPanel'), q: $('#pairQ'), list: $('#pairList'), hint: $('#pairHint') };
+const PAIR_HINT = P.hint.textContent;
+function icon(node, t) {
+  node.textContent = t.mint === SOL_MINT ? '◎' : (t.symbol || '?').slice(0, 1);
+  node.classList.toggle('has', !!t.image);
+  showImage(node, t.image ? [t.image] : []);
+}
+function openPanel(open) {
+  P.panel.hidden = !open; P.btn.setAttribute('aria-expanded', String(open));
+  if (open) { P.q.focus(); if (!P.q.value.trim()) showTab(tab); }
+}
+P.btn.addEventListener('click', () => openPanel(P.panel.hidden));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !P.panel.hidden) { openPanel(false); P.btn.focus(); } });
+for (const b of P.panel.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { P.q.value = ''; showTab(b.dataset.tab); });
+
+function rows(tokens, empty) {
+  P.list.replaceChildren();
+  if (!tokens.length) { P.list.append(el('li', { class: 'empty' }, empty)); return; }
+  for (const t of tokens) {
+    const pi = el('span', { class: 'pi', 'aria-hidden': 'true' });
+    icon(pi, t);
+    const cur = (pair ? pair.mint : SOL_MINT) === t.mint;
+    const b = el('button', { type: 'button', role: 'option', 'aria-selected': String(cur) },
+      pi, el('span', { class: 'pn' }, el('b', {}, t.symbol || t.mint.slice(0, 4)), el('small', {}, t.name || t.mint)),
+      el('span', { class: 'pu' }, fmtTokUsd(t.usd)));
+    b.addEventListener('click', () => choose(t));
+    P.list.append(el('li', {}, b));
+  }
+}
+async function load(key, path, pick = j => j.tokens) {
+  if (!lists[key]) lists[key] = api(path).then(pick).catch(e => { delete lists[key]; throw e; });
+  return lists[key];
+}
+async function showTab(name) {
+  tab = name;
+  for (const b of P.panel.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  const seq = ++searchSeq;
+  P.list.replaceChildren(el('li', { class: 'empty' }, 'Loading…'));
+  try {
+    const tokens = name === 'stocks'
+      ? await load('stocks', '/api/token?list=stocks')
+      : (await Promise.all([SOL_MINT, USDC_MINT].map(m => load('t:' + m, '/api/token?q=' + m, j => j.tokens.filter(t => t.mint === m))))).flat();
+    if (seq === searchSeq) rows(tokens, 'Nothing here right now.');
+  } catch (e) { if (seq === searchSeq) rows([], PREVIEW ? 'Search turns on in the real site.' : 'Couldn’t load the list. Try again.'); }
+}
+let qTimer = 0;
+P.q.addEventListener('input', () => {
+  clearTimeout(qTimer);
+  const text = P.q.value.trim();
+  if (!text) return showTab(tab);
+  qTimer = setTimeout(async () => {
+    const seq = ++searchSeq;
+    P.list.replaceChildren(el('li', { class: 'empty' }, 'Searching…'));
+    try {
+      let tokens = (await api('/api/token?q=' + encodeURIComponent(text))).tokens;
+      // a pasted address Jupiter doesn't know can still be checked on-chain
+      if (isAddr(text) && !tokens.some(t => t.mint === text)) tokens = [{ mint: text, symbol: text.slice(0, 4) + '…', name: 'Use this address', image: null }, ...tokens];
+      if (seq === searchSeq) rows(tokens, 'No tokens match that.');
+    } catch { if (seq === searchSeq) rows([], PREVIEW ? 'Search turns on in the real site.' : 'Search didn’t work. Try again.'); }
+  }, 250);
+});
+
+function applyPair(t) {
+  pair = t && t.mint !== SOL_MINT ? t : null;
+  const shown = pair || { mint: SOL_MINT, symbol: 'SOL', name: 'Solana', image: null };
+  $('#pairSym').textContent = shown.symbol;
+  $('#pairName').textContent = shown.name || '';
+  $('#pairUsd').textContent = fmtTokUsd(pair ? pair.usd : S.cfg && S.cfg.solUsd);
+  icon($('#pairImg'), shown);
+  $('#devUnit').textContent = unitSym();
+  $('#kvPair').textContent = shown.symbol;
+  setMaxDev(pair ? pair.maxDev : solMaxDev);
+}
+async function choose(t) {
+  openPanel(false);
+  if ((pair ? pair.mint : SOL_MINT) === t.mint) return;
+  if (t.mint === SOL_MINT) { applyPair(null); P.hint.textContent = PAIR_HINT; P.hint.classList.remove('bad'); return; }
+  pairBusy = true; P.btn.disabled = true;
+  P.hint.classList.remove('bad'); P.hint.textContent = `Checking ${t.symbol} can pair with a curve…`;
+  try {
+    if (PREVIEW) throw new Error('Pairing checks turn on in the real site.');
+    const r = await api('/api/token?pair=' + t.mint);
+    if (!r.ok) throw new Error(r.reason || 'That token can’t be a pairing asset.');
+    applyPair({ ...r.quote, image: r.quote.image || t.image, name: r.quote.name || t.name, usd: r.usd, maxDev: r.maxDev });
+    P.hint.textContent = `Paired with ${r.quote.symbol}. It still opens at $5K and graduates where pump.fun’s coins do: about ${fmtAmt(r.fill, r.quote.symbol, 2)} fills the curve. Fees and holder payouts come in ${r.quote.symbol}. Your dev buy is paid in ${r.quote.symbol} too.`;
+  } catch (e) {
+    P.hint.classList.add('bad');
+    P.hint.textContent = `${t.symbol}: ${friendly(e)}`;
+  } finally { pairBusy = false; P.btn.disabled = false; paintGo(); }
+}
 
 /* the side column (ticket + where the 1% goes) sticks while the form scrolls. When it's taller than the screen, it
    scrolls with the page until its bottom shows, then sticks there. */
@@ -77,8 +181,9 @@ function problem() {
   if (!F.pic.files[0]) return ['Choose a picture.', F.pic];
   if (SOL.byteLen(desc) > SOL.LIMITS.desc) return ['The description is too long (500 characters max).', F.desc];
   const v = parseSol(F.devBuy.value);
-  if (Number.isNaN(v)) return ['Enter the dev buy in SOL, like 0.5.', F.devBuy];
-  if (maxDev != null && v > maxDev) return [`The dev buy can be at most ${fmtSol(maxDev, 3)} (${DEV_PCT}% of the supply).`, F.devBuy];
+  if (Number.isNaN(v)) return [`Enter the dev buy in ${unitSym()}, like 0.5.`, F.devBuy];
+  if (maxDev != null && v > maxDev) return [`The dev buy can be at most ${fmtU(maxDev, 3)} (${DEV_PCT}% of the supply).`, F.devBuy];
+  if (pairBusy) return ['Wait a second: the pairing token is still being checked.', $('#pairBtn')];
   for (const [inp, re, what] of [[F.x, /^(https?:\/\/)?(www\.)?(x|twitter)\.com\/\S+$/i, 'X link'], [F.web, /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i, 'website']]) {
     if (inp.value.trim() && !re.test(inp.value.trim())) return [`That ${what} doesn’t look right.`, inp];
   }
@@ -127,6 +232,7 @@ async function launch() {
       mint: mint.publicKey.toBase58(), name, symbol, uri: up.uri, image: up.image,
       mode: 'stake',
       devBuySol: parseSol(F.devBuy.value) || 0, links: linkSet,
+      quoteMint: pair ? pair.mint : undefined,
     });
     const onStatus = (t, sig) => status(t, '', sig ? ['View transaction', links.tx(sig)] : null);
     const m = mint.publicKey.toBase58();
@@ -147,7 +253,7 @@ async function launch() {
   } catch (e) {
     console.error(e);
     if (live) status(`Your coin is live, but finishing it up didn’t work yet (${friendly(e)}). Its page tries again when you open it.`, 'bad', ['Open its page', links.coin(live)]);
-    else status(friendly(e), 'bad');
+    else { const m = friendly(e); status(pair && /^Not enough SOL/.test(m) ? `Not enough ${pair.symbol} (or SOL for the network) in this wallet for that.` : m, 'bad'); }
   } finally { busy = false; paintGo(); }
 }
 $('#go').addEventListener('click', launch);
@@ -155,8 +261,8 @@ $('#go').addEventListener('click', launch);
 /* ---------- server settings (the dev-buy cap) and SOL's dollar price, live ---------- */
 if (!PREVIEW) {
   siteConfig().then(cfg => {
-    if (cfg.maxDevBuySol > 0) { maxDev = cfg.maxDevBuySol; F.devBuy.placeholder = `0 to ${fmtSol(maxDev, 2).replace(' SOL', '')}`; F.devBuy.dispatchEvent(new Event('input')); }
-    if (cfg.solUsd) setSolPrice(cfg.solUsd);
+    if (cfg.maxDevBuySol > 0) { solMaxDev = cfg.maxDevBuySol; if (!pair) setMaxDev(solMaxDev); }
+    if (cfg.solUsd) { setSolPrice(cfg.solUsd); if (!pair) $('#pairUsd').textContent = fmtTokUsd(cfg.solUsd); }
     if (!cfg.ready || !cfg.ready.launch) note(`**Launching is off.** ${cfg.reason || 'The server isn’t set up yet.'}`);
   }).catch(e => note(`**Launching is off.** ${e.status ? friendly(e) : 'Couldn’t reach this site’s server (/api). It needs to be deployed on Vercel.'}`));
   libs().catch(() => {});

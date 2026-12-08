@@ -663,3 +663,53 @@ test('graduation: read from pump.fun’s own settings on Solana', async () => {
   const got = await pumpGraduationSol({ read: async () => ({ value: { data: [b64, 'base64'] } }), now: 1e15 });
   assert.equal(Math.round(got), 548);
 });
+
+/* ---------- pairing tokens (stocks and anything else) ---------- */
+import { extensionVerdict, readQuote, curveIn, SOL_QUOTE } from '../api/_lib/quote.js';
+import { jupToken, search, stocks, STOCKS } from '../api/token.js';
+import { rates, asLamports } from '../api/stats.js';
+
+test('pairing: which Token-2022 tokens can pair, need Meteora’s badge, or can’t', async () => {
+  assert.equal(extensionVerdict([{ extension: 'metadataPointer' }, { extension: 'tokenMetadata' }]), '');
+  assert.equal(extensionVerdict([{ extension: 'transferFeeConfig', state: { newerTransferFee: { transferFeeBasisPoints: 0 }, olderTransferFee: { transferFeeBasisPoints: 0 } } }]), '');
+  assert.equal(extensionVerdict([{ extension: 'permanentDelegate' }]), 'badge');
+  assert.match(extensionVerdict([{ extension: 'transferHook' }]), /transfer hook/);
+  assert.match(extensionVerdict([{ extension: 'transferFeeConfig', state: { newerTransferFee: { transferFeeBasisPoints: 50 } } }]), /fee on every transfer/);
+  const mintAcct = (owner, extensions) => async () => ({ value: { owner, data: { parsed: { type: 'mint', info: { decimals: 8, extensions } } } } });
+  const T22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', info = async () => ({ symbol: 'TSLAx', name: 'Tesla xStock' });
+  const q = await readQuote('Mint1', { rpc: mintAcct(T22, [{ extension: 'permanentDelegate' }]), info, badge: async () => true });
+  assert.deepEqual([q.symbol, q.decimals, q.program], ['TSLAx', 8, T22]);
+  await assert.rejects(readQuote('Mint1', { rpc: mintAcct(T22, [{ extension: 'permanentDelegate' }]), info, badge: async () => false }), /needs a token badge from Meteora/);
+  await assert.rejects(readQuote('Mint1', { rpc: async () => ({ value: null }), info }), /No token was found/);
+  assert.equal((await readQuote(SOL_QUOTE.mint)).symbol, 'SOL');
+});
+
+test('pairing: the curve keeps its dollar start and graduation in the pairing token', () => {
+  const sol = curveIn(null, { startSol: 33.3, endSol: 411, solUsd: 150 });
+  assert.deepEqual([sol.start, sol.end, sol.usd], [33.3, 411, 150]);
+  const t = curveIn({ mint: 'X', symbol: 'TSLAx' }, { startSol: 33.3, endSol: 411, solUsd: 150, quoteUsd: 361.58 });
+  assert.deepEqual([t.start, t.end], [13.8, 171]);                       // $5K and pump.fun's graduation, in TSLAx
+  assert.throws(() => curveIn({ mint: 'X', symbol: 'TSLAx' }, { startSol: 33.3, endSol: 411, solUsd: 150, quoteUsd: null }), /Couldn’t get TSLAx’s price/);
+});
+
+test('pairing: Jupiter’s search, and the stock list keeps only verified xStocks matching each ticker', async () => {
+  const row = (id, symbol, verified, tags) => ({ id, symbol, name: symbol + ' xStock', icon: 'i', decimals: 8, tokenProgram: 'T22', usdPrice: 10, isVerified: verified, tags });
+  assert.deepEqual(jupToken(row('A', 'TSLAx', true, ['xstocks', 'stocks'])), { mint: 'A', symbol: 'TSLAx', name: 'TSLAx xStock', image: 'i', decimals: 8, program: 'T22', usd: 10, verified: true, stock: true, liquidity: 0 });
+  const get = async url => {
+    const q = decodeURIComponent(url.split('query=')[1]);
+    return [row('fake' + q, q.toLowerCase(), false, ['unknown']), row('real' + q, q, true, ['stocks'])];
+  };
+  assert.equal((await search('TSLAx', get)).length, 2);
+  const list = await stocks(get);
+  assert.equal(list.length, STOCKS.length);
+  assert.ok(list.every(t => t.mint.startsWith('real') && t.verified && t.stock));
+  assert.deepEqual(await search('x', async () => null), []);
+});
+
+test('stats: fees in another pairing token count in SOL at today’s price; no price leaves the coin out', async () => {
+  const coins = [{ mint: 'A' }, { mint: 'B', quote: { mint: 'TSLA', decimals: 8 } }, { mint: 'C', quote: { mint: 'NOPE', decimals: 6 } }];
+  const r = await rates(coins, 150, async m => (m === 'TSLA' ? 300 : null));
+  assert.deepEqual([...r.keys()], ['B']);
+  assert.equal(asLamports('100000000', r.get('B')), '2000000000');      // 1 TSLAx at $300, SOL at $150 = 2 SOL
+  assert.equal(asLamports('5', null), '5');
+});

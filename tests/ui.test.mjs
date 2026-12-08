@@ -118,7 +118,9 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.textContent('#kvFee'), '1%');
       assert.equal(await p.textContent('#kvOpen'), '$5K');
       // the form only asks for what the dev fills in: the coin, links, dev buy. The fixed rules live on How it works.
-      assert.deepEqual(await p.locator('form .step-h h2').allTextContents(), ['01 — The coin', '02 — Links', '03 — Dev buy']);
+      assert.deepEqual(await p.locator('form .step-h h2').allTextContents(), ['01 — The coin', '02 — Links', '03 — Pair with', '04 — Dev buy']);
+      assert.equal(await p.textContent('#pairSym'), 'SOL');                   // SOL unless the dev picks something else
+      assert.equal(await p.textContent('#kvPair'), 'SOL');
       assert.equal(await p.locator('input[type="radio"]').count(), 0);
       assert.equal(await p.locator('#feeWallet').count(), 0);              // the dev's fees go to the wallet that launches
       assert.doesNotMatch(await p.textContent('form'), /Who can change it|Starting market cap|Trading fee|Fee wallet/);
@@ -259,6 +261,55 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.mouse.move(bar.x + bar.width / 2 + 1, bar.y + bar.height - 3);
       assert.match(await p.textContent('#dPlot .pc-tip'), / · [\d.]+ SOL · ≈ \$/);
       assert.equal(await p.getAttribute('header nav a[href="stats.html"]', 'aria-current'), 'page');
+    });
+
+    await t.test('launch: pair with a stock; the dev buy and ticket switch to it, and a token that can’t pair says why', async () => {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const crashes = [];
+      p.on('pageerror', e => crashes.push(String(e)));
+      const json = body => r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+      const SOLM = 'So11111111111111111111111111111111111111112', TSLA = 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB', BAD = 'Bad1111111111111111111111111111111111111111';
+      const tsla = { mint: TSLA, symbol: 'TSLAx', name: 'Tesla xStock', image: null, decimals: 8, usd: 361.58, verified: true, stock: true };
+      await p.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "export default { api: '', preview: false };" }));
+      await p.route('https://**', r => r.abort());
+      await p.route('**/api/**', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"none here"}' }));
+      await p.route('**/api/config', json({ ready: { ok: true, launch: true }, rules: {}, curve: { startUsd: 5000 }, maxDevBuySol: 2.5, solUsd: 150 }));
+      await p.route('**/api/token?q=*', r => {
+        const q = new URL(r.request().url()).searchParams.get('q');
+        return json({ tokens: q === SOLM ? [{ mint: SOLM, symbol: 'SOL', name: 'Wrapped SOL', usd: 150, decimals: 9 }] : q === 'bad' ? [{ mint: BAD, symbol: 'BAD', name: 'Fee token', decimals: 6 }] : [] })(r);
+      });
+      await p.route('**/api/token?list=stocks', json({ tokens: [tsla] }));
+      await p.route('**/api/token?pair=' + TSLA, json({ ok: true, quote: { ...tsla, program: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' }, usd: 361.58, start: 13.8, end: 1160, fill: 287.5, maxDev: 0.0123 }));
+      await p.route('**/api/token?pair=' + BAD, json({ ok: false, mint: BAD, reason: 'That token can’t be a pairing asset: it charges a fee on every transfer, which this kind of pool can’t take.' }));
+      await p.goto(base + '/launch.html');
+      await p.waitForFunction(() => document.querySelector('#pairUsd').textContent === '$150.00');
+      await p.click('#pairBtn');
+      await p.click('.pair-tabs [data-tab="stocks"]');
+      await p.click('.pair-list button:has(b:text-is("TSLAx"))');
+      await p.waitForFunction(() => document.querySelector('#pairSym').textContent === 'TSLAx');
+      assert.equal(await p.textContent('#devUnit'), 'TSLAx');
+      assert.equal(await p.textContent('#kvPair'), 'TSLAx');
+      assert.equal(await p.textContent('#pairUsd'), '$361.58');
+      assert.match(await p.textContent('#pairHint'), /about 287\.5 TSLAx fills the curve/);
+      await p.fill('#devBuy', '0.05');
+      assert.match(await p.textContent('#devHint'), /most you can buy is 0\.0123 TSLAx/);
+      assert.equal(await p.textContent('#payDev'), '0.05 TSLAx');
+      // a token that can't pair: the reason shows, and the pick stays as it was
+      await p.click('#pairBtn');
+      await p.fill('#pairQ', 'bad');
+      await p.click('.pair-list button:has(b:text-is("BAD"))');
+      await p.waitForFunction(() => document.querySelector('#pairHint').classList.contains('bad'));
+      assert.match(await p.textContent('#pairHint'), /^BAD: .*fee on every transfer/);
+      assert.equal(await p.textContent('#pairSym'), 'TSLAx');
+      // back to SOL
+      await p.click('#pairBtn');
+      await p.fill('#pairQ', '');
+      await p.click('.pair-tabs [data-tab="popular"]');
+      await p.click('.pair-list button:has(b:text-is("SOL"))');
+      assert.equal(await p.textContent('#devUnit'), 'SOL');
+      assert.match(await p.textContent('#devHint'), /at most 2\.5 SOL/);
+      assert.deepEqual(crashes, []);
+      await p.close();
     });
 
     await t.test('wallet: a menu of wallets, Copy address and Sign out; after signing out it asks again', async () => {

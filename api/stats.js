@@ -6,7 +6,7 @@ import { route, send, HttpError, query } from './_lib/http.js';
 import { solana, isAddress } from './_lib/env.js';
 import { readJson, update, INDEX, PAYOUTS, CLAIMS } from './_lib/store.js';
 import { settings } from './_lib/settings.js';
-import { solUsd, getJson } from './_lib/price.js';
+import { solUsd, tokenUsd, getJson } from './_lib/price.js';
 import { coinCard } from './_lib/card.js';
 import { STATS, tally, snapshot, daily, lastDays, volume24 } from './_lib/stats.js';
 import { BUYBACKS, buybackView } from './_lib/buyback.js';
@@ -15,7 +15,20 @@ const KEEP_MS = 3 * 60_000;
 const START_SUPPLY = 1_000_000_000;                         // every coin starts with a billion (reset's and pump.fun's)
 let kept = { at: 0, v: null, loading: null };
 
-async function pools(coins) {
+/* coins paired with another token: what one raw unit of it is worth in lamports right now (Map mint → number). A coin
+   whose token has no price right now is left out, and its pool counts as unread, so a missing price never looks like
+   a drop in the totals. */
+export async function rates(coins, sol, price = tokenUsd) {
+  const out = new Map();
+  await Promise.all(coins.filter(c => c.quote && c.quote.mint).map(async c => {
+    const usd = await price(c.quote.mint).catch(() => null);
+    if (usd > 0 && sol > 0) out.set(c.mint, usd / sol * 10 ** (9 - Number(c.quote.decimals)));
+  }));
+  return out;
+}
+export const asLamports = (raw, rate) => (rate == null ? BigInt(raw || 0) : BigInt(Math.round(Number(raw || 0) * rate))).toString();
+
+async function pools(coins, rate = new Map()) {
   const S = await solana();
   const rows = [];
   const list = coins.filter(c => c.pool);
@@ -26,8 +39,11 @@ async function pools(coins) {
         const ps = r && (r.poolState || r);
         if (!ps) return null;
         const m = ps.metrics || {};
-        return { mint: c.mint, trading: m.totalTradingQuoteFee ? m.totalTradingQuoteFee.toString() : '0', protocol: m.totalProtocolQuoteFee ? m.totalProtocolQuoteFee.toString() : '0',
-          block0: String(c.block0PartnerLamports || 0), migrated: !!(ps.isMigrated && Number(ps.isMigrated)) };
+        const paired = !!(c.quote && c.quote.mint), per = rate.get(c.mint);
+        if (paired && per == null) return null;                // no price for its pairing token right now
+        const L = x => asLamports(x ? x.toString() : '0', paired ? per : null);   // fees in SOL, other tokens at today's price
+        return { mint: c.mint, trading: L(m.totalTradingQuoteFee), protocol: L(m.totalProtocolQuoteFee),
+          block0: L(c.block0PartnerLamports || 0), migrated: !!(ps.isMigrated && Number(ps.isMigrated)) };
       } catch { return null; }
     })));
   }
@@ -56,7 +72,8 @@ async function work() {
     readJson(INDEX), settings(), readJson(PAYOUTS).catch(() => ({ data: null })), readJson(CLAIMS).catch(() => ({ data: null })),
     readJson(STATS).catch(() => ({ data: null })), solUsd().catch(() => null)]);
   const coins = (idx && idx.coins) || [];
-  const [{ rows: all, unread }, vol24Usd, h] = await Promise.all([pools(coins), vol(coins.map(c => c.mint)).catch(() => null), house(set.houseMint)]);
+  const rate = await rates(coins, sol);
+  const [{ rows: all, unread }, vol24Usd, h] = await Promise.all([pools(coins, rate), vol(coins.map(c => c.mint)).catch(() => null), house(set.houseMint)]);
   // $RESET keeps all of its fees (no holders' or devs' split), so it's the owner's revenue, not part of the split
   const own = all.find(r => r.mint === set.houseMint) || null;
   const rows = all.filter(r => r !== own);
@@ -72,10 +89,13 @@ async function work() {
   }
 
   const rep = payouts.data || {};
-  const pc = Object.values(rep.coins || {});
-  const paid = pc.reduce((a, c) => a + BigInt(c.paid || 0), 0n);
-  const waiting = pc.reduce((a, c) => a + BigInt(c.owed || 0) + BigInt(c.pot || 0), 0n);
-  const claimed = Object.values((claims.data && claims.data.coins) || {}).reduce((a, c) => a + BigInt(c.yours || 0), 0n);
+  // amounts in another pairing token count at today's price, in lamports (a token with no price right now is left out)
+  const paired = new Set(coins.filter(c => c.quote && c.quote.mint).map(c => c.mint));
+  const lam = (mint, raw) => (!paired.has(mint) ? BigInt(raw || 0) : rate.has(mint) ? BigInt(asLamports(raw, rate.get(mint))) : 0n);
+  const pc = Object.entries(rep.coins || {});
+  const paid = pc.reduce((a, [m, c]) => a + lam(m, c.paid), 0n);
+  const waiting = pc.reduce((a, [m, c]) => a + lam(m, c.owed) + lam(m, c.pot), 0n);
+  const claimed = Object.entries((claims.data && claims.data.coins) || {}).reduce((a, [m, c]) => a + lam(m, c.yours), 0n);
   return {
     at: now, solUsd: sol,
     coins: { launched: coins.length, graduated: allT.graduated, bonding: all.length - allT.graduated, unread },

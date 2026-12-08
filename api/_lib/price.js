@@ -37,15 +37,29 @@ export function solUsd() {
   });
 }
 
-/* client: a DBC client. Returns dollars per whole coin, or null if no price can be found right now. */
-export function coinUsd({ client, pool, mint }) {
+/* dollars per whole token: SOL's own price for SOL, otherwise Jupiter's price (DexScreener's if Jupiter has none).
+   null if there's no price right now. */
+export function tokenUsd(mint) {
+  if (!mint || mint === WSOL) return solUsd();
+  return cached('token:' + mint, 60_000, async () => {
+    const j = await getJson(`https://lite-api.jup.ag/price/v3?ids=${mint}`);
+    if (j && j[mint] && Number(j[mint].usdPrice) > 0) return Number(j[mint].usdPrice);
+    return bestUsd(await getJson(`https://api.dexscreener.com/latest/dex/tokens/${mint}`), mint);
+  });
+}
+
+/* client: a DBC client. quote: the coin's pairing token ({ mint, decimals }), SOL when absent. Returns dollars per
+   whole coin, or null if no price can be found right now. */
+export function coinUsd({ client, pool, mint, quote = null }) {
   return cached('coin:' + mint, 15_000, async () => {
     const r = pool ? await client.state.getPool(pool).catch(() => null) : null;
     const ps = r && (r.poolState || r);
     const migrated = !!(ps && ps.isMigrated && Number(ps.isMigrated));
     if (ps && ps.sqrtPrice && !migrated) {
-      const sol = await solUsd();
-      return sol ? priceSolFromSqrt(ps.sqrtPrice) * sol : null;
+      const q = quote && quote.mint && quote.mint !== WSOL ? quote : null;
+      const usd = await tokenUsd(q ? q.mint : WSOL);
+      // the curve's price is in the pairing token (SOL priced with 9 decimals, another token with its own)
+      return usd ? priceSolFromSqrt(ps.sqrtPrice) * 10 ** (9 - (q ? q.decimals : 9)) * usd : null;
     }
     return bestUsd(await getJson(`https://api.dexscreener.com/latest/dex/tokens/${mint}`), mint);
   });

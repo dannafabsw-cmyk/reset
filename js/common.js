@@ -85,15 +85,22 @@ export function fmtUsd(n) {
   if (n >= 1e3) return '$' + (n / 1e3).toFixed(2) + 'K';
   return '$' + n.toFixed(0);
 }
-export function fmtSol(n, d = 2) {
+export function fmtSol(n, d = 2) { return fmtAmt(n, 'SOL', d); }
+/* an amount of SOL or of a coin's pairing token ("12.5 TSLAx") */
+export function fmtAmt(n, sym = 'SOL', d = 2) {
   if (!(n >= 0)) return '—';
   const s = n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(n < 1 ? Math.min(6, d + 2) : d).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-  return s + ' SOL';
+  return s + ' ' + sym;
 }
-/* fees in SOL: 3 decimals under 10 SOL, 2 from 10 to 100, 1 from 100 */
-export function fmtFees(n) {
+/* fees in SOL (or a pairing token): 3 decimals under 10, 2 from 10 to 100, 1 from 100 */
+export function fmtFees(n, sym = 'SOL') {
   if (!(n >= 0)) return '—';
-  return `${n.toLocaleString('en-US', { minimumFractionDigits: n < 10 ? 3 : n < 100 ? 2 : 1, maximumFractionDigits: n < 10 ? 3 : n < 100 ? 2 : 1 })} SOL`;
+  return `${n.toLocaleString('en-US', { minimumFractionDigits: n < 10 ? 3 : n < 100 ? 2 : 1, maximumFractionDigits: n < 10 ? 3 : n < 100 ? 2 : 1 })} ${sym}`;
+}
+/* a pairing token's dollar price: $361.58, $1.00, $0.0412 */
+export function fmtTokUsd(n) {
+  if (!(n > 0)) return '';
+  return '$' + (n >= 1 ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : n.toPrecision(3));
 }
 export function fmtPrice(n) {
   if (!(n > 0)) return '—';
@@ -193,11 +200,13 @@ export async function enrichCoins(list, { market = true } = {}) {
   if (PREVIEW || !list.length) return list;
   await libs();
   const f = T.fetch || fetch;
-  const [metas, pools, usd, dex] = await Promise.all([
+  const quotes = quotesOf(list);
+  const [metas, pools, usd, dex, qUsd] = await Promise.all([
     SOL.readCoins(S.w3, S.conn, list.map(c => c.mint)).catch(() => new Map()),
-    SOL.readPools(S.d, S.conn, list.filter(c => c.pool).map(c => c.pool)).catch(() => new Map()),
+    SOL.readPools(S.d, S.conn, list.filter(c => c.pool).map(c => c.pool), quotes).catch(() => new Map()),
     SOL.solUsd(f),
     market ? SOL.dexStats(list.map(c => c.mint), f).catch(() => new Map()) : new Map(),
+    quotePrices(list),
   ]);
   await Promise.all(list.map(async c => {
     const m = metas.get(c.mint);
@@ -205,7 +214,8 @@ export async function enrichCoins(list, { market = true } = {}) {
     const info = await SOL.fetchInfo(c.uri, f);
     if (typeof info.image === 'string') c.image = info.image;
     const p = pools.get(c.pool);
-    if (p) Object.assign(c, { curvePct: p.curvePct, raisedSol: p.raisedSol, feesSol: p.feesSol, thresholdSol: p.thresholdSol, migrated: p.migrated, mcapSol: p.mcapSol, mcapUsd: usd ? p.mcapSol * usd : null });
+    const u = c.quote && c.quote.mint ? qUsd.get(c.quote.mint) : usd;   // the pairing token's dollar price
+    if (p) Object.assign(c, { unit: p.unit, curvePct: p.curvePct, raisedSol: p.raisedSol, feesSol: p.feesSol, thresholdSol: p.thresholdSol, migrated: p.migrated, mcapSol: p.mcapSol, mcapUsd: u ? p.mcapSol * u : null });
     const x = dex.get(c.mint);
     if (x) {
       c.vol24Usd = x.vol24Usd;
@@ -213,6 +223,23 @@ export async function enrichCoins(list, { market = true } = {}) {
     }
   }));
   return list;
+}
+
+/* coins paired with something other than SOL: { [pool]: { symbol, decimals } }, for readPools */
+export function quotesOf(list) {
+  const q = {};
+  for (const c of list) if (c.pool && c.quote && c.quote.mint) q[c.pool] = { symbol: c.quote.symbol, decimals: c.quote.decimals };
+  return q;
+}
+/* dollar prices of the pairing tokens these coins use (not SOL): Map mint → $ */
+export async function quotePrices(list) {
+  const mints = [...new Set(list.filter(c => c.quote && c.quote.mint).map(c => c.quote.mint))];
+  const out = new Map();
+  await Promise.all(mints.map(m => api('/api/token?q=' + m).then(j => {
+    const t = (j.tokens || []).find(x => x.mint === m);
+    if (t && t.usd > 0) out.set(m, t.usd);
+  }).catch(() => {})));
+  return out;
 }
 
 /* ---------- wallet ---------- */

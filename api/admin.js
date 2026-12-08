@@ -81,7 +81,8 @@ async function feeView(S, coins, ledger, house = '') {
       const mine = (ledger.coins || {})[c.mint] || {};
       const share = c.mint === house ? { reserved: 0n, yours: BigInt(ps.partnerQuoteFee.toString()) }   // $RESET: all of it is yours, holders take no share
         : ownerShare({ partnerNow: ps.partnerQuoteFee.toString(), totalTrading: ps.metrics ? ps.metrics.totalTradingQuoteFee.toString() : 0, partnerClaimed: mine.partnerClaimed || 0, holdersPaid: mine.holders || 0, block0Partner: await block0Partner(c) });
-      return { mint: c.mint, symbol: c.symbol, pool: c.pool, baseMint: c.mint, inPool: ps.partnerQuoteFee.toString(), forHolders: share.reserved.toString(), yours: share.yours.toString(), claimed: String(mine.yours || '0') };
+      // amounts are in the coin's pairing token (lamports for SOL); quote says which, when it isn't SOL
+      return { mint: c.mint, symbol: c.symbol, pool: c.pool, baseMint: c.mint, inPool: ps.partnerQuoteFee.toString(), forHolders: share.reserved.toString(), yours: share.yours.toString(), claimed: String(mine.yours || '0'), ...(c.quote ? { quote: c.quote } : {}) };
     })));
   }
   return rows;
@@ -93,11 +94,14 @@ async function feesFor(S, coins) {
   return {
     coins: rows, min: MIN_CLAIM,
     to: treasuryAddress(), toWallet: isAddress(t) && (!k || t !== k.address),           // false: it stays in reset's wallet
-    total: rows.reduce((a, r) => a + BigInt(r.yours || 0), 0n).toString(),
-    claimable: rows.filter(r => BigInt(r.yours || 0) >= BigInt(MIN_CLAIM)).length,
+    total: rows.filter(r => !r.quote).reduce((a, r) => a + BigInt(r.yours || 0), 0n).toString(),   // SOL only: other pairing tokens are listed per coin
+    claimable: rows.filter(worthClaiming).length,
     log: (ledger.log || []).filter(x => x.kind !== 'holders').slice(0, 10),            // the bot's claims for holders show under Holder payouts
   };
 }
+
+/* SOL: at least MIN_CLAIM lamports. Another pairing token: anything at all (its own units can't be compared to SOL's) */
+const worthClaiming = r => BigInt(r.yours || 0) >= (r.quote ? 1n : BigInt(MIN_CLAIM));
 
 /* one claim run: up to CLAIMS_PER_RUN coins, each its own transaction, each written to the record as soon as it lands */
 async function claimAll() {
@@ -114,24 +118,25 @@ async function claimAll() {
   try {
     const { data: idx } = await readJson(INDEX);
     const fees = await feesFor(S, (idx && idx.coins) || []);
-    const todo = fees.coins.filter(r => BigInt(r.yours || 0) >= BigInt(MIN_CLAIM)).slice(0, CLAIMS_PER_RUN);
+    const todo = fees.coins.filter(worthClaiming).slice(0, CLAIMS_PER_RUN);
     if (!todo.length) throw new HttpError(400, 'Nothing to claim yet: no coin has 0.0001 SOL or more for you.');
     const to = new S.L.w3.PublicKey(fees.to);
     if (fees.toWallet) {
       const bal = await S.conn().getBalance(to, 'confirmed');
-      const smallest = todo.reduce((m, r) => (BigInt(r.yours) < m ? BigInt(r.yours) : m), BigInt(todo[0].yours));
-      if (bal === 0 && smallest < 890_880n) throw new HttpError(400, 'Your wallet (RESET_TREASURY) is empty, and Solana won’t send an empty wallet less than 0.00089 SOL. Put a little SOL in it first.');
+      const sols = todo.filter(r => !r.quote);
+      const smallest = sols.length ? sols.reduce((m, r) => (BigInt(r.yours) < m ? BigInt(r.yours) : m), BigInt(sols[0].yours)) : null;
+      if (bal === 0 && smallest != null && smallest < 890_880n) throw new HttpError(400, 'Your wallet (RESET_TREASURY) is empty, and Solana won’t send an empty wallet less than 0.00089 SOL. Put a little SOL in it first.');
     }
     for (const r of todo) {
       const lamports = BigInt(r.yours);
-      const { tx, lastValidBlockHeight } = await buildPartnerClaim(S.L, { conn: S.conn(), client: S.client(), authority: a.publicKey, treasury: to, pool: new S.L.w3.PublicKey(r.pool), baseMint: new S.L.w3.PublicKey(r.baseMint), lamports });
+      const { tx, lastValidBlockHeight } = await buildPartnerClaim(S.L, { conn: S.conn(), client: S.client(), authority: a.publicKey, treasury: to, pool: new S.L.w3.PublicKey(r.pool), baseMint: new S.L.w3.PublicKey(r.baseMint), lamports, quote: r.quote || null });
       tx.sign(a);
       const sig = await S.sendAndConfirm(tx, lastValidBlockHeight);
-      done.push({ mint: r.mint, symbol: r.symbol, lamports: lamports.toString(), sig });
+      done.push({ mint: r.mint, symbol: r.symbol, lamports: lamports.toString(), sig, ...(r.quote ? { quote: r.quote } : {}) });
       await update(CLAIMS, cur => {
         const c = cur || {}, coins = { ...(c.coins || {}) }, m = coins[r.mint] || {};
         coins[r.mint] = { ...m, partnerClaimed: (BigInt(m.partnerClaimed || 0) + lamports).toString(), yours: (BigInt(m.yours || 0) + lamports).toString() };
-        return { ...c, coins, log: [{ t: Date.now(), mint: r.mint, symbol: r.symbol, lamports: lamports.toString(), sig, to: fees.to }, ...(c.log || [])].slice(0, 200) };
+        return { ...c, coins, log: [{ t: Date.now(), mint: r.mint, symbol: r.symbol, lamports: lamports.toString(), sig, to: fees.to, ...(r.quote ? { quote: r.quote } : {}) }, ...(c.log || [])].slice(0, 200) };
       }, `Admin: claimed ${lamports} lamports of $${r.symbol}'s buyback & burn share`);
     }
   } catch (e) {

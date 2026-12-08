@@ -12,6 +12,12 @@ const login = $('#login'), dash = $('#dash'), out = $('#logout');
 const STATE = { ok: 'Done', warn: 'Check', bad: 'Fix' };
 /* lamports (a string) → "0.0039 SOL"; small amounts keep more digits so they don't show as 0 */
 const sol = l => { const n = Number(l || 0) / 1e9; return `${n === 0 ? '0' : n < 0.001 ? n.toFixed(7).replace(/0+$/, '') : n.toFixed(4)} SOL`; };
+/* an amount in a coin's pairing token: SOL unless q (the coin's quote) says otherwise */
+const amt = (raw, q) => {
+  if (!q) return sol(raw);
+  const n = Number(raw || 0) / 10 ** q.decimals;
+  return `${n === 0 ? '0' : n.toLocaleString('en-US', { maximumFractionDigits: n < 1 ? 6 : 4 })} ${q.symbol}`;
+};
 const DOT = { ok: 'on', warn: 'amber', bad: 'red' };
 
 async function call(body) {
@@ -208,14 +214,15 @@ function renderFees(f) {
     el('span', { text: 'Coin' }), el('span', { class: 'pool', text: 'reset’s side' }), el('span', { class: 'hold', text: 'Holders’ 40%' }), el('span', { text: 'Yours' }))] : []),
     ...f.coins.map(r => el('div', { class: 'adm-fee' },
       el('b', { text: `$${r.symbol || '?'}` }),
-      el('span', { class: 'pool', text: r.error ? '—' : sol(r.inPool) }),
-      el('span', { class: 'hold', text: r.error ? '—' : sol(r.forHolders) }),
-      el('span', { class: 'yours', text: r.error || sol(r.yours) }))));
+      el('span', { class: 'pool', text: r.error ? '—' : amt(r.inPool, r.quote) }),
+      el('span', { class: 'hold', text: r.error ? '—' : amt(r.forHolders, r.quote) }),
+      el('span', { class: 'yours', text: r.error || amt(r.yours, r.quote) }))));
   btn.disabled = !f.claimable;
-  const now = f.coins.reduce((a, r) => (BigInt(r.yours || 0) >= BigInt(f.min) ? a + BigInt(r.yours) : a), 0n);   // what this press takes
-  btn.textContent = f.claimable ? `Claim ${sol(now.toString())}` : 'Nothing to claim yet';
+  const now = f.coins.reduce((a, r) => (!r.quote && BigInt(r.yours || 0) >= BigInt(f.min) ? a + BigInt(r.yours) : a), 0n);   // what this press takes, in SOL
+  const others = f.coins.filter(r => r.quote && BigInt(r.yours || 0) > 0n).length;            // plus coins paired with other tokens
+  btn.textContent = !f.claimable ? 'Nothing to claim yet' : now > 0n ? `Claim ${sol(now.toString())}${others ? ` + ${others} other token${others === 1 ? '' : 's'}` : ''}` : `Claim from ${others} coin${others === 1 ? '' : 's'}`;
   $('#claimLog').replaceChildren(...(f.log || []).map(x => el('li', {},
-    `${new Date(x.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · $${x.symbol} · ${sol(x.lamports)} · `,
+    `${new Date(x.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · $${x.symbol} · ${amt(x.lamports, x.quote)} · `,
     el('a', { href: links.tx(x.sig), target: '_blank', rel: 'noopener', text: 'transaction' }))));
 }
 
@@ -226,8 +233,8 @@ $('#claimBtn').addEventListener('click', async () => {
   try {
     const d = await call({ action: 'claim' });
     render(d);
-    const got = (d.claimed || []).reduce((a, x) => a + BigInt(x.lamports), 0n);
-    say(msg, `Claimed ${sol(got.toString())} from ${d.claimed.length === 1 ? 'one coin' : `${d.claimed.length} coins`}.${d.claimError ? ` Then one failed: ${d.claimError}` : ''}`, !!d.claimError);
+    const got = (d.claimed || []).filter(x => !x.quote).reduce((a, x) => a + BigInt(x.lamports), 0n);
+    say(msg, `Claimed ${sol(got.toString())} (and any other tokens) from ${d.claimed.length === 1 ? 'one coin' : `${d.claimed.length} coins`}.${d.claimError ? ` Then one failed: ${d.claimError}` : ''}`, !!d.claimError);
   } catch (e) {
     if (e.status === 401) return showLogin(true, e.message);
     say(msg, e.message, true);

@@ -85,10 +85,11 @@ export function priceSolFromSqrt(sqrtPrice) {
 export const backingUsd = (raw, priceUsd) => priceUsd > 0 ? Math.round(Number(BigInt(raw)) / 10 ** DECIMALS * priceUsd * 100) / 100 : null;
 
 /* ---------- the curve ---------- */
-export function curveParams(d, feeBps = RULES.feeBps, startMcapSol = RULES.startMcapSol, endMcapSol = RULES.migrationMcapSol) {
+/* startMcapSol / endMcapSol: market caps in whole units of the pairing token (SOL unless quoteDecimals says otherwise) */
+export function curveParams(d, feeBps = RULES.feeBps, startMcapSol = RULES.startMcapSol, endMcapSol = RULES.migrationMcapSol, quoteDecimals = 9) {
   return d.buildCurveWithMarketCap({
     token: {
-      tokenType: d.TokenType.SPLToken, tokenBaseDecimal: d.TokenDecimal.SIX, tokenQuoteDecimal: d.TokenDecimal.NINE,
+      tokenType: d.TokenType.SPLToken, tokenBaseDecimal: d.TokenDecimal.SIX, tokenQuoteDecimal: quoteDecimals === 9 ? d.TokenDecimal.NINE : quoteDecimals,
       tokenAuthorityOption: 0,              // the pool creator holds the rename rights (reset at first, see settle)
       totalTokenSupply: SUPPLY, leftover: 0,
     },
@@ -123,9 +124,11 @@ export function quoteFreshBuy(L, client, params, lamports, first = true) {
   return BigInt(q.outputAmount.toString());
 }
 
-export function maxDevBuyLamports(L, client, params) {
+/* the most (in the pairing token's raw units) a dev buy can spend and stay within 4% of the supply. hi: an upper bound
+   to search below (50 SOL by default; for another pairing token, about 50 SOL's worth of it) */
+export function maxDevBuyLamports(L, client, params, hi0 = 50_000_000_000) {
   const cap = BigInt(SUPPLY) * 10n ** BigInt(DECIMALS) * BigInt(RULES.devMaxPct) / 100n;
-  let lo = 0, hi = 50_000_000_000;
+  let lo = 0, hi = hi0;
   for (let i = 0; i < 64 && hi - lo > 1; i++) {
     const m = Math.floor((lo + hi) / 2);
     if (quoteFreshBuy(L, client, params, m) <= cap) lo = m; else hi = m;
@@ -143,9 +146,9 @@ export function maxDevBuyLamports(L, client, params) {
    simulate, so it shows the launch plainly instead of a "could be malicious" warning (two transactions where the
    second needs the first's config can't be simulated). Needs three signatures: the wallet (it pays), the new mint's
    key (made in the browser) and reset's, as the pool's creator, added last. */
-export async function buildLaunch(L, { conn, client, authority, payer, mint, config, name, symbol, uri, devLamports, startMcapSol = RULES.startMcapSol, endMcapSol = RULES.migrationMcapSol, microLamports = 150_000 }) {
+export async function buildLaunch(L, { conn, client, authority, payer, mint, config, name, symbol, uri, devLamports, startMcapSol = RULES.startMcapSol, endMcapSol = RULES.migrationMcapSol, quoteMint = WSOL, quoteDecimals = 9, microLamports = 150_000 }) {
   const { w3, BN } = L;
-  const params = curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol);
+  const params = curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol, quoteDecimals);
   let firstBuyParam;
   let expectedTokens = 0n;
   if (devLamports > 0) {
@@ -163,16 +166,16 @@ export async function buildLaunch(L, { conn, client, authority, payer, mint, con
   tx.add(w3.ComputeBudgetProgram.setComputeUnitLimit({ units: devLamports > 0 ? 400_000 : 250_000 }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }),
     ...made.instructions.filter(ix => ix.programId.toBase58() !== 'ComputeBudget111111111111111111111111111111'));
   tx.feePayer = payer; tx.recentBlockhash = blockhash;
-  const pool = L.d.deriveDbcPoolAddress(new w3.PublicKey(WSOL), mint, config);
+  const pool = L.d.deriveDbcPoolAddress(new w3.PublicKey(quoteMint), mint, config);
   return { tx, pool, lastValidBlockHeight, expectedTokens };
 }
 
 /* the config transaction reset sends itself (it pays the rent): the fees, the block0 tax and the curve for one
    start and graduation (in SOL). Every coin launched with that pair uses it. */
-export async function buildConfig(L, { conn, client, authority, treasury, config, startMcapSol, endMcapSol, microLamports = 100_000 }) {
+export async function buildConfig(L, { conn, client, authority, treasury, config, startMcapSol, endMcapSol, quoteMint = WSOL, quoteDecimals = 9, microLamports = 100_000 }) {
   const { w3 } = L;
   const t = await client.partner.createConfig({
-    ...curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol), config, feeClaimer: authority, leftoverReceiver: treasury, quoteMint: new w3.PublicKey(WSOL), payer: authority,
+    ...curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol, quoteDecimals), config, feeClaimer: authority, leftoverReceiver: treasury, quoteMint: new w3.PublicKey(quoteMint), payer: authority,
   });
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
   const tx = new w3.Transaction();
@@ -309,11 +312,15 @@ export function buyIntoVault(tx, quoteVault) {
 
 /* One transaction from reset: claim the tax (if any) and hand the pool's creator rights to the dev's wallet (the one
    that launched). Fees earned after block0 stay in the pool for the dev to claim. */
-export async function buildSettle(L, { conn, client, authority, treasury, pool, feeWallet, taxLamports, microLamports = 100_000 }) {
+export async function buildSettle(L, { conn, client, authority, treasury, pool, feeWallet, taxLamports, quote = null, microLamports = 100_000 }) {
   const { w3, BN } = L;
   const tx = new w3.Transaction();
   tx.add(w3.ComputeBudgetProgram.setComputeUnitLimit({ units: 300_000 }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }));
-  if (taxLamports > 0n) {
+  if (taxLamports > 0n && !isSolQuote(quote)) {
+    // another pairing token: the tax goes straight to the treasury's account for it
+    const claim = await client.creator.claimCreatorTradingFee({ creator: authority, payer: authority, pool, maxBaseAmount: new BN(0), maxQuoteAmount: new BN(taxLamports.toString()), receiver: treasury });
+    tx.add(openAtaIx(L, { payer: authority, owner: treasury, mint: new w3.PublicKey(quote.mint), program: quote.program }), ...claim.instructions);
+  } else if (taxLamports > 0n) {
     // claim to reset's own wallet (the SDK's plain path, where the creator signs for everything), then pass it on
     const claim = await client.creator.claimCreatorTradingFee({ creator: authority, payer: authority, pool, maxBaseAmount: new BN(0), maxQuoteAmount: new BN(taxLamports.toString()), receiver: authority });
     tx.add(...claim.instructions);
@@ -346,15 +353,36 @@ export function ownerShare({ partnerNow, totalTrading, partnerClaimed = 0n, bloc
 
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
-export const ataOf = (L, owner, mint) => L.w3.PublicKey.findProgramAddressSync(
-  [owner.toBuffer(), new L.w3.PublicKey(TOKEN_PROGRAM).toBuffer(), mint.toBuffer()], new L.w3.PublicKey(ATA_PROGRAM))[0];
+/* a wallet's token account for a mint (program: the mint's token program, Token or Token 2022) */
+export const ataOf = (L, owner, mint, program = TOKEN_PROGRAM) => L.w3.PublicKey.findProgramAddressSync(
+  [owner.toBuffer(), new L.w3.PublicKey(program).toBuffer(), mint.toBuffer()], new L.w3.PublicKey(ATA_PROGRAM))[0];
+/* open a wallet's token account for a mint if it isn't open yet (does nothing if it is) */
+export function openAtaIx(L, { payer, owner, mint, program = TOKEN_PROGRAM }) {
+  const { w3 } = L;
+  const ata = ataOf(L, owner, mint, program);
+  return new w3.TransactionInstruction({ programId: new w3.PublicKey(ATA_PROGRAM), data: Buffer.from([1]), keys: [
+    { pubkey: payer, isSigner: true, isWritable: true }, { pubkey: ata, isSigner: false, isWritable: true }, { pubkey: owner, isSigner: false, isWritable: false },
+    { pubkey: mint, isSigner: false, isWritable: false }, { pubkey: w3.SystemProgram.programId, isSigner: false, isWritable: false }, { pubkey: new w3.PublicKey(program), isSigner: false, isWritable: false }] });
+}
+const isSolQuote = q => !q || !q.mint || q.mint === WSOL;
 
 /* One transaction from reset: claim `lamports` from the pool's partner bucket to reset's own wallet, close the empty
    token account Meteora's claim opens for the coin (so its rent comes straight back), and send the SOL on to the
    treasury (the owner's wallet). Tried on a real pool first: the owner's wallet gets exactly `lamports`, and reset's
    wallet only pays the network fee. */
-export async function buildPartnerClaim(L, { conn, client, authority, treasury, pool, baseMint, lamports, microLamports = 50_000 }) {
+export async function buildPartnerClaim(L, { conn, client, authority, treasury, pool, baseMint, lamports, quote = null, microLamports = 50_000 }) {
   const { w3, BN } = L;
+  if (!isSolQuote(quote)) {
+    // another pairing token: claimed straight to the receiver's account for it (opened first if it isn't there)
+    const to = treasury || authority, qm = new w3.PublicKey(quote.mint);
+    const claim = await client.partner.claimPartnerTradingFee({ pool, feeClaimer: authority, payer: authority, maxBaseAmount: new BN(0), maxQuoteAmount: new BN(lamports.toString()), receiver: to });
+    const tx = new w3.Transaction().add(
+      w3.ComputeBudgetProgram.setComputeUnitLimit({ units: 160_000 }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }),
+      openAtaIx(L, { payer: authority, owner: to, mint: qm, program: quote.program }), ...claim.instructions);
+    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
+    tx.feePayer = authority; tx.recentBlockhash = blockhash;
+    return { tx, lastValidBlockHeight };
+  }
   const ata = ataOf(L, authority, baseMint);
   const held = await conn.getAccountInfo(ata, 'confirmed');
   const empty = !held || (held.data.length >= 72 && Buffer.from(held.data).readBigUInt64LE(64) === 0n);   // a token account's amount sits at byte 64

@@ -13,7 +13,7 @@ import http from 'http';
 import { solana, parseKey, RPC_URL } from '../api/_lib/env.js';
 import { readJson, update, INDEX, CLAIMS, PAYOUTS, coinPath } from '../api/_lib/store.js';
 import { settings } from '../api/_lib/settings.js';
-import { coinUsd, solUsd } from '../api/_lib/price.js';
+import { coinUsd, solUsd, tokenUsd } from '../api/_lib/price.js';
 import { openStore } from './state.js';
 import { makeBot, TIMING } from './run.js';
 import { mergeHolderClaims } from './ledger.js';
@@ -37,7 +37,7 @@ export async function rpcStrict(method, params) {
 export function wire({ S, reset, payer, store }) {
   const b0 = new Map();
   return makeBot({
-    S, rpc: rpcStrict, reset, payer, store, coinUsd, solUsd,
+    S, rpc: rpcStrict, reset, payer, store, coinUsd, solUsd, tokenUsd,
     treasury: String(process.env.RESET_TREASURY || '').trim(),
     settings: () => settings(true),
     readIndex: async () => ((await readJson(INDEX)).data || {}).coins || [],

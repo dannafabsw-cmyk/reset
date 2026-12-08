@@ -1,0 +1,97 @@
+/* The pairing asset: the token a coin trades against on its curve (its "quote" token). SOL by default; any token a
+   launcher picks otherwise, as on Float, where coins pair with stocks and other tokens. Fees come in that token, and
+   holders are paid in it.
+
+   Meteora's curve can pair with SPL tokens and with Token 2022 tokens, with limits (its docs, "DBC Token 2022 Support"):
+   a Token 2022 token whose extensions aren't all "permissionless" needs a token badge, which Meteora grants, before a
+   pool can use it; a token with a transfer fee or a transfer hook needs a different kind of pool, which reset doesn't
+   make; and Token 2022's own native SOL can't be used (wrapped SOL is SOL here). readQuote() checks all of that before
+   a launch, so a token that can't work is turned down with a reason instead of failing on-chain. */
+import { rpc as rpcDefault } from './env.js';
+import { WSOL, DBC_ID } from './core.js';
+import { tokenInfo } from './token.js';
+
+export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+export const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+export const NATIVE_2022 = '9pan9bMn5HatX4EJdBwg9VgCa7Uz5HL8N1m5D3NdXejP';
+export const SOL_QUOTE = Object.freeze({ mint: WSOL, symbol: 'SOL', name: 'Solana', decimals: 9, program: TOKEN_PROGRAM, image: null });
+export const isSol = q => !q || q.mint === WSOL;
+export const quoteOf = coin => (coin && coin.quote && coin.quote.mint ? coin.quote : SOL_QUOTE);
+
+/* extensions a pool can use without a badge (and those that rule a token out here) */
+const FREE = new Set(['metadataPointer', 'tokenMetadata']);
+const NEVER = { transferHook: 'it runs a transfer hook', nonTransferable: 'it can’t be transferred', confidentialTransferMint: 'it uses confidential transfers', defaultAccountState: 'new accounts for it start frozen' };
+
+/* What an account's extensions mean for pairing: '' (fine), 'badge' (fine with Meteora's badge) or the reason it can't. */
+export function extensionVerdict(exts) {
+  let badge = false;
+  for (const e of exts || []) {
+    const name = e && e.extension;
+    if (!name || FREE.has(name)) continue;
+    if (name === 'defaultAccountState' && e.state && e.state.accountState !== 'frozen') continue;
+    if (NEVER[name]) return `it can’t pair here: ${NEVER[name]}.`;
+    if (name === 'transferFeeConfig') {
+      const s = e.state || {}, fee = x => Number((x && x.transferFeeBasisPoints) || 0);
+      if (fee(s.newerTransferFee) || fee(s.olderTransferFee)) return 'it charges a fee on every transfer, which this kind of pool can’t take.';
+      if (s.transferFeeConfigAuthority) badge = true;          // a fee could be switched on later
+      continue;
+    }
+    badge = true;                                            // e.g. a permanent delegate or a pause switch: Meteora must approve it
+  }
+  return badge ? 'badge' : '';
+}
+
+/* The token at `mint` as a pairing asset: { mint, symbol, name, image, decimals, program }. Throws (status 400) with
+   the reason if it can't be one. */
+export async function readQuote(mint, { rpc = rpcDefault, info = tokenInfo, badge } = {}) {
+  if (mint === WSOL) return { ...SOL_QUOTE };
+  if (mint === NATIVE_2022) throw bad('Use SOL itself to pair with SOL.');
+  const acct = await rpc('getAccountInfo', [mint, { encoding: 'jsonParsed', commitment: 'confirmed' }]);
+  const v = acct && acct.value;
+  if (!v) throw bad('No token was found at that address.');
+  const program = v.owner;
+  if (program !== TOKEN_PROGRAM && program !== TOKEN_2022) throw bad('That address isn’t a token.');
+  const p = v.data && v.data.parsed;
+  if (!p || p.type !== 'mint') throw bad('That address is a wallet or an account, not a token. Paste the token’s own address.');
+  const decimals = Number(p.info.decimals);
+  if (!(decimals >= 0 && decimals <= 12)) throw bad('That token’s decimals are outside what the curve can use.');
+  if (program === TOKEN_2022) {
+    const verdict = extensionVerdict(p.info.extensions);
+    if (verdict && verdict !== 'badge') throw bad(`That token can’t be a pairing asset: ${verdict}`);
+    if (verdict === 'badge' && !(await (badge ? badge(mint) : false)))
+      throw bad('Meteora hasn’t approved that token for bonding curves yet (it needs a token badge from Meteora), so it can’t be a pairing asset for now.');
+  }
+  const t = await info(mint).catch(() => null);
+  return { mint, program, decimals, symbol: (t && t.symbol) || mint.slice(0, 4), name: (t && t.name) || '', image: (t && t.image) || null };
+}
+const bad = m => Object.assign(new Error(m), { status: 400 });
+
+/* Does Meteora's token badge for this mint exist? (the SDK's own address for it when it has one) */
+export function badgeChecker(S, rpc = rpcDefault) {
+  return async mint => {
+    const { w3, d } = S.L;
+    const m = new w3.PublicKey(mint);
+    const addr = typeof d.deriveTokenBadgeAddress === 'function' ? d.deriveTokenBadgeAddress(m)
+      : w3.PublicKey.findProgramAddressSync([Buffer.from('token_badge'), m.toBuffer()], new w3.PublicKey(DBC_ID))[0];
+    const r = await rpc('getAccountInfo', [addr.toBase58(), { encoding: 'base64', dataSlice: { offset: 0, length: 0 }, commitment: 'confirmed' }]);
+    return !!(r && r.value);
+  };
+}
+
+export { tokenUsd } from './price.js';
+
+/* a whole-token amount, rounded to 3 significant figures (so launches minutes apart share a config) */
+export function round3(x) {
+  return x > 0 && Number.isFinite(x) ? Number(x.toPrecision(3)) : null;
+}
+
+/* The curve's start and graduation in the pairing token: the same dollar amounts as a SOL coin's (startSol and endSol,
+   market caps in SOL), at the token's price right now, rounded so launches minutes apart share a config. Throws (status
+   400/503) if there's no price or the price leaves no room for a curve. SOL itself passes straight through. */
+export function curveIn(quote, { startSol, endSol, solUsd, quoteUsd }) {
+  if (isSol(quote)) return { start: startSol, end: endSol, usd: solUsd };
+  if (!(quoteUsd > 0)) throw Object.assign(new Error(`Couldn’t get ${quote.symbol}’s price to set the $5K start. Try again in a minute.`), { status: 503 });
+  const start = round3(startSol * solUsd / quoteUsd), end = round3(endSol * solUsd / quoteUsd);
+  if (!(start > 0 && end > start * 1.5)) throw bad(`${quote.symbol}’s price doesn’t leave room for a curve.`);
+  return { start, end, usd: quoteUsd };
+}

@@ -11,6 +11,7 @@ import { RULES, LIMIT, buildLaunch, checkCosign, readPool, block0Inflow, block0S
 import { solUsd } from './_lib/price.js';
 import { sharedConfig } from './_lib/configs.js';
 import { pumpGraduationSol } from './_lib/pump.js';
+import { readQuote, tokenUsd, badgeChecker, isSol, SOL_QUOTE, curveIn } from './_lib/quote.js';
 import { cdnPrefix, readJson, coinPath, saveCoin } from './_lib/store.js';
 import { settings } from './_lib/settings.js';
 
@@ -39,27 +40,38 @@ export default route(async (req, res) => {
     if (!uri.startsWith(pre) || bytes(uri) > LIMIT.uri) throw new HttpError(400, 'Upload the picture and info first.');
     if (image && !image.startsWith(pre)) throw new HttpError(400, 'The picture has to come from this site’s upload.');
     const mode = 'stake';                                   // every coin: holders propose, the dev approves
-    const devBuySol = Number(p.devBuySol || 0);
-    if (!(devBuySol >= 0) || devBuySol > 100) throw new HttpError(400, 'That dev buy isn’t a valid amount.');
+    // the pairing token (SOL unless the launcher picked another), checked before anything is built
+    const quote = p.quoteMint && p.quoteMint !== SOL_QUOTE.mint
+      ? (isAddress(p.quoteMint) ? await readQuote(p.quoteMint, { badge: badgeChecker(await solana()) }) : (() => { throw new HttpError(400, 'That pairing token address isn’t valid.'); })())
+      : { ...SOL_QUOTE };
+    const devBuySol = Number(p.devBuySol || 0);              // in whole units of the pairing token
+    if (!(devBuySol >= 0) || !Number.isFinite(devBuySol)) throw new HttpError(400, 'That dev buy isn’t a valid amount.');
     const links = {};
     for (const k of ['x', 'web']) { const v = String((p.links && p.links[k]) || '').trim(); if (v) { if (v.length > 200) throw new HttpError(400, 'That link is too long.'); links[k] = v; } }
 
     const sol = await solUsd();
-    const startMcapSol = startMcapSolFor(sol);              // a $5K start, in SOL at today's price
-    const endMcapSol = endMcapSolFor(sol, await pumpGraduationSol());   // graduating where pump.fun's coins do
+    let startMcapSol = startMcapSolFor(sol);                // a $5K start, in SOL at today's price
+    let endMcapSol = endMcapSolFor(sol, await pumpGraduationSol());   // graduating where pump.fun's coins do
     if (!startMcapSol) throw new HttpError(503, 'Couldn’t get SOL’s price to set the $5K start. Try again in a minute.');
-    const devLamports = Math.round(devBuySol * 1e9);
+    // the same dollar start and graduation, in the pairing token at its price right now (SOL: as is)
+    const cv = curveIn(quote, { startSol: startMcapSol, endSol: endMcapSol, solUsd: sol, quoteUsd: isSol(quote) ? sol : await tokenUsd(quote.mint) });
+    startMcapSol = cv.start; endMcapSol = cv.end;
+    const quoteUsd = cv.usd;
+    const unit = 10 ** quote.decimals;
+    const devLamports = Math.round(devBuySol * unit);       // raw units of the pairing token
+    if (devLamports > Number.MAX_SAFE_INTEGER) throw new HttpError(400, 'That dev buy isn’t a valid amount.');
     if (devLamports > 0) {                                  // the 4% cap
-      const most = maxDevBuyLamports(L, client(), curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol));
-      if (devLamports > most) throw new HttpError(400, `That dev buy is over ${RULES.devMaxPct}% of the supply. The most is ${(most / 1e9).toFixed(3)} SOL.`);
+      const hi = Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(50 * sol / quoteUsd * unit));   // about 50 SOL's worth, to search below
+      const most = maxDevBuyLamports(L, client(), curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol, quote.decimals), hi);
+      if (devLamports > most) throw new HttpError(400, `That dev buy is over ${RULES.devMaxPct}% of the supply. The most is ${(most / unit).toFixed(Math.min(4, quote.decimals))} ${quote.symbol}.`);
     }
-    const config = await sharedConfig(await solana(), startMcapSol, endMcapSol);
+    const config = await sharedConfig(await solana(), startMcapSol, endMcapSol, quote);
     const b = await buildLaunch(L, {
       conn: conn(), client: client(), authority: a.publicKey,
       payer: new w3.PublicKey(p.payer), mint: new w3.PublicKey(p.mint), config: new w3.PublicKey(config),
-      name, symbol, uri, devLamports, startMcapSol, endMcapSol,
+      name, symbol, uri, devLamports, startMcapSol, endMcapSol, quoteMint: quote.mint, quoteDecimals: quote.decimals,
     });
-    const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startUsd: RULES.startUsd, startMcapSol, mode, links, devBuySol, devLamports }, secret);
+    const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startUsd: RULES.startUsd, startMcapSol, mode, links, devBuySol, devLamports, quote: isSol(quote) ? null : quote }, secret);
     return send(res, 200, {
       ticket, pool: b.pool.toBase58(), config, expectedTokens: b.expectedTokens.toString(),
       txs: [{ tx: b64(b.tx), lastValidBlockHeight: b.lastValidBlockHeight, cosign: true }],
@@ -100,10 +112,10 @@ export default route(async (req, res) => {
     } else ({ creator: tax, partner: partnerTax } = block0Shares(inflow));
     if (tax > info.creatorQuoteFee) tax = info.creatorQuoteFee;
     if (partnerTax > info.partnerQuoteFee) partnerTax = info.partnerQuoteFee;
-    const claim = tax >= BigInt(RULES.minTaxClaim) ? tax : 0n;
+    const claim = t.quote ? (tax > 0n ? tax : 0n) : tax >= BigInt(RULES.minTaxClaim) ? tax : 0n;   // another pairing token: any tax at all
     const { tx, lastValidBlockHeight } = await buildSettle(L, {
       conn: conn(), client: client(), authority: a.publicKey, treasury: treasury(), pool,
-      feeWallet: new w3.PublicKey(t.feeWallet), taxLamports: claim,
+      feeWallet: new w3.PublicKey(t.feeWallet), taxLamports: claim, quote: t.quote || null,
     });
     tx.sign(a);
     const sig = await sendAndConfirm(tx, lastValidBlockHeight);
@@ -118,6 +130,7 @@ export default route(async (req, res) => {
 function coinRecord(t, sig) {
   return {
     mint: t.mint, pool: t.pool, config: t.config, mode: t.mode, feeBps: t.feeBps, startUsd: t.startUsd, startMcapSol: t.startMcapSol,
+    ...(t.quote ? { quote: t.quote } : {}),                 // the pairing token, when it isn't SOL (its amounts are in it)
     barUsd: RULES.barUsd, windowH: RULES.windowH,
     createdAt: t.t, dev: t.payer, feeWallet: t.feeWallet, name: t.name, symbol: t.symbol, uri: t.uri, image: t.image, links: t.links || {},
     launchSig: typeof sig === 'string' && /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sig) ? sig : null,

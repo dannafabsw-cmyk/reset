@@ -93,8 +93,8 @@ export const CLAIMS = 'reg/claims.json';            // claims from reset's side 
 export const PAYOUTS = 'reg/payouts.json';          // the holder payout bot's public summary (bot/run.js)
 
 export function summary(c) {
-  const { mint, pool, config, mode, feeBps, barUsd, windowH, startUsd, startMcapSol, createdAt, dev, feeWallet, name, symbol, image, links, block0PartnerLamports } = c;
-  return { mint, pool, config, mode, feeBps, barUsd, windowH, startUsd, startMcapSol, createdAt, dev, feeWallet, name, symbol, image, links, block0PartnerLamports };
+  const { mint, pool, config, mode, feeBps, barUsd, windowH, startUsd, startMcapSol, createdAt, dev, feeWallet, name, symbol, image, links, block0PartnerLamports, quote } = c;
+  return { mint, pool, config, mode, feeBps, barUsd, windowH, startUsd, startMcapSol, createdAt, dev, feeWallet, name, symbol, image, links, block0PartnerLamports, ...(quote ? { quote } : {}) };
 }
 export async function saveCoin(coin, message) {
   await update(coinPath(coin.mint), () => coin, message);

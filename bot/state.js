@@ -11,8 +11,9 @@ const toMap = o => new Map(Object.entries(o || {}).map(([k, v]) => [k, B(v)]));
 export function freshCoin(meta) {
   return {
     mint: meta.mint, symbol: meta.symbol || '', pool: meta.pool, dev: meta.dev || '',
+    quote: meta.quote || null,        // the pairing token when it isn't SOL: every amount below is then in its raw units
     nextAt: 0,                        // when the next payout runs
-    owed: new Map(), pot: 0n,         // lamports owed to wallets, and lamports waiting to be shared
+    owed: new Map(), pot: 0n,         // owed to wallets, and waiting to be shared (lamports, or the pairing token's units)
     claimed: 0n, paid: 0n, fees: 0n,  // claimed from the pool for holders, paid to holders (wSOL plus any account deposit), network fees
     ledgerPending: [],                // claims ({ sig, amount }) not yet written to the shared record on GitHub (retried every tick)
     inflight: [],                     // payout transactions sent (or about to be) and not yet settled
@@ -24,7 +25,7 @@ export function serialize(c) {
   return JSON.stringify({
     ...c,
     owed: toObj(c.owed), pot: S(c.pot), claimed: S(c.claimed), paid: S(c.paid), fees: S(c.fees),
-    inflight: c.inflight.map(b => ({ ...b, gross: S(b.gross), fee: S(b.fee), deposits: S(b.deposits), wrap: S(b.wrap),
+    inflight: c.inflight.map(b => ({ ...b, gross: S(b.gross), fee: S(b.fee), deposits: S(b.deposits), wrap: S(b.wrap), lamports: S(b.lamports),
       items: b.items.map(i => ({ w: i.w, gross: S(i.gross), net: S(i.net), open: !!i.open, deposit: S(i.deposit) })) })),
   });
 }
@@ -35,7 +36,7 @@ export function deserialize(text) {
     ...freshCoin(o), ...o,
     owed: toMap(o.owed), pot: B(o.pot), claimed: B(o.claimed), paid: B(o.paid), fees: B(o.fees),
     ledgerPending: o.ledgerPending || [],
-    inflight: (o.inflight || []).map(b => ({ ...b, gross: B(b.gross), fee: B(b.fee), deposits: B(b.deposits), wrap: B(b.wrap),
+    inflight: (o.inflight || []).map(b => ({ ...b, gross: B(b.gross), fee: B(b.fee), deposits: B(b.deposits), wrap: B(b.wrap), lamports: B(b.lamports),
       items: b.items.map(i => ({ w: i.w, gross: B(i.gross), net: B(i.net), open: !!i.open, deposit: B(i.deposit) })) })),
   };
 }

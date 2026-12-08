@@ -6,12 +6,13 @@
       once an hour; then, if it traded in the last 48 hours or still has money waiting, read who holds it right then.
    3. Run its round: in test, only work out what would be paid; when on, claim the holders'
       part from the pool to the payout wallet, share it out, and send it in wrapped SOL to every wallet owed $3 or
-      more, up to 18 wallets per transaction (fewer when wSOL accounts have to be opened).
+      more, up to 18 wallets per transaction (fewer when wSOL accounts have to be opened). A coin paired with another
+      token (a stock, USDC, anything) is paid the same way in that token, as on Float.
    Every money move is written to the coin's record before it's sent (state.js), and the payout wallet's balance is
    checked against what the records say it holds before anything is paid out of it. */
-import { PAYOUT, minTokensFor, lamportsFor, allocate, payable, makeBatches } from './math.js';
+import { PAYOUT, PAYOUT_TOKEN, minTokensFor, lamportsFor, unitsFor, allocate, payable, makeBatches } from './math.js';
 import { readHolders, walletsOnly, complete, TOKEN_PROGRAM } from './holders.js';
-import { ownerShare, buildPartnerClaim, ataOf, WSOL } from '../api/_lib/core.js';
+import { ownerShare, buildPartnerClaim, ataOf, openAtaIx, WSOL } from '../api/_lib/core.js';
 import { notRecorded } from './ledger.js';
 import { b58encode } from '../api/_lib/env.js';
 
@@ -25,6 +26,7 @@ const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0n);
 
 export function makeBot(d) {
   const { S, rpc, reset, payer, settings, readIndex, block0Of, ledger, publish, store, coinUsd, solUsd, treasury = '' } = d;
+  const tokenUsd = d.tokenUsd || (m => (m === WSOL ? solUsd() : Promise.resolve(null)));
   const now = d.now || Date.now, log = d.log || console.log, sleep = d.sleep || (ms => new Promise(r => setTimeout(r, ms)));
   const { w3 } = S.L;
   const conn = S.conn(), client = S.client();
@@ -84,8 +86,36 @@ export function makeBot(d) {
     }
     throw new Error('The payout wallet’s wSOL account isn’t open yet, so nothing was paid. It’s tried again next round.');
   }
-  /* what the payout wallet should hold for holders: owed, waiting in pots, claimed but not shared yet, and in flight */
-  const books = () => sum(store.all(), c => sum([...c.owed.values()], v => v) + (c.pot > 0n ? c.pot : 0n) + BigInt(c.newMoney || 0) + sum(c.inflight, b => b.gross));
+  /* what the payout wallet should hold for holders: owed, waiting in pots, claimed but not shared yet, and in flight.
+     books(): in SOL, for SOL-paired coins. booksFor(mint): in a pairing token's units, for the coins paired with it. */
+  const held = c => sum([...c.owed.values()], v => v) + (c.pot > 0n ? c.pot : 0n) + BigInt(c.newMoney || 0) + sum(c.inflight, b => b.gross);
+  const isTok = c => !!(c.quote && c.quote.mint && c.quote.mint !== WSOL);
+  const books = () => sum(store.all().filter(c => !isTok(c)), held);
+  const booksFor = mint => sum(store.all().filter(c => isTok(c) && c.quote.mint === mint), held);
+
+  /* ---------- another pairing token ---------- */
+  const pk = a => new w3.PublicKey(a);
+  const ataFor = (owner, q) => ataOf(S.L, pk(owner), pk(q.mint), q.program);
+  const transferChecked = (q, to, amount) => {
+    const data = Buffer.alloc(10); data[0] = 12; data.writeBigUInt64LE(BigInt(amount), 1); data[9] = q.decimals;    // Token: TransferChecked
+    return new w3.TransactionInstruction({ programId: pk(q.program), data,
+      keys: [acct(ataFor(payerAddr, q), true), acct(pk(q.mint), false), acct(to, true), acct(payer.publicKey, false, true)] });
+  };
+  /* which of these wallets already have an account for this token */
+  async function withAccounts(ws, q) {
+    const have = new Set();
+    for (let i = 0; i < ws.length; i += 100) {
+      const part = ws.slice(i, i + 100);
+      const r = await rpc('getMultipleAccounts', [part.map(w => ataFor(w, q).toBase58()), { encoding: 'base64', dataSlice: { offset: 0, length: 0 }, commitment: 'confirmed' }]);
+      part.forEach((w, j) => { if (r.value[j]) have.add(w); });
+    }
+    return have;
+  }
+  /* how much of the token the payout wallet holds (0 if its account isn't open) */
+  async function tokenHeld(q) {
+    const r = await rpc('getTokenAccountBalance', [ataFor(payerAddr, q).toBase58(), { commitment: 'confirmed' }]).catch(() => null);
+    return r && r.value ? BigInt(r.value.amount) : 0n;
+  }
 
   /* ---------- settling what's in flight ---------- */
   async function statuses(sigs) {
@@ -135,7 +165,7 @@ export function makeBot(d) {
     const fresh = await poolOf(meta);                               // read again just before: never ask for more than the pool holds
     if (fresh.partnerNow < amount) amount = fresh.partnerNow;
     if (amount < CLAIM_MIN) return false;
-    const { tx, lastValidBlockHeight } = await buildPartnerClaim(S.L, { conn, client, authority: reset.publicKey, treasury: payer.publicKey, pool: new w3.PublicKey(meta.pool), baseMint: new w3.PublicKey(meta.mint), lamports: amount, microLamports: PRIORITY });
+    const { tx, lastValidBlockHeight } = await buildPartnerClaim(S.L, { conn, client, authority: reset.publicKey, treasury: payer.publicKey, pool: new w3.PublicKey(meta.pool), baseMint: new w3.PublicKey(meta.mint), lamports: amount, quote: isTok(c) ? c.quote : null, microLamports: PRIORITY });
     tx.sign(reset);
     const sig = b58encode(tx.signature);
     c.pendingClaim = { sig, amount: str(amount), lastValidBlockHeight }; c.lastClaimSig = sig;
@@ -188,12 +218,57 @@ export function makeBot(d) {
     }                                                               // confirmed at the end of the tick, with every other coin's
   }
 
+  /* Another pairing token: each transaction opens holders' accounts for it where needed and pays every wallet in it
+     with transferChecked, straight from the payout wallet's own account for the token (where claims land). The
+     payout wallet pays the network fee and any deposit in SOL; what each payment had kept back for them (in the
+     token) stays in that account. All of a transaction happens together or not at all. */
+  async function payOutToken(c, batches, round) {
+    const q = c.quote;
+    let bh = null;
+    for (const b of batches) {
+      if (!bh || Date.now() - bh.at > 45_000) bh = { ...(await conn.getLatestBlockhash('confirmed')), at: Date.now() };
+      const tx = new w3.Transaction().add(
+        w3.ComputeBudgetProgram.setComputeUnitLimit({ units: b.cu }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports: PAYOUT_TOKEN.microLamports }));
+      for (const it of b.items) {
+        const to = ataFor(it.w, q);
+        if (it.open) tx.add(openAtaIx(S.L, { payer: payer.publicKey, owner: pk(it.w), mint: pk(q.mint), program: q.program }));
+        tx.add(transferChecked(q, to, it.net));
+      }
+      tx.feePayer = payer.publicKey; tx.recentBlockhash = bh.blockhash;
+      if (typeof tx.serializeMessage === 'function' && tx.serializeMessage().length + 65 > TX_MAX) {
+        round.error = 'A payout transaction came out too big to send, so this round stopped. Nothing was sent for it.';
+        break;
+      }
+      tx.sign(payer);
+      Object.assign(b, { sig: b58encode(tx.signature), lastValidBlockHeight: bh.lastValidBlockHeight, at: now(), round: round.at });
+      for (const it of b.items) { const left = (c.owed.get(it.w) || 0n) - it.gross; if (left > 0n) c.owed.set(it.w, left); else c.owed.delete(it.w); }
+      c.inflight.push(b);
+      await store.save(c);                                         // written down before it's sent
+      try { await conn.sendRawTransaction(tx.serialize(), { skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 5 }); }
+      catch (e) {
+        const m = String((e && e.message) || e);
+        if (/simulation failed|preflight/i.test(m)) {               // refused before sending: it never went out
+          c.inflight = c.inflight.filter(x => x !== b);
+          for (const it of b.items) c.owed.set(it.w, (c.owed.get(it.w) || 0n) + it.gross);
+          await store.save(c);
+          round.error = m.slice(0, 200);
+          break;
+        }
+        log(`payout send for ${c.symbol} may or may not have gone out; it settles on a later tick: ${m}`);
+      }
+    }
+  }
+
   /* ---------- a coin's round ---------- */
   async function round(c, meta, pool, mode, t, weights) {
-    const [price, sol] = await Promise.all([coinUsd({ client, pool: new w3.PublicKey(meta.pool), mint: meta.mint }), solUsd()]);
-    const minTokens = minTokensFor(PAYOUT.minUsd, price), minPay = lamportsFor(PAYOUT.minPayoutUsd, sol);
-    const r0 = { at: t, mode, price, solUsd: sol, holders: 0, wallets: 0, opened: 0, sent: '0', sigs: [] };
-    if (minTokens == null || minPay == null) { c.rounds = [{ ...r0, skipped: 'No price right now, so the $20 and $3 minimums can’t be checked. It waits for the next round.' }, ...c.rounds].slice(0, KEEP_ROUNDS); return; }
+    const tok = isTok(c), q = c.quote;
+    const [price, sol, qUsd] = await Promise.all([coinUsd({ client, pool: new w3.PublicKey(meta.pool), mint: meta.mint, quote: tok ? q : null }), solUsd(), tok ? tokenUsd(q.mint) : null]);
+    const minTokens = minTokensFor(PAYOUT.minUsd, price);
+    const minPay = tok ? unitsFor(PAYOUT.minPayoutUsd, qUsd, q.decimals) : lamportsFor(PAYOUT.minPayoutUsd, sol);
+    // in a pairing token: SOL (fees, deposits) → its raw units at today's prices
+    const solToUnits = tok && sol > 0 && qUsd > 0 ? l => BigInt(Math.ceil(Number(l) / 1e9 * sol / qUsd * 10 ** q.decimals)) : null;
+    const r0 = { at: t, mode, price, solUsd: sol, ...(tok ? { quoteUsd: qUsd } : {}), holders: 0, wallets: 0, opened: 0, sent: '0', sigs: [] };
+    if (minTokens == null || minPay == null || (tok && !solToUnits)) { c.rounds = [{ ...r0, skipped: 'No price right now, so the $20 and $3 minimums can’t be checked. It waits for the next round.' }, ...c.rounds].slice(0, KEEP_ROUNDS); return; }
     const led = await ledger.coin(meta.mint);
     const unrecorded = sum(notRecorded(c.ledgerPending, led), x => BigInt(x.amount));   // landed, not in the shared record yet
     const inPool = ownerShare({
@@ -204,8 +279,8 @@ export function makeBot(d) {
     if (mode === 'test') {                                          // what would happen: nothing claimed, nothing sent
       const r = allocate({ owed: c.owed, pot: c.pot, newMoney: inPool, weights, minTokens });
       const due = [...r.owed].filter(([, v]) => v >= minPay).map(([w]) => w);
-      const dep = await deposits();
-      const list = payable(r.owed, { min: minPay, hasAccount: await withWsol(due), deposit: dep.token });
+      const dep = await deposits(), depUnits = tok ? solToUnits(dep.token) : dep.token;
+      const list = payable(r.owed, { min: minPay, hasAccount: tok ? await withAccounts(due, q) : await withWsol(due), deposit: depUnits });
       c.preview = { at: t, price, solUsd: sol, minTokens: str(minTokens), minPay: str(minPay), inPool: str(inPool), holders: r.holders, shared: str(r.shared),
         wallets: list.length, opens: list.filter(x => x[2]).length, sending: str(sum(list, x => x[1])), top: list.slice(0, 5).map(([w, v]) => [w, str(v)]) };
       return;
@@ -222,6 +297,29 @@ export function makeBot(d) {
     const due = [...c.owed].filter(([, v]) => v >= minPay).map(([w]) => w);
     if (!due.length) return;
     const dep = await deposits();
+    if (tok) {
+      const depUnits = solToUnits(dep.token);
+      const list = payable(c.owed, { min: minPay, hasAccount: await withAccounts(due, q), deposit: depUnits });
+      rec.wallets = list.length; rec.opened = list.filter(x => x[2]).length;
+      if (!list.length) return;
+      const batches = makeBatches(list, { deposit: depUnits, feeOf: solToUnits }, PAYOUT_TOKEN);
+      // the payout wallet must hold the token the records say it holds, and the SOL to pay this round's costs
+      const [haveTok, haveSol] = await Promise.all([tokenHeld(q), conn.getBalance(payer.publicKey, 'confirmed').then(BigInt)]);
+      const owe = booksFor(q.mint);
+      const costs = sum(batches, b => b.lamports + dep.token * BigInt(b.items.filter(i => i.open).length)) + books();
+      if (haveTok < owe) {
+        rec.error = `Payouts paused: the payout wallet holds ${haveTok} of ${q.symbol} (raw) but the records say ${owe}. Nothing is sent until that adds up.`;
+        status.error = rec.error;
+        return;
+      }
+      if (haveSol < costs + dep.wallet) {
+        rec.error = `Payouts in ${q.symbol} paused: the payout wallet needs about ${Number(costs + dep.wallet - haveSol) / 1e9} more SOL for network fees and new accounts (each payment keeps that back in ${q.symbol}).`;
+        status.error = rec.error;
+        return;
+      }
+      await payOutToken(c, batches, rec);
+      return;
+    }
     const list = payable(c.owed, { min: minPay, hasAccount: await withWsol(due), deposit: dep.token });
     rec.wallets = list.length; rec.opened = list.filter(x => x[2]).length;
     if (!list.length) return;
@@ -264,8 +362,9 @@ export function makeBot(d) {
       const owed = sum([...c.owed.values()], v => v), pot = (c.pot > 0n ? c.pot : 0n) + BigInt(c.newMoney || 0);
       const live = t - c.lastActiveAt <= TIMING.activeMs || owed > 0n || pot > 0n || c.inflight.length > 0 || !!c.pendingClaim || !!c.error;
       if (!live && c.paid === 0n) continue;
-      coins[c.mint] = !live ? { symbol: c.symbol, paid: str(c.paid), quiet: true } : {
-        symbol: c.symbol, paid: str(c.paid), owed: str(owed), pot: str(pot), claimed: str(c.claimed), fees: str(c.fees), sending: c.inflight.length, error: c.error || '',
+      const qt = isTok(c) ? { quote: { mint: c.quote.mint, symbol: c.quote.symbol, decimals: c.quote.decimals } } : {};   // amounts in that token
+      coins[c.mint] = !live ? { symbol: c.symbol, paid: str(c.paid), quiet: true, ...qt } : {
+        ...qt, symbol: c.symbol, paid: str(c.paid), owed: str(owed), pot: str(pot), claimed: str(c.claimed), fees: str(c.fees), sending: c.inflight.length, error: c.error || '',
         next: c.nextAt || null,                                   // when this coin's next payout runs
         preview: status.mode === 'test' ? c.preview : null, recent: c.rounds.slice(0, 6).map(lean),
       };
@@ -290,6 +389,7 @@ export function makeBot(d) {
       for (const meta of index) {
         const c = store.get(meta.mint) || store.add(meta);
         c.symbol = meta.symbol || c.symbol;
+        if (meta.quote && !c.quote) c.quote = meta.quote;
         const before = c.rounds.length ? c.rounds[0].at : 0;
         try { await step(c, meta, t, mode); c.error = ''; }
         catch (e) { c.error = String((e && e.message) || e).slice(0, 300); log(`${c.symbol}: ${c.error}`); }

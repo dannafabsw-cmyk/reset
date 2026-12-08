@@ -6,7 +6,7 @@
    show here too.
    If this browser launched the coin and the launch wasn't finished (tab closed right after sending), it's finished
    here. */
-import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtFees, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch, showImage, copyButton, stillHere } from './common.js';
+import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtAmt, fmtFees, quotePrices, quotesOf, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch, showImage, copyButton, stillHere } from './common.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
 import { renderBurn } from './burn.js';
@@ -53,12 +53,13 @@ async function load() {
       return render();
     }
     await libs();
+    const q = C.coin.quote && C.coin.quote.mint ? C.coin.quote : null;   // paired with another token: its amounts and price
     const [meta, pools, usd] = await Promise.all([
       SOL.readCoin(S.w3, S.conn, MINT),
-      C.coin.pool ? SOL.readPools(S.d, S.conn, [C.coin.pool]) : Promise.resolve(new Map()),
-      SOL.solUsd(f),
+      C.coin.pool ? SOL.readPools(S.d, S.conn, [C.coin.pool], quotesOf([C.coin])) : Promise.resolve(new Map()),
+      q ? quotePrices([C.coin]).then(m => m.get(q.mint) || null) : SOL.solUsd(f),
     ]);
-    C.meta = meta; C.pool = pools.get(C.coin.pool) || null; C.usd = usd;
+    C.meta = meta; C.pool = pools.get(C.coin.pool) || null; C.usd = usd;   // C.usd: dollars per pairing token
     if (meta) { C.coin.name = meta.name; C.coin.symbol = meta.symbol; C.coin.uri = meta.uri; C.info = await SOL.fetchInfo(meta.uri, f); }
     if (typeof C.info.image === 'string') C.coin.image = C.info.image;
     if (typeof C.info.description === 'string') C.coin.description = C.info.description;
@@ -183,15 +184,16 @@ function renderCurve() {
   let mcapUsd = PREVIEW ? c.mcapUsd : p && C.usd ? p.mcapSol * C.usd : null;
   let priceUsd = PREVIEW ? c.priceUsd : p && C.usd ? p.priceSol * C.usd : null;
   if (grad && x && x.mcapUsd > 0) { mcapUsd = x.mcapUsd; priceUsd = x.priceUsd; }
-  $('#mcap').textContent = mcapUsd != null ? fmtUsd(mcapUsd) : p ? fmtSol(p.mcapSol, 0) : '—';
-  $('#price').textContent = priceUsd ? fmtPrice(priceUsd) : p ? fmtSol(p.priceSol, 10) : '—';
+  $('#mcap').textContent = mcapUsd != null ? fmtUsd(mcapUsd) : p ? fmtAmt(p.mcapSol, p.unit, 0) : '—';
+  $('#price').textContent = priceUsd ? fmtPrice(priceUsd) : p ? fmtAmt(p.priceSol, p.unit, 10) : '—';
   const paid = PREVIEW ? c.feesSol : p ? p.feesSol : null;
   $('#raisedL').textContent = 'Fees paid';
-  $('#raised').textContent = paid != null ? fmtFees(paid) : '—';
+  $('#raised').textContent = paid != null ? fmtFees(paid, p ? p.unit : 'SOL') : '—';
   const pct = PREVIEW ? c.curvePct : p ? p.curvePct : null;
   $('#curveV').textContent = pct == null ? '—' : grad ? '100%' : `${pct.toFixed(1)}%`;
   $('#curveBar').style.width = `${Math.min(100, grad ? 100 : pct || 0)}%`;
-  $('#curveL').textContent = pct == null ? '' : grad ? 'Curve full' : `${pct.toFixed(1)}% of the curve`;
+  const pairs = c.quote && c.quote.symbol ? ` · paired with ${c.quote.symbol}` : '';
+  $('#curveL').textContent = pct == null ? '' : (grad ? 'Curve full' : `${pct.toFixed(1)}% of the curve`) + pairs;
   $('#curveR').textContent = grad ? 'Moved to a Meteora pool' : pct != null ? 'Then it moves to a Meteora pool' : '';
   $('#fee').textContent = c.feeBps ? `${c.feeBps / 100}%` : '—';
   $('#modeL').textContent = 'Proposal deposit';
@@ -256,30 +258,31 @@ function renderClaim() {
   box.hidden = false;
   const p = C.pool;
   const lamports = p ? p.creatorQuoteFee : 0n;
+  const amt = raw => fmtAmt(Number(raw) / 10 ** (p ? p.quoteDecimals : 9), p ? p.unit : 'SOL', 4);
   const isFeeWallet = !PREVIEW && S.wallet && p && p.creator === S.wallet.toBase58();
   const st = statusEl();
   const btn = el('button', { class: 'btn dark block', type: 'button' });
-  btn.textContent = PREVIEW ? 'Claim (off in the preview)' : !S.wallet ? 'Dev? Connect to claim' : !isFeeWallet ? 'Only the dev can claim' : lamports > 0n ? `Claim ${fmtSol(Number(lamports) / 1e9, 4)}` : 'Nothing to claim yet';
+  btn.textContent = PREVIEW ? 'Claim (off in the preview)' : !S.wallet ? 'Dev? Connect to claim' : !isFeeWallet ? 'Only the dev can claim' : lamports > 0n ? `Claim ${amt(lamports)}` : 'Nothing to claim yet';
   btn.disabled = !PREVIEW && !!S.wallet && (!isFeeWallet || lamports <= 0n);
   btn.addEventListener('click', async () => {
     if (PREVIEW) return say(st, 'This is a design preview. Claiming turns on in the real site.');
     if (!S.wallet) { await connect().catch(e => say(st, friendly(e), 'bad')); return; }
     btn.disabled = true; btn.textContent = 'Claiming…';
     try {
-      const fresh = (await SOL.readPools(S.d, S.conn, [c.pool])).get(c.pool);
+      const fresh = (await SOL.readPools(S.d, S.conn, [c.pool], quotesOf([c]))).get(c.pool);
       if (!fresh || fresh.creatorQuoteFee <= 0n) throw new Error('There’s nothing to claim right now.');
-      const tx = await SOL.buildClaim({ d: S.d, BN: S.BN, w3: S.w3, conn: S.conn, wallet: S.wallet, pool: c.pool, lamports: fresh.creatorQuoteFee });
+      const tx = await SOL.buildClaim({ d: S.d, BN: S.BN, w3: S.w3, conn: S.conn, wallet: S.wallet, pool: c.pool, lamports: fresh.creatorQuoteFee, quote: c.quote || null });
       const sig = await SOL.signAndSend({ w3: S.w3, conn: S.conn, provider: S.provider, wallet: S.wallet, tx, units: 200_000, onStatus: (t, sg) => say(st, t, '', sg ? ['View transaction', links.tx(sg)] : null) });
-      say(st, `Claimed ${fmtSol(Number(fresh.creatorQuoteFee) / 1e9, 4)} to your wallet.`, 'ok', ['View transaction', links.tx(sig)]);
+      say(st, `Claimed ${amt(fresh.creatorQuoteFee)} to your wallet.`, 'ok', ['View transaction', links.tx(sig)]);
       refreshWallet();
-      C.pool = (await SOL.readPools(S.d, S.conn, [c.pool])).get(c.pool) || C.pool;
+      C.pool = (await SOL.readPools(S.d, S.conn, [c.pool], quotesOf([c]))).get(c.pool) || C.pool;
       setTimeout(renderClaim, 2500);
     } catch (e) { console.error(e); say(st, friendly(e), 'bad'); btn.disabled = false; btn.textContent = 'Try again'; }
   });
   box.replaceChildren(
     el('h3', { class: 'lbl ink', id: 'cH', text: 'Trading fees' }),
     el('div', { class: 'claim' },
-      el('div', {}, el('div', { class: 'lbl', text: 'Ready to claim' }), el('b', { text: PREVIEW ? '—' : fmtSol(Number(lamports) / 1e9, 4) })),
+      el('div', {}, el('div', { class: 'lbl', text: 'Ready to claim' }), el('b', { text: PREVIEW ? '—' : amt(lamports) })),
       el('div', { class: 'lbl', style: 'text-align:right' }, '30% of the trading fees', el('br'), 'goes to the dev')),
     el('div', { class: 'who', style: 'margin:14px 0' }, el('span', { class: 'dot' + (isFeeWallet ? ' on' : '') }),
       el('span', {}, 'Dev ', el('b', { text: PREVIEW ? 'example' : short(p && p.creator) }), isFeeWallet ? ' · that’s you' : '')),
@@ -288,12 +291,14 @@ function renderClaim() {
   );
 }
 
-/* ---------- holder payouts: every hour, the holders' 40% goes out in wrapped SOL (sent by reset's payout bot) ---------- */
+/* ---------- holder payouts: every hour, the holders' 40% goes out in wrapped SOL, or in the coin's pairing token (sent by
+   reset's payout bot) ---------- */
 function renderPayouts() {
   const box = $('#pay'), p = C.payouts;
   if (C.house || (!PREVIEW && !p)) { box.hidden = true; return; }        // $RESET pays no holders: its fees are all the owner's
   box.hidden = false;
-  const sol = l => fmtSol(Number(l || 0) / 1e9, 2);
+  const q = C.coin.quote && C.coin.quote.mint ? C.coin.quote : null;
+  const sol = l => fmtAmt(Number(l || 0) / 10 ** (q ? q.decimals : 9), q ? q.symbol : 'SOL', q ? 4 : 2);
   const mins = p && p.next ? Math.max(1, Math.round((p.next - Date.now()) / 60_000)) : 0;
   const when = PREVIEW ? 'Example coin: payouts show here on the real site.'
     : !p.on ? 'Payouts are paused right now. The holders’ share keeps building up in the pool until they start again.'
@@ -304,7 +309,7 @@ function renderPayouts() {
     el('h3', { class: 'lbl ink', id: 'pH', text: 'Paid to holders' }),
     el('div', { class: 'claim' },
       el('div', {}, el('div', { class: 'lbl', text: 'So far' }), el('b', { text: PREVIEW ? '—' : sol(p.paid) })),
-      el('div', { class: 'lbl', style: 'text-align:right' }, '40% of the trading fees', el('br'), 'in wrapped SOL, every hour')),
+      el('div', { class: 'lbl', style: 'text-align:right' }, '40% of the trading fees', el('br'), `in ${q ? q.symbol : 'wrapped SOL'}, every hour`)),
     el('p', { class: 'hint', text: `Every wallet holding $20 or more of the coin when the payout runs gets a share, by how much it holds, paid once it’s owed $3. ${when}` }),
     ...(recent.length ? [el('div', { class: 'rec pay-rec' }, ...recent.map(r => el('div', {},
       el('span', { text: `${r.wallets} wallet${r.wallets === 1 ? '' : 's'} · ${ago(r.at)}` }),

@@ -1,5 +1,5 @@
 /* Home: the hero board, reset's own coin ($RESET), and the live table. */
-import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtSol, fmtFees, links, note, friendly, ago, navigate, stillHere, showImage } from './common.js';
+import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtAmt, fmtFees, links, note, friendly, ago, navigate, stillHere, showImage } from './common.js';
 import { setFlap, mountFlaps } from './flap.js';
 import { mountSplits } from './split.js';
 
@@ -48,14 +48,14 @@ function row(c) {
   const href = links.coin(c.mint);
   const pct = Math.max(0, Math.min(100, c.curvePct || 0));
   const grad = c.migrated || pct >= 100;
-  const mcap = c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol ? fmtSol(c.mcapSol, 0) : '—';
+  const mcap = c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol ? fmtAmt(c.mcapSol, c.unit || 'SOL', 0) : '—';
   return el('tr', { class: 'row', onclick: e => { if (!e.target.closest('a')) navigate(href); } },
     el('td', {}, el('a', { class: 'tok', href },
       el('span', { class: 'img', style: bg(c.image) }),
       el('span', {}, el('b', { text: c.name || 'Unnamed' }), el('small', { text: `$${c.symbol || '?'}${PREVIEW ? ' · example' : ''}` })))),
     el('td', { class: 'hide-s' }, el('span', { class: 'st' }, grad ? 'Graduated' : 'Bonding')),
     el('td', {}, el('span', { class: 'num', text: mcap })),
-    el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.feesSol != null ? fmtFees(c.feesSol) : '—' })),
+    el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.feesSol != null ? fmtFees(c.feesSol, c.unit || 'SOL') : '—' })),
     el('td', { class: 'hide-s' }, el('span', { class: 'line-bar' }, el('span', { class: 'track' }, el('i', { style: `width:${pct}%` })), el('span', { class: 'mono13', text: `${pct.toFixed(0)}%` }))),
     el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.feeBps ? `${c.feeBps / 100}%` : '—' })),
     el('td', {}, el('a', { class: 'view', href, text: 'View' })),

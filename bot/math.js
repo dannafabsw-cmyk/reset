@@ -70,6 +70,18 @@ export function payable(owed, { min, hasAccount, deposit = 0n }) {
   return list.sort((a, b) => (a[1] === b[1] ? (a[0] < b[0] ? -1 : 1) : a[1] > b[1] ? -1 : 1));
 }
 
+/* Paying in another pairing token (anything but SOL): each payment is a transferChecked, opening a holder's account
+   for that token costs more compute (Token 2022 accounts most of all), and transactions carry fewer payments. The
+   network fee and any account deposit are paid in SOL by the payout wallet, and the same value, in the token at
+   today's prices, is kept back from that payment, so holders still cover their own costs. */
+export const PAYOUT_TOKEN = { ...PAYOUT, slots: 12, cu: { base: 2_000, wrap: 0, transfer: 9_000, open: 45_000 } };
+
+/* the raw units of a token worth `usd` at `priceUsd` per whole token */
+export function unitsFor(usd, priceUsd, decimals) {
+  if (!(priceUsd > 0)) return null;
+  return BigInt(Math.ceil((usd / priceUsd) * 10 ** decimals));
+}
+
 /* A payout transaction's compute budget and its exact network fee */
 export function txCost(payments, opens, p = PAYOUT) {
   const cu = p.cu.base + p.cu.wrap + payments * p.cu.transfer + opens * p.cu.open;
@@ -80,15 +92,16 @@ export function txCost(payments, opens, p = PAYOUT) {
    fee (rounded up, so the fee is always covered); a wallet that gets a wSOL account opened also pays its deposit.
    Every batch says what leaves each wallet's owed balance (gross), what it's sent in wSOL (net), and how much SOL
    the transaction wraps (the sum of the nets). */
-export function makeBatches(list, { deposit = 0n } = {}, p = PAYOUT) {
+/* feeOf: the network fee (lamports) in the units being paid (lamports for SOL; the token's raw units otherwise) */
+export function makeBatches(list, { deposit = 0n, feeOf = f => f } = {}, p = PAYOUT) {
   const out = [];
   let part = [], used = 0;
   const close = () => {
     if (!part.length) return;
     const opens = part.filter(x => x[2]).length, n = BigInt(part.length);
-    const { cu, fee } = txCost(part.length, opens, p), each = (fee + n - 1n) / n;
+    const { cu, fee: lamports } = txCost(part.length, opens, p), fee = BigInt(feeOf(lamports)), each = (fee + n - 1n) / n;
     const items = part.map(([w, gross, open]) => ({ w, gross, open: !!open, deposit: open ? deposit : 0n, net: gross - each - (open ? deposit : 0n) }));
-    out.push({ items, gross: part.reduce((a, [, g]) => a + g, 0n), fee: each * n, deposits: deposit * BigInt(opens), wrap: items.reduce((a, i) => a + i.net, 0n), cu });
+    out.push({ items, gross: part.reduce((a, [, g]) => a + g, 0n), fee: each * n, deposits: deposit * BigInt(opens), wrap: items.reduce((a, i) => a + i.net, 0n), cu, lamports });
     part = []; used = 0;
   };
   for (const x of list) {

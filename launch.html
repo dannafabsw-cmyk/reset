@@ -74,10 +74,29 @@
       </section>
 
       <section class="step" aria-labelledby="s3">
-        <div class="step-h"><h2 class="lbl ink" id="s3">03 — Dev buy</h2><span class="lbl">Optional</span></div>
+        <div class="step-h"><h2 class="lbl ink" id="s3">03 — Pair with</h2><span class="lbl">SOL unless you pick</span></div>
+        <button class="pair-cur" id="pairBtn" type="button" aria-expanded="false" aria-controls="pairPanel">
+          <span class="pi" id="pairImg" aria-hidden="true">◎</span>
+          <span class="pn"><b id="pairSym">SOL</b><small id="pairName">Solana</small></span>
+          <span class="pu" id="pairUsd"></span>
+          <span class="pc">Change</span>
+        </button>
+        <div class="pair-panel" id="pairPanel" hidden>
+          <input class="input" id="pairQ" placeholder="Search markets, or paste a token address" spellcheck="false" aria-label="Search pairing tokens">
+          <div class="pair-tabs" role="tablist">
+            <button type="button" role="tab" data-tab="popular" aria-selected="true">Popular</button>
+            <button type="button" role="tab" data-tab="stocks" aria-selected="false">Stocks</button>
+          </div>
+          <ul class="pair-list" id="pairList" role="listbox" aria-label="Pairing tokens"></ul>
+        </div>
+        <p class="hint" id="pairHint">The coin trades against this on its curve. It still opens at $5K and graduates where pump.fun’s coins do. Fees and holder payouts come in this token.</p>
+      </section>
+
+      <section class="step" aria-labelledby="s4">
+        <div class="step-h"><h2 class="lbl ink" id="s4">04 — Dev buy</h2><span class="lbl">Optional</span></div>
         <label class="field">
           <span class="lab">Buy your own coin in the launch transaction</span>
-          <span class="post"><input class="input big" id="devBuy" inputmode="decimal" placeholder="0"><span>SOL</span></span>
+          <span class="post"><input class="input big" id="devBuy" inputmode="decimal" placeholder="0"><span id="devUnit">SOL</span></span>
         </label>
         <p class="hint" id="devHint">Up to 4% of the supply. You pay the normal fee, not the block0 tax.</p>
       </section>
@@ -98,8 +117,9 @@
           <div class="lbl"><span>0% on the curve</span><span>Opens at $5K</span></div>
         </div>
         <div class="tk-sec">
-          <div class="lbl ink">What you pay</div>
+          <div class="lbl ink">This launch</div>
           <dl class="kv">
+            <div><dt>Pairs with</dt><span class="lead"></span><dd id="kvPair">SOL</dd></div>
             <div><dt>Dev buy</dt><span class="lead"></span><dd id="payDev">None</dd></div>
             <div><dt>Network rent</dt><span class="lead"></span><dd>≈ 0.03 SOL</dd></div>
           </dl>

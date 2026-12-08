@@ -1,7 +1,7 @@
 /* The holder payout bot: its math, its snapshot parsing and its sending journal. Run: npm test */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PAYOUT, minTokensFor, lamportsFor, allocate, payable, makeBatches, txCost, balanced } from '../bot/math.js';
+import { PAYOUT, PAYOUT_TOKEN, minTokensFor, lamportsFor, allocate, payable, makeBatches, txCost, balanced } from '../bot/math.js';
 import { parseSlices, parseDas, walletsOnly, complete, readHolders, INCINERATOR } from '../bot/holders.js';
 import { b58encode } from '../api/_lib/env.js';
 import crypto from 'crypto';
@@ -266,4 +266,48 @@ test('$RESET itself pays no holders: all its fees are the owner’s', async () =
   assert.equal(bot.summary().coins[MINT], undefined);
   assert.equal(ch.pools.get(POOL).partner, 62_000_000);          // nothing claimed for holders
   assert.equal(ch.txs.size, 0);
+});
+
+test('a coin paired with another token: holders are paid in that token, and keep back its costs in it', async () => {
+  const ch = fakeChain();
+  const W = n => ch.wallet(n).addr;
+  const TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+  const Q = { mint: 'StockMint1111111111111111111111111111111111', symbol: 'TSLAx', decimals: 8, program: TOKEN };
+  ch.decimals.set(Q.mint, 8);
+  const MINT = 'MINTQ', POOL = 'POOLQ';
+  // fees in TSLAx (8 decimals): reset's side holds 6.2 TSLAx of 10 traded, so 5 TSLAx is the holders'
+  ch.pools.set(POOL, { partner: 620_000_000, trading: 1_000_000_000, quote: Q });
+  ch.setHolders(MINT, { vault: 900e12, dev: 10e12, alice: 60e12, bob: 40e12, dave: 1e11 });
+  ch.offCurve.add(ch.wallet('vault').hex);
+  ch.lamports.set('payer', 100_000_000); ch.lamports.set('reset', 100_000_000);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reset-bot-'));
+  let clock = 1_700_000_400_000 - (1_700_000_400_000 % TIMING.tickMs);
+  const ledger = { coins: {} };
+  const bot = makeBot({
+    S: ch.S, rpc: ch.rpc, reset: ch.keyOf('reset'), payer: ch.keyOf('payer'), store: await openStore(dir),
+    coinUsd: async ({ quote }) => (quote && quote.mint === Q.mint ? 0.0001 : null),   // priced through its pairing token
+    solUsd: async () => 100, tokenUsd: async m => (m === Q.mint ? 400 : 100),        // TSLAx at $400, SOL at $100
+    block0Of: async () => 0n, settings: async () => ({ payouts: 'on' }),
+    readIndex: async () => [{ mint: MINT, pool: POOL, symbol: 'QQQ', dev: W('dev'), quote: Q }],
+    ledger: { coin: async m => ledger.coins[m] || {}, record: async e => { const n = mergeHolderClaims(ledger, e); if (n) Object.assign(ledger, n); } },
+    publish: async () => {}, now: () => clock, sleep: async () => {}, log: () => {},
+  });
+  for (let i = 0; i < 7; i++) { if (i) clock += TIMING.tickMs; await bot.tick(); }
+
+  const c = bot.summary().coins[MINT];
+  assert.equal(c.quote.symbol, 'TSLAx');                            // the site shows amounts in TSLAx
+  assert.equal(c.claimed, '500000000');                             // 5 TSLAx claimed for holders
+  assert.equal(ch.pools.get(POOL).partner, 120_000_000);            // the 9.6% buyback share stayed in the pool
+  // costs kept back in TSLAx at $400 against SOL at $100: a 2,039,280-lamport account deposit is 51 thousand units
+  const depUnits = Math.ceil(2_039_280 / 1e9 * 100 / 400 * 1e8);
+  const fee = Math.ceil(Math.ceil(Number(txCost(2, 2, PAYOUT_TOKEN).fee) / 1e9 * 100 / 400 * 1e8) / 2);
+  const share = n => Math.floor(500_000_000 * n / 100);
+  assert.deepEqual([ch.tokenPaid.get(W('alice')), ch.tokenPaid.get(W('bob'))], [[share(60) - fee - depUnits], [share(40) - fee - depUnits]]);
+  for (const n of ['dev', 'vault', 'dave']) assert.equal(ch.tokenPaid.get(W(n)), undefined, n);
+  assert.equal(ch.transfersTo.size, 0);                             // no wrapped SOL anywhere
+  // the payout wallet paid the costs in SOL, and holds what was kept back for them in TSLAx
+  const payerTok = ch.tokens.get(ch.ataAddr('payer', Q.mint, TOKEN)).amount;
+  assert.equal(payerTok, 500_000_000 - (share(60) - fee - depUnits) - (share(40) - fee - depUnits));
+  assert.ok(ch.lamports.get('payer') <= 100_000_000 - 2 * 2_039_280); // it opened alice's and bob's TSLAx accounts with its own SOL
+  assert.equal(c.owed, '0');
 });

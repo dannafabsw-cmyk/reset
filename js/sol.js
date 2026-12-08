@@ -133,18 +133,21 @@ export function priceFromSqrt(sqrtPrice, baseDec = 6, quoteDec = 9) {
   return whole * whole * 10 ** (baseDec - quoteDec);        // SOL per coin
 }
 
-/* every trading fee the pool has taken so far (Meteora's share and the rest), in SOL: the pool keeps running totals.
-   Fees taken in the coin itself are counted at today's price. null if the pool doesn't say. */
-export function feesPaid(m, priceSol) {
+/* every trading fee the pool has taken so far (Meteora's share and the rest), in SOL (or the coin's pairing token, with
+   its decimals): the pool keeps running totals. Fees taken in the coin itself are counted at today's price. null if the
+   pool doesn't say. */
+export function feesPaid(m, priceSol, quoteDec = 9) {
   if (!m) return null;
   const n = k => m[k] != null ? Number(m[k].toString()) : 0;
   if (m.totalTradingQuoteFee == null && m.totalProtocolQuoteFee == null) return null;
-  const quote = (n('totalTradingQuoteFee') + n('totalProtocolQuoteFee')) / 1e9;
+  const quote = (n('totalTradingQuoteFee') + n('totalProtocolQuoteFee')) / 10 ** quoteDec;
   const base = (n('totalTradingBaseFee') + n('totalProtocolBaseFee')) / 10 ** 6;
   return quote + base * (priceSol || 0);
 }
 
-export async function readPools(d, conn, pools) {
+/* pools: addresses. quotes: { [pool]: { symbol, decimals } } for coins paired with something other than SOL; their
+   amounts (raised, the threshold, price, market cap, fees) come out in that token, and `unit` names it. */
+export async function readPools(d, conn, pools, quotes = {}) {
   const client = new d.DynamicBondingCurveClient(conn, 'confirmed');
   const out = new Map();
   await Promise.all(pools.map(async addr => {
@@ -153,16 +156,18 @@ export async function readPools(d, conn, pools) {
       const ps = r && (r.poolState || r);
       if (!ps || !ps.config) return;
       const cfg = await cachedConfig(client, ps.config);
+      const q = quotes[String(addr)] || null, qd = q ? q.decimals : 9, unit = 10 ** qd;
       const thr = Number(cfg.migrationQuoteThreshold.toString());
       const raised = Number(ps.quoteReserve.toString());
       const migrated = !!(ps.isMigrated && Number(ps.isMigrated));
-      const priceSol = priceFromSqrt(ps.sqrtPrice);
+      const priceSol = priceFromSqrt(ps.sqrtPrice, 6, qd);
       out.set(String(addr), {
-        raisedSol: raised / 1e9, thresholdSol: thr / 1e9,
+        unit: q ? q.symbol : 'SOL', quoteDecimals: qd,
+        raisedSol: raised / unit, thresholdSol: thr / unit,
         curvePct: migrated ? 100 : Math.min(100, thr ? raised / thr * 100 : 0),
         migrated, priceSol, mcapSol: priceSol * SUPPLY, creator: ps.creator ? ps.creator.toBase58() : '',
-        creatorQuoteFee: BigInt(ps.creatorQuoteFee ? ps.creatorQuoteFee.toString() : '0'),   // unclaimed trading fees, in lamports
-        feesSol: feesPaid(ps.metrics, priceSol),
+        creatorQuoteFee: BigInt(ps.creatorQuoteFee ? ps.creatorQuoteFee.toString() : '0'),   // unclaimed trading fees, in raw units
+        feesSol: feesPaid(ps.metrics, priceSol, qd),
       });
     } catch { /* a pool we can't read yet just shows dashes */ }
   }));
@@ -213,13 +218,30 @@ export async function dexToken(mint, fetchImpl = fetch) {
 }
 
 /* The dev claims the coin's trading fees (paid in SOL). Same call reset's server makes for the block0 tax. */
-export async function buildClaim({ d, BN, w3, conn, wallet, pool, lamports }) {
+export async function buildClaim({ d, BN, w3, conn, wallet, pool, lamports, quote = null }) {
   const client = new d.DynamicBondingCurveClient(conn, 'confirmed');
   const t = await client.creator.claimCreatorTradingFee({
     creator: wallet, payer: wallet, receiver: wallet, pool: new w3.PublicKey(pool),
     maxBaseAmount: new BN(0), maxQuoteAmount: new BN(String(lamports)),
   });
-  return new w3.Transaction().add(...t.instructions);
+  const tx = new w3.Transaction();
+  // fees in another token land in the dev's account for it: opened first if it isn't there (no-op if it is)
+  if (quote && quote.mint && quote.mint !== WSOL) tx.add(openAtaIx(w3, { payer: wallet, owner: wallet, mint: new w3.PublicKey(quote.mint), program: new w3.PublicKey(quote.program || TOKEN_PROGRAM) }));
+  return tx.add(...t.instructions);
+}
+const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
+/* create-idempotent for a wallet's token account (the associated token account program, instruction 1) */
+export function openAtaIx(w3, { payer, owner, mint, program }) {
+  const ataProg = new w3.PublicKey(ATA_PROGRAM);
+  const [ata] = w3.PublicKey.findProgramAddressSync([owner.toBuffer(), program.toBuffer(), mint.toBuffer()], ataProg);
+  return new w3.TransactionInstruction({
+    programId: ataProg, data: Uint8Array.of(1),
+    keys: [
+      { pubkey: payer, isSigner: true, isWritable: true }, { pubkey: ata, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: false, isWritable: false }, { pubkey: mint, isSigner: false, isWritable: false },
+      { pubkey: w3.SystemProgram.programId, isSigner: false, isWritable: false }, { pubkey: program, isSigner: false, isWritable: false },
+    ],
+  });
 }
 const cfgCache = new Map();
 function cachedConfig(client, key) {
