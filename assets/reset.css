@@ -1,10 +1,9 @@
 /* reset — styles
    Layout: Metapad's spec-sheet pages (mono labels, hairline rules, big tight headlines, the live table and the
    launch ticket), Float's floating pill menu and flagship-coin pill, Basket's tabbed coin board.
-   Ours: the split-flap ticker board (it flips when a coin changes) and the dive. Every page is the sea: light from
-   the surface at the top, darker water as you scroll, marine snow (js/sea.js), and the trench floor in the footer,
-   where it says "reset the trenches." Two lights: cold surface light for the atmosphere, and amber, the lamp in the
-   deep, for the signal. */
+   Ours: the split-flap ticker board (it flips when a coin changes) and, behind every page, sunrise seen from orbit
+   (js/space.js): a new day. Two lights: the cold teal of the air for the atmosphere, and amber, the sun, for the
+   signal. */
 
 @font-face { font-family: "Inter"; src: url(fonts/inter-regular.woff) format("woff"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Inter"; src: url(fonts/inter-medium.woff) format("woff"); font-weight: 500; font-display: swap; }
@@ -16,7 +15,7 @@
 
 :root {
   color-scheme: dark;
-  --bg: #061C22;                       /* the water: deep teal */
+  --bg: #061C22;                       /* deep teal */
   --card: rgba(11, 38, 46, .66);       /* raised glass: panels, cards */
   --card-s: #0A242C;                   /* the same, solid */
   --ink: #E3F0F1;
@@ -44,9 +43,9 @@
 
 * { box-sizing: border-box; min-width: 0; }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 96px; background: var(--abyss); }
-/* the water gets darker the deeper you scroll */
+/* without WebGL: deep space, a little lighter where the Earth would be */
 body { position: relative; z-index: 0; display: flex; flex-direction: column; min-height: 100vh; margin: 0; color: var(--ink); font: 400 15px/1.55 var(--sans); font-variant-numeric: tabular-nums; overflow-x: clip;
-  background: linear-gradient(180deg, #0B3340 0, #092B36 560px, #061C22 1400px, #05161D 2700px, #030E13 4300px, var(--abyss) 100%); }
+  background: radial-gradient(120% 60% at 60% 110%, #0B2A33 0, #050C12 60%) fixed, #03070B; }
 body > main { flex: 1 0 auto; }
 body > .wrap, body > .note-bar { width: 100%; }
 ::selection { background: var(--amber); color: #1A1300; }
@@ -58,26 +57,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 28px; }
 
-/* ---------- the dive: light from the surface, marine snow, the depth gauge ---------- */
-/* the water (js/sea.js draws it with WebGL): fixed behind the page, under the marine snow. Without WebGL the body's
-   gradient above shows instead. */
-.water { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; }
-.snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
-/* the depth gauge (Home and How it works): metres and the zone you're in; the footer is the trench floor */
-.gauge { position: fixed; right: 18px; bottom: 18px; z-index: 25; will-change: transform; display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 10px;
-  padding: 9px 14px 10px; border-radius: 12px; background: rgba(4,18,22,.74); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid var(--line);
-  font: 400 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); pointer-events: none; }
-.gauge .g-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--light); box-shadow: 0 0 8px var(--light); }
-.gauge .g-m { min-width: 8.5ch; text-align: right; font-weight: 400; color: var(--ink); letter-spacing: .03em; text-transform: none; }
-.gauge .g-bar { grid-column: 1 / -1; height: 1px; margin-top: 8px; background: var(--line2); overflow: hidden; }
-.gauge .g-bar i { display: block; height: 100%; background: var(--light); transform-origin: 0 50%; transform: scaleX(0); }
-.gauge.deep .g-dot { background: var(--amber); box-shadow: 0 0 10px var(--amber); animation: lure 2.4s ease-in-out infinite; }
-.gauge.deep .g-z { color: var(--amber); }
-.gauge.deep .g-bar i { background: var(--amber); }
-@keyframes lure { 50% { opacity: .3; } }
-.gauge { transition: opacity .35s; }
-.gauge.idle { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .gauge.deep .g-dot { animation: none; } }
+/* ---------- the backdrop: sunrise from orbit (js/space.js draws it with WebGL), fixed behind the page. Without WebGL
+   the body's dark gradient above shows instead. ---------- */
+.space { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; }
 
 /* mono labels, the spec-sheet voice */
 .lbl { font: 400 11.5px/1.35 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
@@ -524,7 +506,7 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
 /* ---------- footer: the trench floor. The walls drop into a trench with a light at the bottom; the logo and the
    line sit on the floor. ---------- */
 .foot { position: relative; margin-top: 80px; padding-top: 150px;
-  background: url(trench.svg) center top / 100% 172px no-repeat, linear-gradient(transparent 0 150px, var(--abyss) 150px); }
+  background: linear-gradient(transparent 0, rgba(2,6,9,.86) 150px); }
 .foot-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px 28px; flex-wrap: wrap; padding: 6px 0 34px; }
 .foot-brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; }
 .foot .tag { font: 400 13px var(--mono); color: var(--ink2); }
@@ -577,10 +559,9 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
   .prop .img { width: 46px; height: 46px; }
   .prop > .acts2 { grid-column: 1 / -1; flex-direction: row; }
   .prop > .acts2 > * { flex: 1; }
-  .foot { padding-top: 104px; background-size: 100% 124px, auto; background-image: url(trench.svg), linear-gradient(transparent 0 104px, var(--abyss) 104px); }
+  .foot { padding-top: 104px; background: linear-gradient(transparent 0, rgba(2,6,9,.86) 104px); }
   .foot-bar { padding-bottom: 28px; }
   .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .gauge { right: 10px; bottom: 10px; padding: 7px 11px 8px; column-gap: 8px; font-size: 10px; }
   .search { max-width: none; margin-left: 0; }
   .progress .foot-row { gap: 16px; }
   .split, .split-card .split { --d: 168px; grid-template-columns: 1fr; justify-items: center; gap: 18px; }

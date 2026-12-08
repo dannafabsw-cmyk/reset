@@ -1,7 +1,7 @@
 /* Shared by every page: the menu and wallet button, calls to our /api, the coin list, and small formatting helpers. */
 import CONFIG from './config.js';
 import { mountFlaps } from './flap.js';
-import { dive } from './sea.js';
+import { backdrop } from './space.js';
 import { startNav, navigate as goTo } from './nav.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
@@ -253,11 +253,11 @@ export function note(text) {
 }
 
 /* Every page's script starts with this. The first time it sets up what lives across pages (the menu, the wallet, the
-   water, page switching); after a switch it only does what's new on the page. */
+   backdrop, page switching); after a switch it only does what's new on the page. */
 let started = false;
 export function initPage() {
   houseLinks();
-  dive(document.body.dataset.page);
+  backdrop();
   if (started) { if (PREVIEW) previewNote(); return; }
   started = true;
   for (const r of $$('.top, .foot')) mountFlaps(r, { animate: false });
