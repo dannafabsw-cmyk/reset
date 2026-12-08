@@ -43,7 +43,7 @@ siteConfig().then(cfg => {
   });
 }).catch(() => {});
 
-/* ---------- live now ---------- */
+/* ---------- top coin ---------- */
 function row(c) {
   const href = links.coin(c.mint);
   const pct = Math.max(0, Math.min(100, c.curvePct || 0));
@@ -53,7 +53,7 @@ function row(c) {
     el('td', {}, el('a', { class: 'tok', href },
       el('span', { class: 'img', style: bg(c.image) }),
       el('span', {}, el('b', { text: c.name || 'Unnamed' }), el('small', { text: `$${c.symbol || '?'}${PREVIEW ? ' · example' : ''}` })))),
-    el('td', { class: 'hide-s' }, el('span', { class: 'st' }, grad ? 'Graduated' : 'Bonding', el('i', { text: c.createdAt ? ago(c.createdAt) : '' }))),
+    el('td', { class: 'hide-s' }, el('span', { class: 'st' }, grad ? 'Graduated' : 'Bonding')),
     el('td', {}, el('span', { class: 'num', text: mcap })),
     el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.feesSol != null ? fmtFees(c.feesSol) : '—' })),
     el('td', { class: 'hide-s' }, el('span', { class: 'line-bar' }, el('span', { class: 'track' }, el('i', { style: `width:${pct}%` })), el('span', { class: 'mono13', text: `${pct.toFixed(0)}%` }))),
@@ -64,17 +64,18 @@ function row(c) {
 
 function paint(list) {
   if (!here() || !$('#live')) return;
-  // bonding coins first (newest on top), then graduated ones
-  const sorted = list.slice().sort((a, b) => ((a.migrated || a.curvePct >= 100) - (b.migrated || b.curvePct >= 100)) || (b.createdAt || 0) - (a.createdAt || 0));
-  $('#live').replaceChildren(...sorted.slice(0, 8).map(row));
+  // one coin: the launchpad's biggest by market cap
+  const size = c => c.mcapUsd || 0;
+  const top = list.slice().sort((a, b) => size(b) - size(a) || (b.createdAt || 0) - (a.createdAt || 0))[0];
+  $('#live').replaceChildren(...(top ? [row(top)] : []));
   $('#liveEmpty').hidden = list.length > 0;
 }
 
 (async () => {
   try {
     const list = await loadCoins();
-    paint(list);
-    if (!PREVIEW && list.length) paint(await enrichCoins(list.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 24), { market: false }));
+    // the market caps are read live, so the top coin is picked once they're in
+    paint(PREVIEW || !list.length ? list : await enrichCoins(list.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 60)));
   } catch (e) {
     if (!here()) return;
     paint([]);

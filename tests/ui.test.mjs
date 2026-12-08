@@ -56,10 +56,14 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
     return p;
   };
   try {
-    await t.test('home: live table and the $RESET pill without a CA yet', async () => {
+    await t.test('home: the top coin and the $RESET pill without a CA yet', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/index.html');
-      assert.equal(await p.locator('#live tr').count(), 5);
+      assert.equal(await p.locator('#live tr').count(), 1);                       // only the biggest coin by market cap
+      assert.match(await p.textContent('#live tr'), /Late Again/);
+      assert.equal(await p.locator('#live .st i').count(), 0);                    // no "1h ago"
+      assert.equal(await p.locator('#how .spec').count(), 0);                     // how a coin changes lives on How it works
+      assert.deepEqual(await p.locator('.foot-links a').allTextContents(), ['Launch a coin', 'Explore', 'Stats']);
       // the pill: just a picture, the ticker and Copy CA (greyed until the CA is set in the admin panel)
       assert.equal(await p.getAttribute('#houseTk', 'aria-label'), '$RESET');
       assert.equal(await p.textContent('#houseSym'), 'RESET');
@@ -229,6 +233,27 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       }
     });
 
+    await t.test('stats: where the fees go, in the preview as example numbers', async () => {
+      const p = await open(1280, 900);
+      await p.goto(base + '/stats.html');
+      await p.waitForSelector('#cards .st-card:not(.ph)');
+      assert.deepEqual(await p.locator('#cards .st-t').allTextContents(), ['Lifetime fees', 'Paid to holders', 'Earned by devs', 'Buyback & burn', 'Meteora']);
+      assert.equal(await p.locator('#cards .st-v >> nth=0').textContent(), '812.4 SOL');
+      assert.match(await p.textContent('#cards .st-s >> nth=0'), /≈ \$65.0K/);
+      assert.deepEqual(await p.locator('#counts span').allTextContents(), ['Coins launched', 'Graduated', 'Bonding now', '24h volume']);
+      assert.match(await p.textContent('#burn'), /Bought back & burned\s*4\.13%.*41\.25M \$RESET burned for good/s);
+      assert.equal(await p.locator('#dPlot .st-bar').count(), 7);
+      await p.click('#dTabs [data-n="0"]');
+      assert.equal(await p.locator('#dPlot .st-bar').count(), 44);
+      await p.locator('#dPlot').scrollIntoViewIfNeeded();
+      await p.waitForTimeout(100);
+      const bar = await p.locator('#dPlot .st-bar >> nth=10').boundingBox();
+      await p.mouse.move(bar.x + bar.width / 2, bar.y + bar.height - 2);
+      await p.mouse.move(bar.x + bar.width / 2 + 1, bar.y + bar.height - 3);
+      assert.match(await p.textContent('#dPlot .pc-tip'), / · [\d.]+ SOL · ≈ \$/);
+      assert.equal(await p.getAttribute('header nav a[href="stats.html"]', 'aria-current'), 'page');
+    });
+
     await t.test('explore: tabs and search', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/explore.html');
@@ -286,7 +311,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.waitForFunction(() => /a point every 7d/.test(document.querySelector('#chart svg').getAttribute('aria-label')));
       assert.equal(await ch.locator('.pc-tabs [aria-pressed="true"]').textContent(), '7d');
       assert.equal(await p.locator('#chart iframe, #dexBtn').count(), 0);
-      assert.doesNotMatch(await p.textContent('#links'), /DexScreener/);
+      assert.equal(await p.locator('#links').count(), 0);
       assert.equal(await p.locator('#change .prop').count(), 2);                 // both open, each with its deposit held
       assert.match(await p.textContent('#change .prop .lbl2 >> nth=0'), /3\.5 SOL deposit held.*for the dev/);
       assert.equal(await p.locator('#change .prop >> nth=0').locator('button').count(), 2);   // approve and reject
@@ -344,6 +369,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       const json = body => r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
       await p.route('**/api/coins?m=*', r => r.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'That coin wasn’t launched on reset.' }) }));
       await p.route('**/api/config', json({ houseMint: M, houseCoin: { symbol: 'ballhog', image: null }, ready: { ok: true }, rules: {}, curve: {} }));
+      await p.route('**/api/stats', json({ buyback: { house: { mint: M, symbol: 'ballhog', burned: 175_290_000, left: 824_710_000, burnedPct: 17.529 } } }));
       await p.route('**/api/token?m=*', json({ mint: M, name: 'BALLHOG', symbol: 'ballhog', image: null, description: '', links: { x: 'https://x.com/Ballhogpf', web: null, tg: null } }));
       const now = Date.now();
       await p.route('**/api/chart?*', json({ points: [[now / 1000 - 600, 0.0002], [now / 1000 - 300, 0.00021], [now / 1000, 0.000226]] }));
@@ -364,15 +390,19 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.match(await p.textContent('#meta'), /^reset’s own coin · Launched 20m ago$/);
       assert.equal(await p.textContent('#mcap'), '$226K');
       assert.equal(await p.textContent('#price'), '$0.000226');
-      // the same boxes as a coin launched on reset; what isn't reset's to read shows a dash, never a made-up number
-      assert.deepEqual([await p.textContent('#raisedL'), await p.textContent('#feeL'), await p.textContent('#modeL')], ['Fees paid', 'Trading fee', 'Proposal deposit']);
-      assert.deepEqual([await p.textContent('#raised'), await p.textContent('#fee'), await p.textContent('#modeV')], ['—', '—', '—']);
+      // reset can't read its fees or take proposals on it: its market instead
+      assert.deepEqual([await p.textContent('#raisedL'), await p.textContent('#feeL'), await p.textContent('#modeL')], ['24h volume', 'Liquidity', '24h change']);
+      assert.equal(await p.textContent('#raised'), '$292K');                           // every pool's volume
+      assert.equal(await p.textContent('#fee'), '$32.1K');
+      assert.equal(await p.textContent('#modeV'), '+805%');
       assert.equal(await p.isVisible('#curve'), true);                                 // it left pump.fun's curve: shown full
       assert.match(await p.textContent('#curve'), /100%.*Curve full.*Moved to a PumpSwap pool/s);
       assert.equal(await p.isHidden('#histP'), true);
       assert.equal(await p.isHidden('#claim'), true);
       assert.equal(await p.textContent('#chH'), '$RESET');
-      assert.deepEqual(await p.locator('#links b').allTextContents(), ['Jupiter', 'pump.fun', 'GMGN', 'Solscan', 'X', 'Website']);
+      assert.equal(await p.locator('#links').count(), 0);                              // no Markets and links
+      await p.waitForSelector('#burn:not([hidden])');                                 // $RESET's page: bought back & burned
+      assert.match(await p.textContent('#burn'), /Bought back & burned\s*17\.53%.*175\.29M \$ballhog burned for good, 824\.71M left/s);
       assert.match(await p.textContent('#addr'), /Mint.*3fWp…pump.*Pool.*9DZa…JFqf/s);
       await p.waitForSelector('#chart .pc-line');
       assert.deepEqual(crashes, []);
@@ -381,7 +411,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
 
     await t.test('phones: nothing scrolls sideways', async () => {
       const p = await open(375, 800);
-      for (const page of ['index.html', 'launch.html', 'explore.html', 'how.html', 'coin.html#example-1']) {
+      for (const page of ['index.html', 'launch.html', 'explore.html', 'how.html', 'stats.html', 'coin.html#example-1']) {
         await p.goto(base + '/' + page); await p.waitForTimeout(150);
         const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.equal(over, 0, `${page} is ${over}px too wide`);

@@ -9,6 +9,7 @@ import { bestUsd } from '../api/_lib/price.js';
 import { bestPool, toPoints, chartOf, ohlcvUrl, FRAMES, finerFrame, everyNth } from '../api/_lib/chart.js';
 import { checkPayment, payMemo, refundMemo, DEPOSIT_LAMPORTS } from '../api/_lib/deposit.js';
 import { statusOf } from '../api/proposals.js';
+import { tally, snapshot, daily, lastDays, volume24, dayOf } from '../api/_lib/stats.js';
 import { tokenInfo, token2022Meta, metaplexMeta, webUrl, fromDex as dexCard, fromInfo, onCurve, findPda, metadataPda, TOKEN_2022 } from '../api/_lib/token.js';
 import { resetKey, isAddress, b58encode, b58decode, status as setup, gate, envSettings } from '../api/_lib/env.js';
 import { merge } from '../api/_lib/settings.js';
@@ -571,4 +572,33 @@ test('a proposal: unpaid for 20 minutes it’s dropped; paid, the dev has until 
   assert.equal(statusOf({ status: 'open', endsAt: t + 10 }, t + 11), 'expired');
   assert.equal(statusOf({ status: 'ready', endsAt: t + 10 }, t), 'open');            // from when holders vouched
   assert.equal(statusOf({ status: 'passed' }, t), 'applied');
+});
+
+/* ---------- stats ---------- */
+test('stats: every pool’s fee totals, split the way each coin’s config splits them', () => {
+  const t = tally([{ trading: 800, protocol: 200, block0: 0, migrated: false }, { trading: 1600, protocol: 400, block0: 62, migrated: true }]);
+  assert.equal(t.total, '3000');                          // 1,000 + 2,000 lamports of fees
+  assert.equal(t.meteora, '600');                         // 20%
+  assert.equal(t.dev, String(2400 - 1488));               // 38% of the rest: 30.4% of the whole
+  assert.equal(t.holders, String((1488 - 62) * 50 / 62)); // 40% of the whole, the block0 tax left out
+  assert.equal(BigInt(t.holders) + BigInt(t.burn) + BigInt(t.dev) + BigInt(t.meteora), 3000n);
+  assert.equal(t.graduated, 1);
+  assert.deepEqual(tally([]), { total: '0', holders: '0', dev: '0', burn: '0', meteora: '0', block0: '0', graduated: 0 });
+});
+
+test('stats: daily fees from one snapshot a day', () => {
+  const D = 86400_000, t0 = Date.UTC(2026, 11, 1, 12);
+  let r = snapshot(null, '100', t0);
+  assert.deepEqual(r.days, { '2026-12-01': '100' });
+  assert.equal(snapshot(r, '100', t0 + 60_000), undefined);            // unchanged, just saved: nothing to write
+  r = snapshot(r, '130', t0 + 60_000);                                  // later the same day: the day's total moves up
+  r = snapshot(r, '180', t0 + D);
+  r = snapshot(r, '180', t0 + 3 * D);                                   // a quiet day, and a day nobody looked
+  assert.deepEqual(daily(r), [['2026-12-02', '50'], ['2026-12-04', '0']]);   // the first day is only the starting point
+  assert.equal(lastDays(r, '200', 30, t0 + 3 * D), '70');               // nothing saved 30 days back: from the first day
+  assert.equal(lastDays(r, '200', 1, t0 + 3 * D), '20');
+  assert.equal(lastDays(null, '200', 30), null);
+  assert.equal(dayOf(t0), '2026-12-01');
+  assert.equal(volume24({ pairs: [{ chainId: 'solana', baseToken: { address: 'A' }, volume: { h24: 10 } }, { chainId: 'solana', baseToken: { address: 'A' }, volume: { h24: 5 } },
+    { chainId: 'solana', baseToken: { address: 'Z' }, volume: { h24: 99 } }] }, ['A', 'B']), 15);
 });

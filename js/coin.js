@@ -9,6 +9,7 @@
 import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtFees, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch, showImage } from './common.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
+import { renderBurn } from './burn.js';
 import { mountChart, exampleSeries } from './chart.js';
 
 initPage();
@@ -135,6 +136,7 @@ function render() {
   chart();
 
   renderChange();
+  renderBurnCard();
   renderClaim();
   renderPayouts();
   renderHistory();
@@ -144,20 +146,22 @@ function render() {
 /* where a coin reset didn't launch trades, by DexScreener's name for the exchange */
 const DEXES = { pumpfun: 'Bonding on pump.fun', pumpswap: 'On PumpSwap', raydium: 'On Raydium', meteora: 'On Meteora', orca: 'On Orca', launchlab: 'Bonding on LaunchLab', moonshot: 'Bonding on Moonshot' };
 
-/* a coin reset didn't launch: the same boxes as a coin launched here. Its market comes from DexScreener; its fees
-   and proposals aren't reset's to read, so those show a dash. A coin that has left its bonding curve shows it full. */
+/* a coin reset didn't launch: its market from DexScreener. reset can't read its fees or take proposals on it, so
+   those boxes show its 24h volume, liquidity and 24h change instead. A coin that left its curve shows it full. */
 const POOLS = { pumpswap: 'PumpSwap', raydium: 'Raydium', meteora: 'Meteora', orca: 'Orca' };
+const change = v => `${v >= 0 ? '+' : '−'}${Math.abs(v) >= 100 ? Math.round(Math.abs(v)).toLocaleString('en-US') : Math.abs(v).toFixed(1)}%`;
 function renderMarket() {
   const x = C.dex;
   $('#mcap').textContent = x && x.mcapUsd ? fmtUsd(x.mcapUsd) : '—';
   $('#price').textContent = x && x.priceUsd ? fmtPrice(x.priceUsd) : '—';
-  $('#raisedL').textContent = 'Fees paid';
-  $('#raised').textContent = '—';
-  $('#feeL').textContent = 'Trading fee';
-  $('#fee').textContent = '—';
-  $('#modeL').textContent = 'Proposal deposit';
-  $('#modeV').textContent = '—';
-  $('#modeV').className = 'v';
+  $('#raisedL').textContent = '24h volume';
+  $('#raised').textContent = x ? fmtUsd(x.vol24Usd || 0) : '—';
+  $('#feeL').textContent = 'Liquidity';
+  $('#fee').textContent = x && x.liqUsd ? fmtUsd(x.liqUsd) : '—';
+  $('#modeL').textContent = '24h change';
+  const ch = x ? x.change24 : null;
+  $('#modeV').textContent = ch == null ? '—' : change(ch);
+  $('#modeV').className = 'v' + (ch == null ? '' : ch >= 0 ? ' up' : ' down');
   const bonded = !!x && x.dexId !== 'pumpfun' && !/^Bonding/.test(DEXES[x.dexId] || '');
   $('#curve').hidden = !bonded;
   if (bonded) {
@@ -230,14 +234,14 @@ function renderSide() {
     : [['Mint', MINT], ['Pool', c.pool || (C.outside && C.dex && C.dex.pair)], ['Rename rights', C.meta ? C.meta.updateAuthority.toBase58() : ''], ['Fees go to', (C.pool && C.pool.creator) || c.feeWallet], ['Dev (approves changes)', c.dev]].filter(r => r[1]);
   $('#addr').replaceChildren(...rows.map(([k, v]) => el('div', {}, el('span', { text: k }),
     PREVIEW || !isAddr(v) ? el('b', { text: v }) : el('a', { href: k === 'Mint' ? links.token(v) : links.account(v), target: '_blank', rel: 'noopener', title: v, text: short(v) }))));
-  const L = c.links || {};
-  const norm = u => /^https?:\/\//i.test(u) ? u : 'https://' + u;
-  const host = u => { try { return new URL(norm(u)).host.replace(/^www\./, ''); } catch { return ''; } };
-  const pump = /pump$/.test(MINT) || (C.dex && /^pump/.test(C.dex.dexId));      // a pump.fun coin has a page there too
-  const list = [['Jupiter', links.jup(MINT)], pump && ['pump.fun', `https://pump.fun/coin/${MINT}`], ['GMGN', links.gmgn(MINT)], ['Solscan', links.token(MINT)],
-    L.x && ['X', norm(L.x)], L.web && ['Website', norm(L.web)], L.tg && ['Telegram', norm(L.tg)]].filter(Boolean);
-  $('#links').replaceChildren(...list.map(([t, u]) => el('a', { href: PREVIEW ? '#' : u, target: PREVIEW ? null : '_blank', rel: 'noopener' },
-    el('b', { text: t }), el('span', { class: 'lbl', text: host(u) }))));
+}
+
+/* ---------- $RESET: how much of it has been bought back and burned (from the Stats numbers) ---------- */
+let burnAsked = false;
+function renderBurnCard() {
+  if (!C.house || PREVIEW || burnAsked) return;
+  burnAsked = true;
+  api('/api/stats').then(d => { if ($('#burn')) renderBurn($('#burn'), d && d.buyback && d.buyback.house); }).catch(() => {});
 }
 
 /* ---------- fees: the dev (the wallet that launched) claims them here ---------- */

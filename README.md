@@ -140,6 +140,10 @@ The holders' 40% goes out in wrapped SOL (wSOL), every hour, by itself. A small 
 6. **Check the logs.** Deploy Logs should say `reset holder payouts: paying from <address>`, then a line every 10 minutes. If a variable is missing or wrong, the log says which.
 7. **Test, then On.** In the admin panel, under Holder payouts, pick Test and save. At the end of each coin's hour the table shows how many wallets it would pay and how much, and nothing is sent. When that looks right, pick On and save.
 
+## Stats
+
+stats.html shows where the fees go, from /api/stats: every coin's lifetime fees (read from its Meteora pool's running totals and split the way the coin's config splits them), what holders have been paid (the payout bot's report), what you've claimed for buyback & burn, how much of $RESET is burned (its supply against the billion it started with), and 24h volume. Daily fees come from one snapshot of the lifetime total per day, saved in reg/stats.json on the meta branch; Vercel's daily cron (vercel.json) takes it at 23:55 UTC, and any visit takes one too. The chart starts the day after the first snapshot.
+
 ## Good to know
 
 - **What counts as on Meteora.** A coin launched on reset, a coin DexScreener lists on a Meteora pool (DLMM, DAMM or the bonding curve), or a coin found on Meteora's bonding curve on-chain.
