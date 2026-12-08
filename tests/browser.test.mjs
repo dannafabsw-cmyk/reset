@@ -97,3 +97,16 @@ test('example coins exist only in the design preview', () => {
   assert.match(cfg, /preview:\s*false/);
   assert.doesNotMatch(cfg, /exampleSolUsd\s*:/);           // the example SOL price is for preview builds only
 });
+
+test('errors shown on the site: plain words, never a fault in the page’s own code', () => {
+  const quiet = console.error; console.error = () => {};
+  try {
+    const code = 'Something went wrong on this page. Reload it and try again.';
+    assert.equal(C.friendly(new TypeError("Cannot set properties of null (setting 'textContent')")), code);
+    assert.equal(C.friendly(new ReferenceError('x is not defined')), code);
+    assert.equal(C.friendly(new Error("Cannot read properties of undefined (reading 'value')")), code);
+    assert.equal(C.friendly(new TypeError('Failed to fetch')), 'Couldn’t reach the server. Check your connection and try again.');
+    assert.equal(C.friendly(Object.assign(new Error('User rejected the request.'), { code: 4001 })), 'You cancelled it in your wallet. Nothing was sent.');
+    assert.equal(C.friendly(new Error('That coin wasn’t launched on reset.')), 'That coin wasn’t launched on reset.');   // our own messages show as they are
+  } finally { console.error = quiet; }
+});

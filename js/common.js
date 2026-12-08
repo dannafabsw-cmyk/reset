@@ -123,6 +123,12 @@ export function friendly(e) {
   if (e && (e.code === 4001 || /reject|cancel|declin|denied/i.test(m))) return 'You cancelled it in your wallet. Nothing was sent.';
   if (/insufficient (funds|lamports)|0x1\b|debit an account/i.test(m)) return 'Not enough SOL in this wallet for that.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Couldn’t reach the server. Check your connection and try again.';
+  // a fault in the page's own code is never shown as it is: it means nothing to anyone (it's in the console)
+  if (e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError || e instanceof RangeError
+    || /Cannot (read|set) propert|is not (a function|defined|iterable)|undefined|null|\bat \w+ \(/i.test(m)) {
+    console.error(e);
+    return 'Something went wrong on this page. Reload it and try again.';
+  }
   return m.length > 300 ? m.slice(0, 300) + '…' : m || 'Something went wrong.';
 }
 

@@ -7,6 +7,8 @@
    POST /api/admin { action: 'hide', mint, hidden }        hide a coin from Explore and the home page, or show it again
    POST /api/admin { action: 'claim' }                     claim the owner's buyback & burn share from every pool, to RESET_TREASURY
    POST /api/admin { action: 'payouts', mode }             holder payouts (the bot on Railway): 'off', 'test' or 'on'
+   POST /api/admin { action: 'buyback-add', sigs: [..] }  log a $RESET buyback: its transactions, read from Solana
+   POST /api/admin { action: 'buyback-remove', id }        take one off the list
    POST /api/admin { action: 'refund', mint, id }          check, or send again, the refund of a closed proposal's deposit
    Settings saved here replace OPEN, ALLOWED_WALLETS and HOUSE_MINT from Vercel (settings.js). Two things here move
    money: the owner's claim, which can only go to RESET_TREASURY (or stay in reset's wallet), set in Vercel, not here;
@@ -18,6 +20,7 @@ import { readJson, update, INDEX, CLAIMS, PAYOUTS, coinPath, repo } from './_lib
 import { MIN_CLAIM, ownerShare, buildPartnerClaim } from './_lib/core.js';
 import { settings, saveSettings } from './_lib/settings.js';
 import { DEPOSITS, refund } from './_lib/deposit.js';
+import { BUYBACKS, SIG as TX_SIG, makeBuyback, buybackView } from './_lib/buyback.js';
 import { settle, findProp, closed, statusOf, stakeCoin } from './proposals.js';
 
 const COOKIE = 'reset_admin';
@@ -223,6 +226,8 @@ async function overview() {
     catch (e) { fees = { error: `Couldn’t read the pools: ${e.message}` }; }
   }
 
+  let buybacks = null;
+  if (!storeError) buybacks = buybackView((await readJson(BUYBACKS).catch(() => ({ data: null }))).data);
   let deposits = null;
   if (!storeError) {
     try { deposits = await depositsView(codeError ? null : await solana()); }
@@ -231,7 +236,7 @@ async function overview() {
 
   const hidden = new Set(set.hidden);
   return {
-    checks, fees, deposits,
+    checks, fees, deposits, buybacks,
     payouts: { mode: set.payouts, report: report && { at: report.at, mode: report.mode, wallet: report.wallet, walletLamports: report.walletLamports, books: report.books, error: report.error || '', lastRoundAt: report.lastRoundAt || 0,
       coins: Object.entries(report.coins || {}).map(([mint, c]) => ({ mint, symbol: c.symbol, paid: c.paid, waiting: String(BigInt(c.owed || 0) + BigInt(c.pot || 0)), sending: c.sending || 0, error: c.error || '', quiet: !!c.quiet, preview: c.preview || null, last: (c.recent || [])[0] || null }))
         .sort((x, y) => (!!y.error - !!x.error) || (x.quiet - y.quiet) || (BigInt(y.paid || 0) > BigInt(x.paid || 0) ? 1 : BigInt(y.paid || 0) < BigInt(x.paid || 0) ? -1 : 0)) } },   // problems first, then the coins paying most
@@ -287,6 +292,30 @@ export default route(async (req, res) => {
     const mode = String(b.mode || '');
     if (!['off', 'test', 'on'].includes(mode)) throw new HttpError(400, 'Pick Off, Test or On.');
     await saveSettings(s => ({ ...s, payouts: mode }), `Admin: holder payouts ${mode}`);
+  } else if (b.action === 'buyback-add') {
+    const sigs = [...new Set((Array.isArray(b.sigs) ? b.sigs : String(b.sigs || '').split(/[\s,]+/)).map(x => String(x).trim().replace(/^https?:\/\/\S*\/tx\//, '').replace(/[?#].*$/, '')).filter(Boolean))];
+    if (!sigs.length) throw new HttpError(400, 'Paste the transaction (or the buy and the burn).');
+    if (sigs.length > 4) throw new HttpError(400, 'At most four transactions per buyback.');
+    if (sigs.some(x => !TX_SIG.test(x))) throw new HttpError(400, 'That isn’t a transaction signature (or a Solscan link to one).');
+    const mint = (await settings()).houseMint;
+    if (!mint) throw new HttpError(409, 'Set $RESET’s CA above first.');
+    const have = ((await readJson(BUYBACKS)).data || {}).list || [];
+    if (sigs.some(x => have.some(y => y.sigs.includes(x)))) throw new HttpError(409, 'That transaction is already logged.');
+    const bb = await makeBuyback(sigs, mint);
+    await update(BUYBACKS, cur => {
+      const list = (cur && cur.list) || [];
+      if (sigs.some(x => list.some(y => y.sigs.includes(x)))) throw new HttpError(409, 'That transaction is already logged.');
+      return { list: [bb, ...list].slice(0, 1000) };
+    }, `Buyback logged: ${bb.burned} raw $RESET burned`);
+    return send(res, 200, { ...(await overview()), added: bb });
+  } else if (b.action === 'buyback-remove') {
+    const id = String(b.id || '');
+    await update(BUYBACKS, cur => {
+      const list = (cur && cur.list) || [];
+      if (!list.some(x => x.id === id)) return undefined;
+      return { list: list.filter(x => x.id !== id) };
+    }, `Buyback ${id} taken off the list`);
+    return send(res, 200, await overview());
   } else if (b.action === 'refund') {
     const m = String(b.mint || ''), id = String(b.id || '');
     const S = await solana();

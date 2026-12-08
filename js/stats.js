@@ -37,7 +37,7 @@ function render() {
     ['Bonding now', String(D.coins.bonding)],
     ['24h volume', D.vol24Usd != null ? fmtUsd(D.vol24Usd) : '—'],
   ].map(([l, v]) => el('div', {}, el('span', { text: l }), el('b', { text: v }))));
-  renderBurn($('#burn'), b.house, { link: false, example: PREVIEW });
+  renderBurn($('#burn'), b.house, { example: PREVIEW });
   bars();
 }
 

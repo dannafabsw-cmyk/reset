@@ -144,6 +144,17 @@
       <div id="payRows"></div>
     </section>
 
+    <section aria-labelledby="h-bb">
+      <div class="sec-h"><h2 class="lbl ink" id="h-bb"><span class="sq"></span>$RESET buybacks</h2><span class="lbl" id="bbTotal"></span></div>
+      <p class="adm-lede">After you buy back $RESET and burn it, paste the transaction here: the buy and the burn, if they were two. reset reads the SOL spent and the $RESET burned from Solana, adds them to the burn bar, and lists them on the buybacks page with their transactions.</p>
+      <form class="panel" id="bbForm">
+        <label class="field"><span class="lab">Transactions <span class="optl">signatures or Solscan links, one per line</span></span><textarea class="area adm-area" id="bbSigs" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
+        <button class="btn dark" type="submit" id="bbAdd">Add buyback</button>
+        <p class="hint" id="bbMsg" aria-live="polite"></p>
+      </form>
+      <div id="bbRows"></div>
+    </section>
+
     <section aria-labelledby="h-dep">
       <div class="sec-h"><h2 class="lbl ink" id="h-dep"><span class="sq"></span>Proposal deposits</h2><span class="lbl" id="depTotal"></span></div>
       <p class="adm-lede">Every proposal comes with a 3.5 SOL deposit, paid into reset’s own wallet. It’s held there until the dev approves or rejects the proposal, or 24 hours pass, and then it goes back to the wallet that paid it by itself. Leave the held amount in reset’s wallet.</p>

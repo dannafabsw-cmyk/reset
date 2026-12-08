@@ -1,13 +1,15 @@
-/* GET /api/stats   the launchpad's numbers for the Stats page (api/_lib/stats.js says where each comes from).
+/* GET /api/stats                  the launchpad's numbers for the Stats page (api/_lib/stats.js says where each comes from).
+   GET /api/stats?part=buybacks    every $RESET buyback the owner has logged, with its transactions (api/_lib/buyback.js)
    Worked out at most every 3 minutes per server and kept at Vercel's edge for 2, so the page costs Solana a read of
    each pool once in a while, not on every visit. Vercel's daily cron calls it too, so every day gets its snapshot. */
-import { route, send, HttpError } from './_lib/http.js';
-import { solana, rpc, isAddress } from './_lib/env.js';
+import { route, send, HttpError, query } from './_lib/http.js';
+import { solana, isAddress } from './_lib/env.js';
 import { readJson, update, INDEX, PAYOUTS, CLAIMS } from './_lib/store.js';
 import { settings } from './_lib/settings.js';
 import { solUsd, getJson } from './_lib/price.js';
 import { coinCard } from './_lib/card.js';
 import { STATS, tally, snapshot, daily, lastDays, volume24 } from './_lib/stats.js';
+import { BUYBACKS, buybackView } from './_lib/buyback.js';
 
 const KEEP_MS = 3 * 60_000;
 const START_SUPPLY = 1_000_000_000;                         // every coin starts with a billion (reset's and pump.fun's)
@@ -41,14 +43,12 @@ async function vol(mints) {
   return usd;
 }
 
-/* $RESET: how much of its billion has been burned */
+/* $RESET: how much of its billion has been burned, from the buybacks the owner logged (each read from Solana) */
 async function house(mint) {
   if (!isAddress(mint)) return null;
-  const [sup, card] = await Promise.all([rpc('getTokenSupply', [mint, { commitment: 'confirmed' }]).catch(() => null), coinCard(mint).catch(() => null)]);
-  const left = sup && sup.value ? Number(sup.value.uiAmountString || sup.value.uiAmount) : null;
-  if (left == null || !Number.isFinite(left)) return { mint, symbol: card && card.symbol || 'RESET', burned: null };
-  const burned = Math.max(0, START_SUPPLY - left);
-  return { mint, symbol: card && card.symbol || 'RESET', supply: START_SUPPLY, left, burned, burnedPct: burned / START_SUPPLY * 100 };
+  const [bb, card] = await Promise.all([readJson(BUYBACKS).then(r => buybackView(r.data)).catch(() => buybackView(null)), coinCard(mint).catch(() => null)]);
+  const burned = Math.min(START_SUPPLY, bb.burned);
+  return { mint, symbol: card && card.symbol || 'RESET', supply: START_SUPPLY, left: START_SUPPLY - burned, burned, burnedPct: burned / START_SUPPLY * 100, buybacks: bb.list.length };
 }
 
 async function work() {
@@ -92,6 +92,11 @@ async function work() {
 
 export default route(async (req, res) => {
   if (req.method !== 'GET') throw new HttpError(405, 'Use GET.');
+  if (query(req, 'part') === 'buybacks') {
+    const [{ data }, set] = await Promise.all([readJson(BUYBACKS), settings()]);
+    const v = buybackView(data);
+    return send(res, 200, { ...v, total: START_SUPPLY, mint: set.houseMint || null }, 'public, s-maxage=30, stale-while-revalidate=300');
+  }
   if (!kept.v || Date.now() - kept.at > KEEP_MS) {
     kept.loading ||= work().then(v => { kept = { at: Date.now(), v, loading: null }; }, e => { kept.loading = null; throw e; });
     await kept.loading;

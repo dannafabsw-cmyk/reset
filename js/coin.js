@@ -6,13 +6,14 @@
    show here too.
    If this browser launched the coin and the launch wasn't finished (tab closed right after sending), it's finished
    here. */
-import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtFees, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch, showImage, copyButton } from './common.js';
+import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtFees, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch, showImage, copyButton, stillHere } from './common.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
 import { renderBurn } from './burn.js';
 import { mountChart, exampleSeries } from './chart.js';
 
 initPage();
+const here = stillHere();                                   // false once another page is swapped in
 const MINT = qs('m') || qs('mint') || decodeURIComponent(location.hash.slice(1)) || '';
 const C = { coin: null, meta: null, info: {}, pool: null, dex: null, usd: null, props: null, payouts: null, house: false, outside: false, named: false };
 
@@ -43,7 +44,7 @@ async function load() {
     C.outside = !j.coin;
     C.named = !C.outside;
     render();
-    const market = dexP.then(x => { C.dex = x; if (C.outside) fromDex(x); render(); });
+    const market = dexP.then(x => { C.dex = x; if (C.outside) fromDex(x); render(); }).catch(e => console.error(e));
     if (C.outside) {
       // a coin reset didn't launch (pump.fun's included): who it is comes from the server, which reads its metadata on
       // Solana whatever kind of token it is, and from DexScreener
@@ -64,7 +65,7 @@ async function load() {
     if (C.coin.mode === 'stake') C.props = await api('/api/proposals?m=' + encodeURIComponent(MINT)).catch(() => ({ proposals: [] }));
     await market;
     render();
-  } catch (e) { console.error(e); note(`**Couldn’t load this coin.** ${friendly(e)}`); }
+  } catch (e) { console.error(e); if (here()) note(`**Couldn’t load this coin.** ${friendly(e)}`); }
 }
 
 /* who a coin reset didn't launch is: the server's answer wins for the name and ticker (it reads them on Solana), and
@@ -108,6 +109,7 @@ async function finishLaunch(tk) {
 const isGrad = () => !!((C.pool && C.pool.migrated) || (PREVIEW && C.coin.curvePct >= 100));
 
 function render() {
+  if (!here() || !$('#crumbT')) return;                      // left for another page while loading: draw nothing there
   const c = C.coin;
   document.title = `reset · $${c.symbol || '…'}`;
   $('#crumbT').textContent = c.symbol ? '$' + c.symbol : 'coin';

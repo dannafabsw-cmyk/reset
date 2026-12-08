@@ -297,6 +297,19 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.close();
     });
 
+    await t.test('buybacks: the burn bar and every buyback with its transactions (examples in the preview)', async () => {
+      const p = await open(1280, 900);
+      await p.goto(base + '/stats.html');
+      await p.waitForSelector('#burn:not([hidden]) .bn-link');
+      assert.equal(await p.getAttribute('#burn .bn-link', 'href'), 'buybacks.html');
+      await p.click('#burn .bn-link');
+      await p.waitForSelector('#bbList tr');
+      assert.equal(await p.locator('#bbList tr').count(), 4);
+      assert.deepEqual(await p.locator('.bb th').allTextContents(), ['When', 'Spent', '$RESET burned', 'Transaction']);
+      assert.match(await p.textContent('#bbList tr >> nth=0'), /1d ago.*6\.872 SOL.*394,280/);
+      assert.match(await p.textContent('#burn'), /1\.24M \$RESET burned \(example\)/);
+    });
+
     await t.test('explore: tabs and search', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/explore.html');
@@ -456,7 +469,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
 
     await t.test('phones: nothing scrolls sideways', async () => {
       const p = await open(375, 800);
-      for (const page of ['index.html', 'launch.html', 'explore.html', 'how.html', 'stats.html', 'coin.html#example-1']) {
+      for (const page of ['index.html', 'launch.html', 'explore.html', 'how.html', 'stats.html', 'buybacks.html', 'coin.html#example-1']) {
         await p.goto(base + '/' + page); await p.waitForTimeout(150);
         const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.equal(over, 0, `${page} is ${over}px too wide`);

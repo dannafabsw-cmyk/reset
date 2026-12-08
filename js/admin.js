@@ -61,6 +61,7 @@ function render(d) {
   renderFees(d.fees);
   renderPayouts(d.payouts);
   renderDeposits(d.deposits);
+  renderBuybacks(d.buybacks);
 
   const coins = d.coins || [];
   $('#coinCount').textContent = coins.length ? `${coins.length} launched · ${coins.filter(c => c.hidden).length} hidden` : '';
@@ -126,6 +127,32 @@ $('#payMode').addEventListener('submit', ev => {
     test: 'Saved. The bot picks this up within 10 minutes. Each coin’s preview shows here at the end of its hour; nothing is sent.',
     on: 'Saved. The bot picks this up within 10 minutes, and each coin pays at the end of its hour.',
   }[r.value]);
+});
+
+/* ---------- $RESET buybacks ---------- */
+const tokens = (raw, dec) => (Number(raw) / 10 ** (dec ?? 6)).toLocaleString('en-US', { maximumFractionDigits: 0 });
+function renderBuybacks(bb) {
+  const rows = $('#bbRows');
+  if (!bb) { rows.replaceChildren(); $('#bbTotal').textContent = ''; return; }
+  $('#bbTotal').textContent = bb.list.length ? `${bb.burned.toLocaleString('en-US', { maximumFractionDigits: 0 })} burned · ${sol(bb.spent)} spent` : 'None logged yet';
+  rows.replaceChildren(...bb.list.map(x => {
+    const del = el('button', { class: 'btn sm line', type: 'button', text: 'Remove' });
+    del.addEventListener('click', () => {
+      if (del.dataset.sure) return act(del, { action: 'buyback-remove', id: x.id }, $('#bbMsg'), 'Taken off the list.');
+      del.dataset.sure = '1'; del.textContent = 'Remove it?';
+      setTimeout(() => { del.dataset.sure = ''; del.textContent = 'Remove'; }, 4000);
+    });
+    return el('div', { class: 'adm-fee dep' },
+      el('span', { text: new Date(x.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) }),
+      el('span', { class: 'pool', text: sol(x.spent) }),
+      el('b', { class: 'hold', text: `${tokens(x.burned, x.decimals)} burned` }),
+      el('span', { class: 'yours' }, ...x.sigs.map((sg, i) => el('a', { href: links.tx(sg), target: '_blank', rel: 'noopener', text: (i ? ' · ' : '') + short(sg) })), ' ', del));
+  }));
+}
+$('#bbForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  act($('#bbAdd'), { action: 'buyback-add', sigs: $('#bbSigs').value }, $('#bbMsg'), 'Added. The burn bar shows it within a few minutes.')
+    .then(() => { if (!$('#bbMsg').classList.contains('bad')) $('#bbSigs').value = ''; });
 });
 
 /* ---------- proposal deposits ---------- */

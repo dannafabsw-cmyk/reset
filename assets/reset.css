@@ -572,6 +572,17 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
 .st-bar.on { opacity: 1; fill: #9BF0EA; }
 @media (prefers-reduced-motion: reduce) { .st-bar { transition: none; } }
 
+/* ---------- buybacks ---------- */
+.bb-wrap { margin-top: 18px; border: 1px solid var(--line2); border-radius: 12px; overflow-x: auto; }
+.bb { width: 100%; border-collapse: collapse; font-size: 15px; }
+.bb th { padding: 14px 18px; text-align: left; font: 400 11.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); background: rgba(2,11,14,.35); }
+.bb td { padding: 15px 18px; border-top: 1px solid var(--line); white-space: nowrap; }
+.bb .r { text-align: right; }
+.bb td.mono { font: 400 12.5px/1 var(--mono); }
+.bb td.mono a { color: var(--ink2); }
+.bb td.mono a:hover { color: var(--ink); }
+.st-daily > .lede { margin: 4px 0 0; color: var(--ink2); font-size: 14.5px; }
+
 /* ---------- bought back & burned ($RESET) ---------- */
 .bn-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .bn-h h3 { margin: 0; font: 600 19px/1.2 var(--disp); letter-spacing: -.01em; }

@@ -10,6 +10,7 @@ import { bestPool, toPoints, chartOf, ohlcvUrl, FRAMES, finerFrame, everyNth } f
 import { checkPayment, payMemo, refundMemo, DEPOSIT_LAMPORTS } from '../api/_lib/deposit.js';
 import { statusOf } from '../api/proposals.js';
 import { tally, snapshot, daily, lastDays, volume24, dayOf } from '../api/_lib/stats.js';
+import { readBuyback, makeBuyback, buybackView } from '../api/_lib/buyback.js';
 import { tokenInfo, token2022Meta, metaplexMeta, webUrl, fromDex as dexCard, fromInfo, onCurve, findPda, metadataPda, TOKEN_2022 } from '../api/_lib/token.js';
 import { resetKey, isAddress, b58encode, b58decode, status as setup, gate, envSettings } from '../api/_lib/env.js';
 import { merge } from '../api/_lib/settings.js';
@@ -614,4 +615,29 @@ test('signed requests: the wallet can sign the request as readable text, or its 
   assert.equal(signedPayload({ payload, signature: sign('Propose a change\n' + sha256hex(payload)) }, 'Propose a change', decode).mint, 'M');
   assert.throws(() => signedPayload({ payload, signature: sign('Propose a change\n' + payload) }, 'Propose a change', decode), /didn’t check out/);
   assert.throws(() => signedPayload({ payload, signature: sign('Decide on a change\n' + payload), plain: true }, 'Propose a change', decode), /didn’t check out/);
+});
+
+test('buybacks: read from their transactions on Solana, never typed in', async () => {
+  const M = 'ResetMint1111111111111111111111111111111111', me = 'Owner11111111111111111111111111111111111111';
+  const tx = ({ spent = 0, burns = [], err = null, other = false } = {}) => ({
+    blockTime: 1_765_000_000,
+    transaction: { message: { accountKeys: [{ pubkey: me }, { pubkey: 'Pool' }], instructions: burns.filter(b => b.top).map(b => ({ parsed: { type: 'burnChecked', info: { mint: other ? 'Other' : M, tokenAmount: { amount: String(b.amount), decimals: 6 } } } })) } },
+    meta: { err, fee: 5000, preBalances: [10e9, 0], postBalances: [10e9 - spent - 5000, 0],
+      innerInstructions: [{ index: 0, instructions: burns.filter(b => !b.top).map(b => ({ parsed: { type: 'burn', info: { mint: M, amount: String(b.amount) } } })) }],
+      preTokenBalances: [{ mint: M, uiTokenAmount: { decimals: 6 } }] },
+  });
+  const buy = tx({ spent: 6.872e9 });
+  const burn = tx({ burns: [{ amount: 394_280e6, top: true }] });
+  assert.deepEqual(readBuyback(buy, 'S1', M), { sig: 'S1', at: 1_765_000_000_000, by: me, spent: '6872000000', burned: '0', decimals: 6 });
+  assert.equal(readBuyback(burn, 'S2', M).burned, String(394_280e6));
+  assert.equal(readBuyback(tx({ burns: [{ amount: 5e6 }] }), 'S3', M).burned, '5000000');     // a burn inside another program's call
+  assert.equal(readBuyback(tx({ burns: [{ amount: 5e6, top: true }], other: true }), 'S4', M).burned, '0');   // another coin's burn doesn't count
+  assert.match(readBuyback(tx({ err: { x: 1 } }), 'S5', M).error, /failed/);
+  const txs = { S1: buy, S2: burn, S6: tx({ spent: 1e9 }) };
+  const bb = await makeBuyback(['S1', 'S2'], M, { get: async s => txs[s] });
+  assert.deepEqual([bb.spent, bb.burned, bb.decimals, bb.sigs], ['6872000000', String(394_280e6), 6, ['S1', 'S2']]);
+  await assert.rejects(makeBuyback(['S6'], M, { get: async s => txs[s] }), /No \$RESET burn/);    // a buy alone isn't a buyback yet
+  const v = buybackView({ list: [{ ...bb, at: 1 }, { ...bb, id: 'b', at: 2 }] });
+  assert.equal(v.burned, 788_560);
+  assert.equal(v.list[0].id, 'b');                                                               // newest first
 });

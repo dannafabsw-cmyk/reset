@@ -19,6 +19,6 @@ export function renderBurn(box, house, { link = true, example = false } = {}) {
     el('div', { class: 'bn-h' }, el('h3', { id: 'bH', text: 'Bought back & burned' }), el('b', { class: 'bn-pct', text: `${pct.toFixed(2)}%` })),
     el('div', { class: 'bn-bar', role: 'img', 'aria-label': `${pct.toFixed(2)}% of $RESET burned` }, el('i', { style: `width:${house.burned >= 1 ? Math.max(pct, 1) : 0}%` })),
     el('p', { class: 'bn-txt', text: house.burned >= 1 ? `${fmtCount(house.burned)} $RESET burned${example ? ' (example)' : ''}` : 'Nothing burned yet.' }),
-    link ? el('a', { class: 'bn-link', href: 'stats.html' }, el('span', { text: 'Every fee, where it went' }), el('span', { 'aria-hidden': 'true', text: '→' })) : null,
+    link ? el('a', { class: 'bn-link', href: 'buybacks.html' }, el('span', { text: 'Every buyback, with its transaction' }), el('span', { 'aria-hidden': 'true', text: '→' })) : null,
   ].filter(Boolean));
 }
