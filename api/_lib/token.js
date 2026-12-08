@@ -116,6 +116,13 @@ export function fromDex(j, mint) {
   };
 }
 
+/* Jupiter's token list → name, ticker and picture. Jupiter keeps its own copy of nearly every coin's picture, so it
+   still shows when the coin's own file is slow or gone. */
+export function fromJup(j, mint) {
+  const t = (Array.isArray(j) ? j : []).find(x => x && x.id === mint);
+  return t ? { name: cleanName(t.name), symbol: cleanSymbol(t.symbol), image: webUrl(t.icon) } : null;
+}
+
 /* the info file a coin's metadata points to → picture, description, links (pump.fun's fields) */
 export function fromInfo(j) {
   if (!j || typeof j !== 'object') return null;
@@ -146,23 +153,26 @@ async function fromChain(mint, call) {
 const cache = new Map();
 const KEEP = 10 * 60_000, MISS = 60_000, MAX = 2000;
 
-/* { mint, name, symbol, image, description, links } or null — never throws, never takes much more than 5 seconds */
+/* { mint, name, symbol, image, images, description, links } or null — never throws, never takes much more than 5 seconds */
 export async function tokenInfo(mint, { rpc = defaultRpc, get = getJson, now = Date.now } = {}) {
   if (!mint) return null;
   const c = cache.get(mint);
   if (c && now() - c.at < (c.v ? KEEP : MISS)) return c.v;
-  const [chain, dex] = await Promise.all([
+  const [chain, dex, jup] = await Promise.all([
     within(fromChain(mint, rpc), 3500),
     within(Promise.resolve(get(`https://api.dexscreener.com/latest/dex/tokens/${mint}`)).then(j => fromDex(j, mint)), 3500),
+    within(Promise.resolve(get(`https://lite-api.jup.ag/tokens/v2/search?query=${mint}`)).then(j => fromJup(j, mint)), 3500),
   ]);
   const uri = webUrl(chain && chain.uri);
-  const info = uri && !(chain && chain.image && chain.description) ? fromInfo(await within(get(uri), 2000)) : null;
-  const pick = k => (chain && chain[k]) || (dex && dex[k]) || '';
+  const info = uri && !(chain && chain.image && chain.description) ? fromInfo(await within(get(uri), 3000)) : null;
+  const pick = k => (chain && chain[k]) || (dex && dex[k]) || (jup && jup[k]) || '';
   const link = k => (info && info.links[k]) || (dex && dex.links[k]) || null;
+  // every picture found, the coin's own first: the page shows the first one that loads
+  const images = [...new Set([chain && chain.image, info && info.image, dex && dex.image, jup && jup.image].filter(Boolean))];
   const v = {
     mint,
     name: pick('name'), symbol: pick('symbol'),
-    image: (dex && dex.image) || (chain && chain.image) || (info && info.image) || null,
+    image: images[0] || null, images,
     description: (chain && chain.description) || (info && info.description) || '',
     links: { x: link('x'), web: link('web'), tg: link('tg') },
   };

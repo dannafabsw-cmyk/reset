@@ -1,5 +1,5 @@
 /* Home: the hero board, reset's own coin ($RESET), and the live table. */
-import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtSol, links, note, friendly, ago, navigate, stillHere } from './common.js';
+import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtSol, fmtFees, links, note, friendly, ago, navigate, stillHere, showImage } from './common.js';
 import { setFlap, mountFlaps } from './flap.js';
 import { mountSplits } from './split.js';
 
@@ -31,8 +31,10 @@ siteConfig().then(cfg => {
   const m = cfg.houseMint, card = cfg.houseCoin || {};
   if (!m) return;
   if (card.symbol) { $('#houseSym').textContent = card.symbol; $('#houseTk').setAttribute('aria-label', `$${card.symbol}`); }
-  // the coin's picture over reset's icon, so a picture that fails to load still leaves the icon
-  if (card.image) { const img = $('#houseImg'); img.replaceChildren(); img.classList.add('has'); img.setAttribute('style', bg(card.image).replace(/\)$/, '), url("assets/icon.svg")')); }
+  // the coin's own picture (the first of its pictures that loads), never reset's icon in its place
+  const img = $('#houseImg');
+  img.replaceChildren(); img.classList.add('has');
+  showImage(img, card.images && card.images.length ? card.images : card.image);
   copy.removeAttribute('aria-disabled');
   copy.textContent = 'Copy CA';
   copy.title = m;
@@ -53,7 +55,7 @@ function row(c) {
       el('span', {}, el('b', { text: c.name || 'Unnamed' }), el('small', { text: `$${c.symbol || '?'}${PREVIEW ? ' · example' : ''}` })))),
     el('td', { class: 'hide-s' }, el('span', { class: 'st' }, grad ? 'Graduated' : 'Bonding', el('i', { text: c.createdAt ? ago(c.createdAt) : '' }))),
     el('td', {}, el('span', { class: 'num', text: mcap })),
-    el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.raisedSol != null ? fmtSol(c.raisedSol, 1) : '—' })),
+    el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.feesSol != null ? fmtFees(c.feesSol) : '—' })),
     el('td', { class: 'hide-s' }, el('span', { class: 'line-bar' }, el('span', { class: 'track' }, el('i', { style: `width:${pct}%` })), el('span', { class: 'mono13', text: `${pct.toFixed(0)}%` }))),
     el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.feeBps ? `${c.feeBps / 100}%` : '—' })),
     el('td', {}, el('a', { class: 'view', href, text: 'View' })),

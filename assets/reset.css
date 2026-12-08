@@ -126,7 +126,7 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; margin-right: auto; }
 .logo-ico { width: 30px; height: 30px; flex: none; background: url(icon.svg) center/contain no-repeat;
   filter: drop-shadow(0 0 5px rgba(120,232,224,.7)) drop-shadow(0 0 14px rgba(70,206,200,.32)); }
-.wordmark { font: 700 22px/1 "Flap", "Arial Narrow", sans-serif; letter-spacing: .2em; color: var(--flap); padding-top: 2px; }
+.wordmark { font: 600 25px/1 var(--disp); letter-spacing: -.03em; color: var(--ink); padding-bottom: 2px; }
 .pill nav { display: flex; align-items: center; gap: 2px; }
 .pill nav a { position: relative; text-decoration: none; padding: 10px 12px; font: 400 12px/1 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink2); white-space: nowrap; }
 .pill nav a:hover { color: var(--ink); }
@@ -177,7 +177,7 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 28px; }
 .house { display: inline-flex; align-items: center; gap: 12px; margin-top: 22px; padding: 7px; border-radius: 12px; background: var(--card); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line2); max-width: 100%; }
 .house .coin-ico { width: 38px; height: 38px; border-radius: 8px; background: var(--tile) url(icon.svg) center/72% no-repeat; flex: none; overflow: hidden; }
-.house .coin-ico.has { background-size: cover, 72%; }
+.house .coin-ico.has { background-size: cover; }
 .house-tk { display: inline-flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; padding: 2px 2px 3px 0; }
 .house-tk .dollar { font: 700 22px/1.3 "Flap", sans-serif; color: var(--flap); }
 .house-tk b { font: 700 22px/1.3 "Flap", sans-serif; letter-spacing: .14em; color: var(--flap); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -439,6 +439,7 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 /* our own price chart (js/chart.js): one line, a reading under the pointer, four ranges */
 .pc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; margin-bottom: 6px; }
 .pc-now { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
+.pc-lbl { flex-basis: 100%; font: 400 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
 .pc-price { font: 500 26px/1.1 var(--disp); letter-spacing: -.02em; }
 .pc-chg { font: 400 13px/1 var(--mono); }
 .pc-chg.up { color: var(--green); }

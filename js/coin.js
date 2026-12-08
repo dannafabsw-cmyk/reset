@@ -6,7 +6,7 @@
    show here too.
    If this browser launched the coin and the launch wasn't finished (tab closed right after sending), it's finished
    here. */
-import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch } from './common.js';
+import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtFees, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch, showImage } from './common.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
 import { mountChart, exampleSeries } from './chart.js';
@@ -74,6 +74,7 @@ function fromToken(t) {
   if (t.name) c.name = t.name;
   if (t.symbol) c.symbol = t.symbol;
   if (t.image) c.image = t.image;
+  if (Array.isArray(t.images) && t.images.length) c.images = t.images;
   if (t.description) c.description = t.description;
   c.links = { ...(c.links || {}) };
   for (const k of ['x', 'web', 'tg']) if (t.links && t.links[k]) c.links[k] = t.links[k];
@@ -111,7 +112,7 @@ function render() {
   $('#crumbT').textContent = c.symbol ? '$' + c.symbol : 'coin';
   $('#sym').textContent = c.symbol ? '$' + c.symbol : '';
   $('#name').textContent = c.name || (C.named ? 'Unnamed coin' : 'Loading…');
-  $('#img').style.cssText = bg(c.image);
+  showImage($('#img'), c.images && c.images.length ? c.images : c.image);
   const grad = isGrad(), out = C.outside, x = C.dex;
   // a coin reset didn't launch says where it trades (DexScreener's deepest pool)
   const bonding = out ? !!x && x.dexId === 'pumpfun' : !grad && !!(C.pool || PREVIEW);
@@ -128,7 +129,7 @@ function render() {
 
   if (out) renderMarket();
   else renderCurve();
-  $('#curve').hidden = out;
+  if (!out) $('#curve').hidden = false;
   $('#histP').hidden = out;
 
   chart();
@@ -142,21 +143,29 @@ function render() {
 
 /* where a coin reset didn't launch trades, by DexScreener's name for the exchange */
 const DEXES = { pumpfun: 'Bonding on pump.fun', pumpswap: 'On PumpSwap', raydium: 'On Raydium', meteora: 'On Meteora', orca: 'On Orca', launchlab: 'Bonding on LaunchLab', moonshot: 'Bonding on Moonshot' };
-const change = v => `${v >= 0 ? '+' : '−'}${Math.abs(v) >= 100 ? Math.round(Math.abs(v)).toLocaleString('en-US') : Math.abs(v).toFixed(1)}%`;
 
-/* a coin reset didn't launch: its market from DexScreener, with no curve, fee or renames of reset's to show */
+/* a coin reset didn't launch: the same boxes as a coin launched here. Its market comes from DexScreener; its fees
+   and proposals aren't reset's to read, so those show a dash. A coin that has left its bonding curve shows it full. */
+const POOLS = { pumpswap: 'PumpSwap', raydium: 'Raydium', meteora: 'Meteora', orca: 'Orca' };
 function renderMarket() {
   const x = C.dex;
   $('#mcap').textContent = x && x.mcapUsd ? fmtUsd(x.mcapUsd) : '—';
   $('#price').textContent = x && x.priceUsd ? fmtPrice(x.priceUsd) : '—';
-  $('#raisedL').textContent = '24h volume';
-  $('#raised').textContent = x ? fmtUsd(x.vol24Usd || 0) : '—';
-  $('#feeL').textContent = 'Liquidity';
-  $('#fee').textContent = x && x.liqUsd ? fmtUsd(x.liqUsd) : '—';
-  $('#modeL').textContent = '24h change';
-  const ch = x ? x.change24 : null;
-  $('#modeV').textContent = ch == null ? '—' : change(ch);
-  $('#modeV').className = 'v' + (ch == null ? '' : ch >= 0 ? ' up' : ' down');
+  $('#raisedL').textContent = 'Fees paid';
+  $('#raised').textContent = '—';
+  $('#feeL').textContent = 'Trading fee';
+  $('#fee').textContent = '—';
+  $('#modeL').textContent = 'Proposal deposit';
+  $('#modeV').textContent = '—';
+  $('#modeV').className = 'v';
+  const bonded = !!x && x.dexId !== 'pumpfun' && !/^Bonding/.test(DEXES[x.dexId] || '');
+  $('#curve').hidden = !bonded;
+  if (bonded) {
+    $('#curveV').textContent = '100%';
+    $('#curveBar').style.width = '100%';
+    $('#curveL').textContent = 'Curve full';
+    $('#curveR').textContent = `Moved to a ${POOLS[x.dexId] || 'DEX'} pool`;
+  }
 }
 
 /* a coin launched here: the curve while bonding; after graduation the price lives in the Meteora pool (DexScreener) */
@@ -170,7 +179,7 @@ function renderCurve() {
   $('#price').textContent = priceUsd ? fmtPrice(priceUsd) : p ? fmtSol(p.priceSol, 10) : '—';
   const paid = PREVIEW ? c.feesSol : p ? p.feesSol : null;
   $('#raisedL').textContent = 'Fees paid';
-  $('#raised').textContent = paid != null ? fmtSol(paid, paid < 1 ? 3 : 2) : '—';
+  $('#raised').textContent = paid != null ? fmtFees(paid) : '—';
   const pct = PREVIEW ? c.curvePct : p ? p.curvePct : null;
   $('#curveV').textContent = pct == null ? '—' : grad ? '100%' : `${pct.toFixed(1)}%`;
   $('#curveBar').style.width = `${Math.min(100, grad ? 100 : pct || 0)}%`;
@@ -181,14 +190,19 @@ function renderCurve() {
   $('#modeV').textContent = c.mode ? `${DEP_SOL} SOL` : '—';
 }
 
-/* our own price chart (js/chart.js), mounted once: the server's /api/chart, or example data in the preview */
+/* our own chart of the market cap (js/chart.js), mounted once: the server's /api/chart, or example data in the
+   preview. Prices × the supply: 1 billion on reset; for other coins, DexScreener's market cap over its price. */
 let charted = false;
 function chart() {
   if (charted || (!PREVIEW && !isAddr(MINT))) return;
   charted = true;
   mountChart($('#chart'), PREVIEW
     ? { example: true, load: async r => exampleSeries(r, C.coin.priceUsd || 0.0000314) }
-    : { load: r => api(`/api/chart?m=${encodeURIComponent(MINT)}&r=${r}`) });
+    : { load: r => api(`/api/chart?m=${encodeURIComponent(MINT)}&r=${r}`), supply });
+}
+function supply() {
+  const x = C.dex;
+  return C.outside && x && x.mcapUsd > 0 && x.priceUsd > 0 ? x.mcapUsd / x.priceUsd : 1e9;
 }
 
 /* the source of a vamp, as a link to it (the proof) */

@@ -1,7 +1,7 @@
-/* Our own price chart (no DexScreener): the coin's dollar price as a line, with a point every minute, 5 minutes, hour,
-   day or week, from /api/chart. Hover or touch the line to read the price at any moment. In the design preview it draws example
+/* Our own chart (no DexScreener): the coin's market cap in dollars as a line (its price × its supply), with a point every minute, 5 minutes, hour,
+   day or week, from /api/chart. Hover or touch the line to read the market cap at any moment. In the design preview it draws example
    data, and says so. */
-import { el, fmtPrice } from './common.js';
+import { el } from './common.js';
 
 export const RANGES = [['1m', '1m'], ['5m', '5m'], ['1h', '1h'], ['24h', '24h'], ['7d', '7d']];
 const NS = 'http://www.w3.org/2000/svg';
@@ -22,22 +22,25 @@ function overSpan(s) {
   if (s < 2 * 86400) return `over ${Math.round(s / 3600)}h`;
   return `over ${Math.round(s / 86400)}d`;
 }
-/* a price with enough significant digits that every label on the axis differs */
-function priceLabels(vals) {
-  for (let sig = 3; sig <= 9; sig++) {
-    const labs = vals.map(v => {
-      if (v >= 1) return '$' + v.toFixed(Math.max(2, sig - 2));
-      const s = v.toPrecision(sig);
-      return '$' + (s.includes('e') ? Number(s).toFixed(14).replace(/0+$/, '') : s);
-    });
+/* a market cap like $92.6K, to `sig` significant digits */
+export function fmtMc(v, sig = 3) {
+  if (!(v > 0)) return '—';
+  const [d, u] = v >= 1e9 ? [1e9, 'B'] : v >= 1e6 ? [1e6, 'M'] : v >= 1e3 ? [1e3, 'K'] : [1, ''];
+  return '$' + Number((v / d).toPrecision(sig)).toString() + u;
+}
+/* market caps with enough digits that every label on the axis differs */
+function mcLabels(vals) {
+  for (let sig = 3; sig <= 8; sig++) {
+    const labs = vals.map(v => fmtMc(v, sig));
     if (new Set(labs).size === labs.length) return labs;
   }
-  return vals.map(fmtPrice);
+  return vals.map(v => fmtMc(v, 8));
 }
 const pct = v => `${v >= 0 ? '+' : '−'}${Math.abs(v) < 10 ? Math.abs(v).toFixed(2) : Math.abs(v).toFixed(1)}%`;
 
-/* load(range) → Promise<{ points: [[unixSeconds, price], …], reason? }> */
-export function mountChart(root, { load, range = '5m', example = false }) {
+/* load(range) → Promise<{ points: [[unixSeconds, price], …], reason? }>; supply() → how many coins there are, to turn
+   each price into a market cap */
+export function mountChart(root, { load, range = '5m', example = false, supply = () => 1e9 }) {
   let cur = range, data = null, ask = 0;
   const price = el('b', { class: 'pc-price', text: '—' });
   const chg = el('span', { class: 'pc-chg' });
@@ -48,7 +51,7 @@ export function mountChart(root, { load, range = '5m', example = false }) {
   const tip = el('div', { class: 'pc-tip', 'aria-hidden': 'true', hidden: true });
   root.replaceChildren(
     el('div', { class: 'pc-head' },
-      el('div', { class: 'pc-now' }, price, chg, when, example ? el('span', { class: 'pc-ex', text: 'Example data' }) : null),
+      el('div', { class: 'pc-now' }, el('span', { class: 'pc-lbl', text: 'Market cap' }), price, chg, when, example ? el('span', { class: 'pc-ex', text: 'Example data' }) : null),
       tabs),
     el('div', { class: 'pc-box' }, plot, tip, msg));
   root.classList.add('pc');
@@ -66,7 +69,8 @@ export function mountChart(root, { load, range = '5m', example = false }) {
     let j;
     try { j = await load(cur); } catch (e) { j = { points: [], reason: (e && e.message) || 'Couldn’t load the chart.' }; }
     if (n !== ask) return;                                  // a newer range was picked meanwhile
-    data = j && Array.isArray(j.points) ? j.points.filter(p => p[1] > 0) : [];
+    const many = supply() || 1e9;
+    data = j && Array.isArray(j.points) ? j.points.filter(p => p[1] > 0).map(([t, v]) => [t, v * many]) : [];
     if (data.length === 1) data = [[data[0][0] - 60, data[0][1]], data[0]];
     msg.hidden = data.length >= 2;
     msg.textContent = data.length >= 2 ? '' : (j && j.reason) || 'No trades yet.';
@@ -76,7 +80,7 @@ export function mountChart(root, { load, range = '5m', example = false }) {
   function head(i) {
     if (!data || data.length < 2) { price.textContent = '—'; chg.textContent = ''; when.textContent = ''; return; }
     const first = data[0][1], at = i == null ? data[data.length - 1] : data[i];
-    price.textContent = fmtPrice(at[1]);
+    price.textContent = fmtMc(at[1]);
     const v = (at[1] / first - 1) * 100;
     chg.textContent = pct(v);
     chg.className = 'pc-chg ' + (v >= 0 ? 'up' : 'down');
@@ -95,12 +99,12 @@ export function mountChart(root, { load, range = '5m', example = false }) {
     if (hi === lo) { hi *= 1.05; lo *= .95; }
     const padV = (hi - lo) * .1; lo = Math.max(0, lo - padV); hi += padV;
     // four prices on the right: the margin fits the longest, so tiny prices are never cut off
-    const ticks = [0, 1, 2, 3].map(k => lo + (hi - lo) * (k + .5) / 4), labs = priceLabels(ticks);
+    const ticks = [0, 1, 2, 3].map(k => lo + (hi - lo) * (k + .5) / 4), labs = mcLabels(ticks);
     const R = Math.ceil(Math.max(...labs.map(l => l.length)) * CH) + 20;
     const x = t => PAD.left + (W - PAD.left - R) * (t1 === t0 ? 1 : (t - t0) / (t1 - t0));
     const y = v => PAD.top + (H - PAD.top - PAD.bottom) * (1 - (v - lo) / (hi - lo));
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img',
-      'aria-label': `Price ${overSpan(t1 - t0)}, a point every ${RANGES.find(r => r[0] === cur)[1]}: from ${fmtPrice(data[0][1])} to ${fmtPrice(data[data.length - 1][1])}` });
+      'aria-label': `Market cap ${overSpan(t1 - t0)}, a point every ${RANGES.find(r => r[0] === cur)[1]}: from ${fmtMc(data[0][1])} to ${fmtMc(data[data.length - 1][1])}` });
     const defs = svgEl('defs');
     const g = svgEl('linearGradient', { id: 'pcFill', x1: 0, y1: 0, x2: 0, y2: 1 });
     g.append(svgEl('stop', { offset: 0, 'stop-color': '#7FE0DA', 'stop-opacity': '.26' }), svgEl('stop', { offset: 1, 'stop-color': '#7FE0DA', 'stop-opacity': '0' }));
@@ -151,7 +155,7 @@ export function mountChart(root, { load, range = '5m', example = false }) {
     geo.dot.setAttribute('cx', cx); geo.dot.setAttribute('cy', cy);
     head(i);
     tip.hidden = false;
-    tip.textContent = `${fmtPrice(data[i][1])} · ${tipFmt(data[data.length - 1][0] - data[0][0]).format(data[i][0] * 1000)}`;
+    tip.textContent = `${fmtMc(data[i][1])} MC · ${tipFmt(data[data.length - 1][0] - data[0][0]).format(data[i][0] * 1000)}`;
     const w = tip.offsetWidth;
     tip.style.left = `${Math.min(Math.max(0, cx - w / 2), geo.W - geo.R - w)}px`;
     tip.style.top = `${Math.max(0, cy - 44)}px`;

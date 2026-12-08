@@ -41,7 +41,29 @@ export function el(tag, props = {}, ...kids) {
   for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
   return e;
 }
-export const bg = url => url ? `background-image:url("${String(url).replace(/["\\\n]/g, encodeURIComponent)}")` : '';
+/* a picture as a CSS background. Given several, they're layered in order, so while the first is loading (or if it
+   never does) the next one shows. */
+const cssUrl = u => `url("${String(u).replace(/["\\\n]/g, encodeURIComponent)}")`;
+export const bg = url => {
+  const list = (Array.isArray(url) ? url : [url]).filter(Boolean);
+  return list.length ? `background-image:${list.map(cssUrl).join(', ')}` : '';
+};
+/* the first of these pictures that actually loads, in order (each gets 6 seconds), or null */
+export function firstImage(list) {
+  const tries = (list || []).filter(Boolean).map(u => new Promise(ok => {
+    const i = new Image(), t = setTimeout(() => ok(false), 6000);
+    i.onload = () => { clearTimeout(t); ok(i.naturalWidth > 0); };
+    i.onerror = () => { clearTimeout(t); ok(false); };
+    i.src = u;
+  }));
+  return (async () => { for (let k = 0; k < tries.length; k++) if (await tries[k]) return list.filter(Boolean)[k]; return null; })();
+}
+/* show a coin's picture on el: every candidate layered at once, then only the first that loads */
+export function showImage(node, list) {
+  list = (Array.isArray(list) ? list : [list]).filter(Boolean);
+  node.style.backgroundImage = list.length ? list.map(cssUrl).join(', ') : 'none';
+  if (list.length > 1) firstImage(list).then(u => { if (u && node.isConnected) node.style.backgroundImage = cssUrl(u); });
+}
 export const isAddr = s => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(String(s || ''));
 export const short = pk => { const s = String(pk || ''); return s.length > 10 ? s.slice(0, 4) + '…' + s.slice(-4) : s; };
 /* ---------- the starting market cap: $5K on every coin (the server sets it in SOL at launch, from SOL's price) ---------- */
@@ -67,6 +89,11 @@ export function fmtSol(n, d = 2) {
   if (!(n >= 0)) return '—';
   const s = n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(n < 1 ? Math.min(6, d + 2) : d).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   return s + ' SOL';
+}
+/* fees in SOL: 3 decimals under 10 SOL, 2 from 10 to 100, 1 from 100 */
+export function fmtFees(n) {
+  if (!(n >= 0)) return '—';
+  return `${n.toLocaleString('en-US', { minimumFractionDigits: n < 10 ? 3 : n < 100 ? 2 : 1, maximumFractionDigits: n < 10 ? 3 : n < 100 ? 2 : 1 })} SOL`;
 }
 export function fmtPrice(n) {
   if (!(n > 0)) return '—';
@@ -172,7 +199,7 @@ export async function enrichCoins(list, { market = true } = {}) {
     const info = await SOL.fetchInfo(c.uri, f);
     if (typeof info.image === 'string') c.image = info.image;
     const p = pools.get(c.pool);
-    if (p) Object.assign(c, { curvePct: p.curvePct, raisedSol: p.raisedSol, thresholdSol: p.thresholdSol, migrated: p.migrated, mcapSol: p.mcapSol, mcapUsd: usd ? p.mcapSol * usd : null });
+    if (p) Object.assign(c, { curvePct: p.curvePct, raisedSol: p.raisedSol, feesSol: p.feesSol, thresholdSol: p.thresholdSol, migrated: p.migrated, mcapSol: p.mcapSol, mcapUsd: usd ? p.mcapSol * usd : null });
     const x = dex.get(c.mint);
     if (x) {
       c.vol24Usd = x.vol24Usd;

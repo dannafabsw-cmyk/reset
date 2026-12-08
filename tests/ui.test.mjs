@@ -277,7 +277,9 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       const box = await ch.locator('.pc-plot').boundingBox();
       await p.mouse.move(box.x + box.width * .4, box.y + box.height / 2);
       assert.equal(await ch.locator('.pc-tip').isVisible(), true);
-      assert.match(await ch.locator('.pc-tip').textContent(), /^\$0\.\d+ · \d/);
+      assert.match(await ch.locator('.pc-tip').textContent(), /^\$[\d.]+K MC · \d/);         // the chart is the market cap
+      assert.match(await ch.locator('.pc-price').textContent(), /^\$[\d.]+K$/);
+      assert.ok((await ch.locator('.pc-yl').allTextContents()).every(t => /^\$[\d.]+K$/.test(t)));
       await p.mouse.move(5, 5);
       assert.equal(await ch.locator('.pc-tip').isVisible(), false);
       await ch.locator('.pc-tabs button[data-r="7d"]').click();
@@ -362,12 +364,11 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.match(await p.textContent('#meta'), /^reset’s own coin · Launched 20m ago$/);
       assert.equal(await p.textContent('#mcap'), '$226K');
       assert.equal(await p.textContent('#price'), '$0.000226');
-      assert.deepEqual([await p.textContent('#raisedL'), await p.textContent('#feeL'), await p.textContent('#modeL')], ['24h volume', 'Liquidity', '24h change']);
-      assert.equal(await p.textContent('#raised'), '$292K');                           // every pool's volume
-      assert.equal(await p.textContent('#fee'), '$32.1K');
-      assert.equal(await p.textContent('#modeV'), '+805%');
-      assert.match(await p.getAttribute('#modeV', 'class'), /\bup\b/);
-      assert.equal(await p.isHidden('#curve'), true);                                  // no reset curve, history or claims
+      // the same boxes as a coin launched on reset; what isn't reset's to read shows a dash, never a made-up number
+      assert.deepEqual([await p.textContent('#raisedL'), await p.textContent('#feeL'), await p.textContent('#modeL')], ['Fees paid', 'Trading fee', 'Proposal deposit']);
+      assert.deepEqual([await p.textContent('#raised'), await p.textContent('#fee'), await p.textContent('#modeV')], ['—', '—', '—']);
+      assert.equal(await p.isVisible('#curve'), true);                                 // it left pump.fun's curve: shown full
+      assert.match(await p.textContent('#curve'), /100%.*Curve full.*Moved to a PumpSwap pool/s);
       assert.equal(await p.isHidden('#histP'), true);
       assert.equal(await p.isHidden('#claim'), true);
       assert.equal(await p.textContent('#chH'), '$RESET');

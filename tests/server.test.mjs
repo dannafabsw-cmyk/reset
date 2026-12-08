@@ -516,9 +516,11 @@ test('a coin reset didn’t launch: its metadata on Solana wins, DexScreener fil
   };
   const dex = { pairs: [{ chainId: 'solana', pairAddress: 'P', baseToken: { address: M, name: 'Ballhog (dex)', symbol: 'BH' }, liquidity: { usd: 5 },
     info: { imageUrl: 'https://cdn.dexscreener.com/img.png', socials: [{ type: 'twitter', url: 'https://x.com/Ballhogpf' }] } }] };
-  const get = async url => (url.startsWith('https://api.dexscreener.com/') ? dex : url === 'https://ipfs.io/ipfs/Qm1' ? { image: 'https://ipfs.io/ipfs/img', description: 'a ball hog', telegram: 'bhtg' } : null);
+  const jup = [{ id: 'Other', icon: 'https://jup.test/no.webp' }, { id: M, name: 'Ballhog (jup)', symbol: 'BJ', icon: 'https://jup.test/icon.webp' }];
+  const get = async url => (url.startsWith('https://api.dexscreener.com/') ? dex : url.startsWith('https://lite-api.jup.ag/') ? jup : url === 'https://ipfs.io/ipfs/Qm1' ? { image: 'https://ipfs.io/ipfs/img', description: 'a ball hog', telegram: 'bhtg' } : null);
   const v = await tokenInfo(M, { rpc, get });
-  assert.deepEqual(v, { mint: M, name: 'BALLHOG', symbol: 'ballhog', image: 'https://cdn.dexscreener.com/img.png', description: 'a ball hog',
+  assert.deepEqual(v, { mint: M, name: 'BALLHOG', symbol: 'ballhog', image: 'https://ipfs.io/ipfs/img', description: 'a ball hog',
+    images: ['https://ipfs.io/ipfs/img', 'https://cdn.dexscreener.com/img.png', 'https://jup.test/icon.webp'],
     links: { x: 'https://x.com/Ballhogpf', web: null, tg: 'https://t.me/bhtg' } });
   assert.deepEqual(calls, ['getAsset', 'getAccountInfo']);
   // remembered: no second lookup
@@ -533,6 +535,10 @@ test('a coin reset didn’t launch: its metadata on Solana wins, DexScreener fil
   const v2 = await tokenInfo(N, { get: async () => null, rpc: async (method, params) => (method === 'getAccountInfo' && params[0] === metadataPda(N) ? { value: { owner: 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s', data: [Buffer.from(md).toString('base64'), 'base64'] } } : method === 'getAccountInfo' ? { value: { owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: ['', 'base64'] } } : null) });
   assert.equal(v2.name, 'Old Coin');
   assert.equal(v2.symbol, 'OLD');
+  // a coin whose own file has no picture (and DexScreener none either): Jupiter's copy of it
+  const J = 'JupOnlyMint11111111111111111111111111111111';
+  const v3 = await tokenInfo(J, { rpc: async () => null, get: async url => (url.startsWith('https://lite-api.jup.ag/') ? [{ id: J, name: 'Buckazoids', symbol: 'BUCKAZOIDS', icon: 'https://static.datapi.jup.ag/token-icons/x.webp' }] : null) });
+  assert.deepEqual([v3.name, v3.symbol, v3.image], ['Buckazoids', 'BUCKAZOIDS', 'https://static.datapi.jup.ag/token-icons/x.webp']);
   assert.deepEqual(dexCard(dex, M).links, { x: 'https://x.com/Ballhogpf', tg: null, web: null });
 });
 
