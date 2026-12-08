@@ -68,7 +68,7 @@ async function block0Partner(c) {
   return b0Cache.get(c.mint);
 }
 /* per coin, read live from its pool: what's in reset's side, how much of it is the holders', and what's yours */
-async function feeView(S, coins, ledger) {
+async function feeView(S, coins, ledger, house = '') {
   const rows = [], list = coins.filter(c => c.pool);
   for (let i = 0; i < list.length; i += 5) {
     rows.push(...await Promise.all(list.slice(i, i + 5).map(async c => {
@@ -76,7 +76,8 @@ async function feeView(S, coins, ledger) {
       const ps = r && (r.poolState || r);
       if (!ps) return { mint: c.mint, symbol: c.symbol, error: 'Pool not found' };
       const mine = (ledger.coins || {})[c.mint] || {};
-      const share = ownerShare({ partnerNow: ps.partnerQuoteFee.toString(), totalTrading: ps.metrics ? ps.metrics.totalTradingQuoteFee.toString() : 0, partnerClaimed: mine.partnerClaimed || 0, holdersPaid: mine.holders || 0, block0Partner: await block0Partner(c) });
+      const share = c.mint === house ? { reserved: 0n, yours: BigInt(ps.partnerQuoteFee.toString()) }   // $RESET: all of it is yours, holders take no share
+        : ownerShare({ partnerNow: ps.partnerQuoteFee.toString(), totalTrading: ps.metrics ? ps.metrics.totalTradingQuoteFee.toString() : 0, partnerClaimed: mine.partnerClaimed || 0, holdersPaid: mine.holders || 0, block0Partner: await block0Partner(c) });
       return { mint: c.mint, symbol: c.symbol, pool: c.pool, baseMint: c.mint, inPool: ps.partnerQuoteFee.toString(), forHolders: share.reserved.toString(), yours: share.yours.toString(), claimed: String(mine.yours || '0') };
     })));
   }
@@ -84,7 +85,7 @@ async function feeView(S, coins, ledger) {
 }
 async function feesFor(S, coins) {
   const ledger = (await readJson(CLAIMS).catch(() => ({ data: null }))).data || {};
-  const rows = await feeView(S, coins, ledger);
+  const rows = await feeView(S, coins, ledger, (await settings()).houseMint || '');
   const t = String(process.env.RESET_TREASURY || '').trim(), k = resetKey();
   return {
     coins: rows, min: MIN_CLAIM,

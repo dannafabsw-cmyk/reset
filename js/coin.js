@@ -287,7 +287,7 @@ function renderClaim() {
 /* ---------- holder payouts: every hour, the holders' 40% goes out in wrapped SOL (sent by reset's payout bot) ---------- */
 function renderPayouts() {
   const box = $('#pay'), p = C.payouts;
-  if (!PREVIEW && !p) { box.hidden = true; return; }
+  if (C.house || (!PREVIEW && !p)) { box.hidden = true; return; }        // $RESET pays no holders: its fees are all the owner's
   box.hidden = false;
   const sol = l => fmtSol(Number(l || 0) / 1e9, 2);
   const mins = p && p.next ? Math.max(1, Math.round((p.next - Date.now()) / 60_000)) : 0;

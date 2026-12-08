@@ -246,3 +246,24 @@ test('the bot: test mode moves nothing, then real rounds pay each wallet once, t
   assert.deepEqual(['alice', 'bob', 'eve', 'carol'].map(n => got(n).length), [3, 3, 3, 2]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('$RESET itself pays no holders: all its fees are the owner’s', async () => {
+  const ch = fakeChain();
+  const MINT = 'HOUSE', POOL = 'POOLH';
+  ch.pools.set(POOL, { partner: 62_000_000, trading: 100_000_000 });
+  ch.setHolders(MINT, { alice: 50e12 });
+  ch.lamports.set('payer', 10_000_000); ch.lamports.set('reset', 100_000_000);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reset-bot-'));
+  let clock = 1_700_000_400_000 - (1_700_000_400_000 % TIMING.tickMs);
+  const bot = makeBot({
+    S: ch.S, rpc: ch.rpc, reset: ch.keyOf('reset'), payer: ch.keyOf('payer'), store: await openStore(dir),
+    coinUsd: async () => 0.0001, solUsd: async () => 1000, block0Of: async () => 0n, settings: async () => ({ payouts: 'on', houseMint: MINT }),
+    readIndex: async () => [{ mint: MINT, pool: POOL, symbol: 'RESET', dev: 'dev' }],
+    ledger: { coin: async () => ({}), record: async () => {} },
+    publish: async () => {}, now: () => clock, sleep: async () => {}, log: () => {},
+  });
+  for (let i = 0; i < 7; i++) { if (i) clock += TIMING.tickMs; await bot.tick(); }
+  assert.equal(bot.summary().coins[MINT], undefined);
+  assert.equal(ch.pools.get(POOL).partner, 62_000_000);          // nothing claimed for holders
+  assert.equal(ch.txs.size, 0);
+});

@@ -237,9 +237,10 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       const p = await open(1280, 900);
       await p.goto(base + '/stats.html');
       await p.waitForSelector('#cards .st-card:not(.ph)');
-      assert.deepEqual(await p.locator('#cards .st-t').allTextContents(), ['Lifetime fees', 'Paid to holders', 'Earned by devs', 'Buyback & burn', 'Meteora']);
-      assert.equal(await p.locator('#cards .st-v >> nth=0').textContent(), '812.4 SOL');
-      assert.match(await p.textContent('#cards .st-s >> nth=0'), /≈ \$65.0K/);
+      assert.deepEqual(await p.locator('#cards .st-t').allTextContents(), ['Lifetime revenue', 'Paid to holders', 'Earned by devs', 'Buyback & burn']);
+      assert.equal(await p.locator('#cards .st-v >> nth=0').textContent(), '96.30 SOL');
+      assert.match(await p.textContent('#cards .st-s >> nth=0'), /≈ \$7.70K · every fee \$RESET has made/);
+      assert.equal(await p.locator('#cards .st-f').count(), 0);
       assert.deepEqual(await p.locator('#counts span').allTextContents(), ['Coins launched', 'Graduated', 'Bonding now', '24h volume']);
       assert.match(await p.textContent('#burn'), /Bought back & burned\s*4\.13%.*41\.25M \$RESET burned for good/s);
       assert.equal(await p.locator('#dPlot .st-bar').count(), 7);

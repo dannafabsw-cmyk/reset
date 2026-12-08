@@ -276,8 +276,8 @@ export function makeBot(d) {
   async function tick() {
     const t = now(), was = status.mode;
     status.at = t; status.error = '';
-    let mode = 'off';
-    try { const s = await settings(); mode = ['test', 'on'].includes(s.payouts) ? s.payouts : 'off'; status.mode = mode; }
+    let mode = 'off', house = '';
+    try { const s = await settings(); mode = ['test', 'on'].includes(s.payouts) ? s.payouts : 'off'; house = s.houseMint || ''; status.mode = mode; }
     catch (e) { status.error = `Couldn’t read the settings, so only what was already in flight was settled: ${e.message}`; }
     let busy = false;
     for (const c of store.all()) {                                 // whatever the mode: settle what's in flight first
@@ -285,7 +285,8 @@ export function makeBot(d) {
     }
     if (mode !== 'off') {
       let index = [];
-      try { index = (await readIndex()).filter(m => m.pool); } catch (e) { status.error = `Couldn’t read the coin list: ${e.message}`; }
+      // $RESET itself pays no holders: all of its fees are the owner's
+      try { index = (await readIndex()).filter(m => m.pool && m.mint !== house); } catch (e) { status.error = `Couldn’t read the coin list: ${e.message}`; }
       for (const meta of index) {
         const c = store.get(meta.mint) || store.add(meta);
         c.symbol = meta.symbol || c.symbol;

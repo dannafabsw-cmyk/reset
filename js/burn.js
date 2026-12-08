@@ -5,7 +5,7 @@ import { el } from './common.js';
 /* 175290000 → "175.29M" */
 export function fmtCount(n) {
   if (!(n >= 0)) return '—';
-  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+  if (n >= 999_995_000) return (n / 1e9).toFixed(2) + 'B';
   if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
   if (n >= 1e3) return (n / 1e3).toFixed(2) + 'K';
   return String(Math.round(n));
@@ -19,7 +19,7 @@ export function renderBurn(box, house, { link = true, example = false } = {}) {
   box.replaceChildren(...[
     el('div', { class: 'bn-h' }, el('h3', { id: 'bH', text: 'Bought back & burned' }), el('b', { class: 'bn-pct', text: `${pct.toFixed(2)}%` })),
     el('div', { class: 'bn-bar', role: 'img', 'aria-label': `${pct.toFixed(2)}% of $${sym} burned` }, el('i', { style: `width:${Math.max(pct, pct > 0 ? 1 : 0)}%` })),
-    el('p', { class: 'bn-txt', text: house.burned > 0
+    el('p', { class: 'bn-txt', text: house.burned >= 1
       ? `${fmtCount(house.burned)} $${sym} burned for good, ${fmtCount(house.left)} left${example ? ' (example)' : ''}`
       : `Nothing burned yet. 10% of every trading fee on reset goes to buying back $${sym} and burning it.` }),
     link ? el('a', { class: 'bn-link', href: 'stats.html' }, el('span', { text: 'Every fee, where it went' }), el('span', { 'aria-hidden': 'true', text: '→' })) : null,

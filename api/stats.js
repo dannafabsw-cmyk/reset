@@ -24,7 +24,7 @@ async function pools(coins) {
         const ps = r && (r.poolState || r);
         if (!ps) return null;
         const m = ps.metrics || {};
-        return { trading: m.totalTradingQuoteFee ? m.totalTradingQuoteFee.toString() : '0', protocol: m.totalProtocolQuoteFee ? m.totalProtocolQuoteFee.toString() : '0',
+        return { mint: c.mint, trading: m.totalTradingQuoteFee ? m.totalTradingQuoteFee.toString() : '0', protocol: m.totalProtocolQuoteFee ? m.totalProtocolQuoteFee.toString() : '0',
           block0: String(c.block0PartnerLamports || 0), migrated: !!(ps.isMigrated && Number(ps.isMigrated)) };
       } catch { return null; }
     })));
@@ -56,15 +56,19 @@ async function work() {
     readJson(INDEX), settings(), readJson(PAYOUTS).catch(() => ({ data: null })), readJson(CLAIMS).catch(() => ({ data: null })),
     readJson(STATS).catch(() => ({ data: null })), solUsd().catch(() => null)]);
   const coins = (idx && idx.coins) || [];
-  const [{ rows, unread }, vol24Usd, h] = await Promise.all([pools(coins), vol(coins.map(c => c.mint)).catch(() => null), house(set.houseMint)]);
+  const [{ rows: all, unread }, vol24Usd, h] = await Promise.all([pools(coins), vol(coins.map(c => c.mint)).catch(() => null), house(set.houseMint)]);
+  // $RESET keeps all of its fees (no holders' or devs' split), so it's the owner's revenue, not part of the split
+  const own = all.find(r => r.mint === set.houseMint) || null;
+  const rows = all.filter(r => r !== own);
   const t = tally(rows);
+  const allT = tally(all);
   const now = Date.now();
 
   // today's snapshot of the lifetime total (only when every pool was read, so a missed read never looks like a drop)
   let rec = stats.data;
   if (!unread) {
-    const next = snapshot(rec, t.total, now);
-    if (next) { rec = next; await update(STATS, cur => snapshot(cur, t.total, now), 'Stats: daily snapshot').catch(e => console.error('stats snapshot', e)); }
+    const next = snapshot(rec, allT.total, now);
+    if (next) { rec = next; await update(STATS, cur => snapshot(cur, allT.total, now), 'Stats: daily snapshot').catch(e => console.error('stats snapshot', e)); }
   }
 
   const rep = payouts.data || {};
@@ -74,8 +78,10 @@ async function work() {
   const claimed = Object.values((claims.data && claims.data.coins) || {}).reduce((a, c) => a + BigInt(c.yours || 0), 0n);
   return {
     at: now, solUsd: sol,
-    coins: { launched: coins.length, graduated: t.graduated, bonding: rows.length - t.graduated, unread },
-    fees: { total: t.total, holders: t.holders, dev: t.dev, burn: t.burn, meteora: t.meteora, block0: t.block0, last30: lastDays(rec, t.total, 30, now) },
+    coins: { launched: coins.length, graduated: allT.graduated, bonding: all.length - allT.graduated, unread },
+    // lifetime revenue: every trading fee $RESET's pool has taken, less Meteora's part; null while $RESET isn't a coin launched here
+    revenue: own ? String(BigInt(own.trading)) : null,
+    fees: { total: allT.total, holders: t.holders, dev: t.dev, burn: t.burn, meteora: allT.meteora, block0: t.block0, last30: lastDays(rec, allT.total, 30, now) },
     holders: { paid: paid.toString(), waiting: waiting.toString(), on: rep.mode === 'on' },
     buyback: { claimed: claimed.toString(), house: h },
     vol24Usd,

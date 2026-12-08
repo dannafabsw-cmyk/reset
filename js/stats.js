@@ -2,7 +2,7 @@
    Amounts are in SOL, with dollars at today's SOL price under them. Daily fees are drawn as bars, from the day the
    first snapshot was taken. In the design preview everything is example data, and says so. */
 import { $, PREVIEW, initPage, el, api, fmtUsd, fmtFees, note, friendly, stillHere } from './common.js';
-import { renderBurn, fmtCount } from './burn.js';
+import { renderBurn } from './burn.js';
 
 initPage();
 const here = stillHere();
@@ -14,24 +14,22 @@ let D = null, span = 7;
 function usdOf(lamports) {
   return D && D.solUsd ? `≈ ${fmtUsd(sol(lamports) * D.solUsd)}` : '';
 }
-function card(title, lamports, sub, foot) {
+function card(title, lamports, sub) {
+  const has = lamports != null;
   return el('div', { class: 'st-card' },
     el('div', { class: 'st-t', text: title }),
-    el('div', { class: 'st-v', text: fmtFees(sol(lamports)) }),
-    el('div', { class: 'st-s', text: usdOf(lamports) || sub }),
-    el('div', { class: 'st-f' }, ...foot.map(([v, l]) => el('div', {}, el('b', { text: v }), el('span', { text: l })))));
+    el('div', { class: 'st-v', text: has ? fmtFees(sol(lamports)) : '—' }),
+    el('div', { class: 'st-s', text: has && usdOf(lamports) ? `${usdOf(lamports)} · ${sub}` : sub }));
 }
 
 function render() {
   if (!here() || !$('#cards')) return;
   const f = D.fees, h = D.holders, b = D.buyback;
-  const house = b.house;
   $('#cards').replaceChildren(
-    card('Lifetime fees', f.total, 'every fee traders paid', [[f.last30 != null ? fmtFees(sol(f.last30)) : '—', 'last 30 days'], [fmtFees(sol(f.block0)), 'block0 tax']]),
-    card('Paid to holders', h.paid, 'in wrapped SOL', [[fmtFees(sol(f.holders)), 'their 40%'], [fmtFees(sol(h.waiting)), 'on its way']]),
-    card('Earned by devs', f.dev, 'to their wallets', [['30.4%', 'of every fee'], [String(D.coins.launched), D.coins.launched === 1 ? 'coin' : 'coins']]),
-    card('Buyback & burn', f.burn, 'for $RESET', [[fmtFees(sol(b.claimed)), 'claimed'], house && house.burned != null ? [`${(house.burnedPct || 0).toFixed(2)}%`, 'burned'] : ['—', 'not live yet']]),
-    card('Meteora', f.meteora, 'the pool’s share', [['20%', 'of every fee'], [String(D.coins.graduated), 'graduated']]),
+    card('Lifetime revenue', D.revenue, D.revenue != null ? 'every fee $RESET has made' : 'once $RESET launches on reset'),
+    card('Paid to holders', h.paid, 'in wrapped SOL'),
+    card('Earned by devs', f.dev, 'to their wallets'),
+    card('Buyback & burn', f.burn, 'to buy and burn $RESET'),
   );
   $('#counts').replaceChildren(...[
     ['Coins launched', String(D.coins.launched)],
@@ -39,7 +37,7 @@ function render() {
     ['Bonding now', String(D.coins.bonding)],
     ['24h volume', D.vol24Usd != null ? fmtUsd(D.vol24Usd) : '—'],
   ].map(([l, v]) => el('div', {}, el('span', { text: l }), el('b', { text: v }))));
-  renderBurn($('#burn'), house, { link: false, example: PREVIEW });
+  renderBurn($('#burn'), b.house, { link: false, example: PREVIEW });
   bars();
 }
 
@@ -101,7 +99,7 @@ function example() {
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 44; i >= 1; i--) days.push([new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10), L(4 + rnd() * 18 + (44 - i) * .4)]);
   return {
-    example: true, solUsd: 80,
+    example: true, solUsd: 80, revenue: L(96.3),
     coins: { launched: 128, graduated: 9, bonding: 119 },
     fees: { total: L(812.4), holders: L(324.96), dev: L(246.97), burn: L(77.99), meteora: L(162.48), block0: L(3.1), last30: L(402.7) },
     holders: { paid: L(301.2), waiting: L(23.76), on: true },
