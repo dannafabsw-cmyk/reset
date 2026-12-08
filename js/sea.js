@@ -51,7 +51,7 @@ function snow() {
   };
   const draw = () => {
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#CFE8F4';
+    ctx.fillStyle = '#CDEEEE';
     for (const f of flakes) {
       ctx.globalAlpha = f.a;
       ctx.beginPath();

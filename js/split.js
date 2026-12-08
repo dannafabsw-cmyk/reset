@@ -10,7 +10,7 @@ export const SPLIT = [
   { k: 'holders', pct: 40, color: '#D09000', name: 'Holders', note: 'Paid in wrapped SOL every hour to wallets holding $20 or more, by how much each holds', c: 'to holders' },
   { k: 'dev', pct: 30, color: '#6A80F5', name: 'Dev', note: 'Goes to the dev, claimable from the coin’s page any time', c: 'to the dev' },
   { k: 'burn', pct: 10, color: '#E9506A', name: '$RESET buyback & burn', note: 'Buys $RESET on the market and burns it', c: 'burns $RESET' },
-  { k: 'meteora', pct: METEORA_PCT, color: '#5F7586', name: 'Meteora', note: 'Meteora’s own fee for running the pools', c: 'to Meteora' },
+  { k: 'meteora', pct: METEORA_PCT, color: '#5E7A80', name: 'Meteora', note: 'Meteora’s own fee for running the pools', c: 'to Meteora' },
 ];
 /* a share of the fee as a slice of each trade: 40% of a 1% fee = 0.40% */
 export const perTrade = pct => (FEE_PCT * pct / 100).toFixed(2) + '%';

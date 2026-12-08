@@ -58,7 +58,8 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.goto(base + '/index.html');
       assert.equal(await p.locator('#live tr').count(), 5);
       // the pill: just a picture, the ticker and Copy CA (greyed until the CA is set in the admin panel)
-      assert.equal(await p.textContent('#houseSym'), '$RESET');
+      assert.equal(await p.getAttribute('#houseTk', 'aria-label'), '$RESET');
+      assert.equal(await p.getAttribute('#houseFlap', 'aria-label'), 'RESET');
       assert.equal(await p.textContent('#houseCopy'), 'CA soon');
       assert.equal(await p.locator('#reset a, #reset code, #reset small').count(), 0);
       // the board flips one ticker through RESET → THE → META

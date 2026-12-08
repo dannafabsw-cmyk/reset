@@ -27,7 +27,7 @@ copy.addEventListener('click', () => { if (copy.getAttribute('aria-disabled') ==
 siteConfig().then(cfg => {
   const m = cfg.houseMint, card = cfg.houseCoin || {};
   if (!m) return;
-  if (card.symbol) $('#houseSym').textContent = `$${card.symbol}`;
+  if (card.symbol) { setFlap($('#houseFlap'), card.symbol, { min: 0 }); $('#houseTk').setAttribute('aria-label', `$${card.symbol}`); }
   if (card.image) { const img = $('#houseImg'); img.replaceChildren(); img.classList.add('has'); img.setAttribute('style', bg(card.image)); }
   copy.removeAttribute('aria-disabled');
   copy.textContent = 'Copy CA';
