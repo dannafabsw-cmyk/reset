@@ -242,7 +242,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.match(await p.textContent('#cards .st-s >> nth=0'), /≈ \$7.70K · every fee \$RESET has made/);
       assert.equal(await p.locator('#cards .st-f').count(), 0);
       assert.deepEqual(await p.locator('#counts span').allTextContents(), ['Coins launched', 'Graduated', 'Bonding now', '24h volume']);
-      assert.match(await p.textContent('#burn'), /Bought back & burned\s*4\.13%.*41\.25M \$RESET burned for good/s);
+      assert.match(await p.textContent('#burn'), /Bought back & burned\s*4\.13%.*41\.25M \$RESET burned \(example\)/s);
       assert.equal(await p.locator('#dPlot .st-bar').count(), 7);
       await p.click('#dTabs [data-n="0"]');
       assert.equal(await p.locator('#dPlot .st-bar').count(), 44);
@@ -403,7 +403,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.textContent('#chH'), '$RESET');
       assert.equal(await p.locator('#links').count(), 0);                              // no Markets and links
       await p.waitForSelector('#burn:not([hidden])');                                 // $RESET's page: bought back & burned
-      assert.match(await p.textContent('#burn'), /Bought back & burned\s*17\.53%.*175\.29M \$ballhog burned for good, 824\.71M left/s);
+      assert.match(await p.textContent('#burn'), /Bought back & burned\s*17\.53%.*175\.29M \$RESET burned/s);
       assert.match(await p.textContent('#addr'), /Mint.*3fWp…pump.*Pool.*9DZa…JFqf/s);
       await p.waitForSelector('#chart .pc-line');
       assert.deepEqual(crashes, []);

@@ -13,15 +13,12 @@ export function fmtCount(n) {
 
 export function renderBurn(box, house, { link = true, example = false } = {}) {
   if (!house || house.burned == null) { box.hidden = true; return; }
-  const sym = house.symbol || 'RESET';
   const pct = Math.max(0, Math.min(100, house.burnedPct || 0));
   box.hidden = false;
   box.replaceChildren(...[
     el('div', { class: 'bn-h' }, el('h3', { id: 'bH', text: 'Bought back & burned' }), el('b', { class: 'bn-pct', text: `${pct.toFixed(2)}%` })),
-    el('div', { class: 'bn-bar', role: 'img', 'aria-label': `${pct.toFixed(2)}% of $${sym} burned` }, el('i', { style: `width:${Math.max(pct, pct > 0 ? 1 : 0)}%` })),
-    el('p', { class: 'bn-txt', text: house.burned >= 1
-      ? `${fmtCount(house.burned)} $${sym} burned for good, ${fmtCount(house.left)} left${example ? ' (example)' : ''}`
-      : `Nothing burned yet. 10% of every trading fee on reset goes to buying back $${sym} and burning it.` }),
+    el('div', { class: 'bn-bar', role: 'img', 'aria-label': `${pct.toFixed(2)}% of $RESET burned` }, el('i', { style: `width:${house.burned >= 1 ? Math.max(pct, 1) : 0}%` })),
+    el('p', { class: 'bn-txt', text: house.burned >= 1 ? `${fmtCount(house.burned)} $RESET burned${example ? ' (example)' : ''}` : 'Nothing burned yet.' }),
     link ? el('a', { class: 'bn-link', href: 'stats.html' }, el('span', { text: 'Every fee, where it went' }), el('span', { 'aria-hidden': 'true', text: '→' })) : null,
   ].filter(Boolean));
 }
