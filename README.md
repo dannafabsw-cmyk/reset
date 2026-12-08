@@ -148,6 +148,6 @@ The holders' 40% goes out in wrapped SOL (wSOL), every hour, by itself. A small 
 - **Storage.** Pictures and info files live on the repo's `meta` branch and are served through jsDelivr. `vercel.json` turns off deploys for that branch.
 - **If something's broken.** The admin panel's Setup and the Launch page say what's missing: a key, storage, or why the server couldn't load its Solana code. Only launching, proposals and the launch settings use that code. The coin list, uploads and the RPC pass-through don't, so they keep working while it's fixed. Vercel → Logs has the full error.
 - **X logo.** The X buttons show X's own logo from `assets/x.png`. Download the white logo from X's brand toolkit (about.x.com/en/who-we-are/brand-toolkit) and upload it there with that name; until then they show a plain X.
-- **Moving between pages.** `js/nav.js` swaps pages in place (no reload), so the menu, the backdrop and the wallet stay put. The admin panel and anything outside the site load the ordinary way.
+- **Moving between pages.** `js/nav.js` swaps pages in place (no reload), so the menu, the water and the wallet stay put. The admin panel and anything outside the site load the ordinary way.
 - **Design preview.** `js/config.js` → `preview: true` shows example coins with wallets off. Keep it `false` on the live site.
 - **Tests.** `npm test` (Node 20+). The browser tests need Playwright (`npm i -D playwright && npx playwright install chromium`) and skip without it.

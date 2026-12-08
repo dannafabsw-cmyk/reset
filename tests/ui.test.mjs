@@ -142,26 +142,36 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.match(await p.textContent('#status'), /design preview/);
     });
 
-    await t.test('the backdrop: sunrise from orbit, one canvas behind every page (or, without WebGL, a plain gradient)', async () => {
+    await t.test('the dive: a depth gauge on Home and How it works that reaches the trenches at the footer', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/index.html');
+      assert.equal(await p.isVisible('.gauge'), true);
+      assert.equal(await p.textContent('.gauge .g-m'), '0 m');
+      assert.equal(await p.textContent('.gauge .g-z'), 'Sunlight zone');
+      assert.equal(await p.locator('canvas.snow').count(), 1);
       assert.equal(await p.locator('.scope .ping.go').count(), 1);     // the board's first word sends a ping
-      const gl = await p.evaluate(() => document.documentElement.classList.contains('gl'));
-      assert.equal(await p.locator('canvas.space').count(), gl ? 1 : 0);
-      if (!gl) assert.equal(await p.evaluate(() => document.documentElement.classList.contains('no-gl')), true);
-      assert.equal(await p.locator('.gauge, canvas.snow, canvas.water').count(), 0);   // the underwater pieces are gone
       await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await p.waitForFunction(() => document.querySelector('.gauge .g-m').textContent === '10,935 m');
+      assert.equal(await p.textContent('.gauge .g-z'), 'The trenches');
+      // at the bottom it rests above the footer's links instead of covering them
+      const [g, f] = await p.evaluate(() => [document.querySelector('.gauge').getBoundingClientRect().bottom, document.querySelector('.foot-bar').getBoundingClientRect().top]);
+      assert.ok(g <= f, `gauge ${g} overlaps the footer at ${f}`);
+      // the page is no wider than the window; the water is one canvas behind it (or, without WebGL, the plain gradient)
       assert.equal(await p.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - innerWidth), 0);
+      const gl = await p.evaluate(() => document.documentElement.classList.contains('gl'));
+      assert.equal(await p.locator('canvas.water').count(), gl ? 1 : 0);
+      if (!gl) assert.equal(await p.evaluate(() => document.documentElement.classList.contains('no-gl')), true);
       for (const page of ['launch.html', 'explore.html']) {
         await p.goto(base + '/' + page);
-        assert.equal(await p.locator('canvas.space').count(), gl ? 1 : 0, page);
+        assert.equal(await p.isVisible('.gauge'), false, page);
+        assert.equal(await p.locator('canvas.water').count(), gl ? 1 : 0, page);
       }
     });
 
     await t.test('pages switch in place: no reload, the water and the menu stay, back works', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/index.html');
-      await p.evaluate(() => { window.__stay = 1; const w = document.querySelector('canvas.space'); if (w) w.dataset.mark = 'kept'; });
+      await p.evaluate(() => { window.__stay = 1; const w = document.querySelector('canvas.water'); if (w) w.dataset.mark = 'kept'; });
       await p.click('header nav a[href="explore.html"]');
       await p.waitForFunction(() => document.querySelectorAll('#coins .card').length === 5);
       assert.equal(new URL(p.url()).pathname, '/explore.html');
@@ -169,7 +179,8 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.title(), 'reset · Explore');
       assert.equal(await p.getAttribute('header nav a[href="explore.html"]', 'aria-current'), 'page');
       assert.equal(await p.locator('header nav a[aria-current]').count(), 1);
-      assert.equal(await p.evaluate(() => document.querySelectorAll('canvas.space[data-mark="kept"]').length), await p.evaluate(() => document.documentElement.classList.contains('gl') ? 1 : 0));   // the same backdrop, never redrawn from scratch
+      assert.equal(await p.evaluate(() => document.querySelectorAll('canvas.water[data-mark="kept"], canvas.snow').length), await p.evaluate(() => document.documentElement.classList.contains('gl') ? 2 : 1));
+      assert.equal(await p.isVisible('.gauge'), false);                              // the depth gauge is Home's and How it works'
       assert.match(await p.textContent('#note'), /Design preview/);
       // a coin, then back
       await p.click('#coins .card >> nth=0');
@@ -181,9 +192,10 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.waitForFunction(() => location.pathname.endsWith('/explore.html') && document.querySelectorAll('#coins .card').length === 5);
       await p.goForward();
       await p.waitForFunction(() => location.pathname.endsWith('/coin.html') && document.querySelector('#chart .pc-line'));
-      // How it works and Home draw their fee graphs again; Home's board flips again
+      // How it works and Home draw their fee graphs again; Home's board flips again; the gauge comes back
       await p.click('header nav a[href="how.html"]');
       await p.waitForFunction(() => document.querySelectorAll('#fees .split .seg').length === 4);
+      assert.equal(await p.isVisible('.gauge'), true);
       await p.click('header .brand');
       await p.waitForFunction(() => location.pathname === '/' && document.body.dataset.page === 'home' && document.querySelectorAll('.split-card .split .seg').length === 4);
       await p.waitForFunction(() => document.querySelector('#heroFlap').getAttribute('aria-label') === 'THE', null, { timeout: 4000 });

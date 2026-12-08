@@ -1,5 +1,5 @@
 /* Moving between reset's pages without reloading. A click on a link to another of its pages (Home, Launch, Explore, a
-   coin, How it works) fetches that page, swaps its content in and runs its script, while the menu, the backdrop
+   coin, How it works) fetches that page, swaps its content in and runs its script, while the menu, the water, the snow
    and your wallet stay as they are. Pages are fetched while the pointer rests on a link, so most switches are instant.
    Back and forward work as usual. Anything else (another site, a new tab, the admin panel, an error) is left to the
    browser as an ordinary page load. */
@@ -38,7 +38,7 @@ function warm(u) {
 }
 
 /* A page's script runs again on every visit. The browser runs a module once per address, so its source is run from
-   a fresh blob, with its own imports pointed at the modules already loaded (one wallet, one backdrop, one menu). */
+   a fresh blob, with its own imports pointed at the modules already loaded (one wallet, one water, one menu). */
 async function run(src, base, id) {
   const code = (await getText(scripts, src)).replace(/(\bfrom\s*|\bimport\s*\(?\s*)(['"])(\.{1,2}\/[^'"]+)\2/g,
     (m, pre, q, spec) => `${pre}${q}${new URL(spec, src).href}${q}`);

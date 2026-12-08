@@ -1,7 +1,9 @@
-/* The dive. The site is the sea. At the top of every page you're just under the surface: its light moves overhead and
-   shafts of sunlight sway down through the water. The water darkens as you scroll, and at the bottom of every page the
-   sea floor rises into view, sand ripples with light playing over them, in front of the trench that is the footer
-   ("reset the trenches."). Marine snow drifts down through it all, a few specks glowing, and the pointer sends ripples
+/* The dive. The site is the sea, drawn the way real water behaves. At the top of every page you're just under the
+   surface looking up: through it you see the sky, a bright window that wobbles with the waves (beyond its edge the
+   surface turns into a dark mirror, as it really does), and shafts of sunlight fan down from it. As you scroll you sink
+   and tilt down; the water takes the red out of the light, so it gets bluer and darker; and at the bottom of every
+   page you're just over the sea floor, with the light the waves focus dancing over it, in front of the trench that is
+   the footer ("reset the trenches."). Marine snow drifts down through it all, a few specks glowing, and the pointer sends ripples
    through the light. On Home and How it works a depth gauge counts the metres down to the trench.
    One WebGL canvas fixed behind the page draws the water, a 2D canvas the snow. Both are made once and live on as you
    move between pages (js/nav.js). Decoration only: it reads nothing and sends nothing. With "reduce motion" on it holds
@@ -29,6 +31,7 @@ export function dive(page) {
 }
 
 /* ---------- the water ---------- */
+const FLOOR_M = 16;                                         // how deep the sea floor is, in the scene's metres
 const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }';
 const FRAG = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -36,118 +39,135 @@ precision highp float;
 #else
 precision mediump float;
 #endif
-uniform vec2 uRes;     // the canvas, in its own pixels
-uniform vec2 uView;    // the window, in CSS px
-uniform float uT;      // seconds
-uniform float uY;      // how far the page is scrolled, px
-uniform float uSurf;   // the surface's horizon, px down the page
-uniform float uFloor;  // the sea floor's horizon, px down the window (far below it when the footer is far)
-uniform float uFloorH; // how deep the floor's perspective runs, px
-uniform vec4 uRip[4];  // ripples: x, y (window px), start time, strength
+uniform vec2 uRes;      // canvas pixels
+uniform float uT;       // seconds
+uniform float uCamY;    // the camera's depth (m, negative)
+uniform float uPitch;   // looking up (+) or down (-), radians
+uniform float uYaw;
+uniform float uFloor;   // depth of the sea floor (m, positive)
+uniform float uQ;       // 1 desktop, 0 phone
+uniform vec4 uRip[4];   // pointer ripples: x, y (canvas pixels, y down), start time, strength
+
+const vec3 SUN = vec3(.28, .92, .27);                  // towards the sun, before refraction (normalised below)
+const vec3 ABS = vec3(.42, .085, .055);                 // how fast water swallows red, green, blue light, per metre
+const vec3 SCAT = vec3(.024, .12, .14);                 // the colour the water itself glows with, lit from above
 
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
-  return mix(mix(hash(i), hash(i + vec2(1., 0.)), u.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x), u.y);
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
+
+/* the surface: a few long swells and shorter chop, as a height field (m) and its slope */
+vec3 waves(vec2 p, float t) {
+  vec2 d1 = normalize(vec2(1., .3)), d2 = normalize(vec2(-.4, 1.)), d3 = normalize(vec2(.7, -.8)), d4 = normalize(vec2(-1., -.2));
+  float h = 0.; vec2 g = vec2(0.);
+  float k, a, ph;
+  k = .55; a = .14; ph = dot(d1, p) * k + t * .9;  h += a * sin(ph); g += a * k * cos(ph) * d1;
+  k = .9;  a = .08; ph = dot(d2, p) * k + t * 1.2; h += a * sin(ph); g += a * k * cos(ph) * d2;
+  k = 1.7; a = .035; ph = dot(d3, p) * k + t * 1.7; h += a * sin(ph); g += a * k * cos(ph) * d3;
+  k = 2.9; a = .018; ph = dot(d4, p) * k + t * 2.3; h += a * sin(ph); g += a * k * cos(ph) * d4;
+  // small chop from noise
+  vec2 q = p * 1.6 + vec2(t * .35, -t * .25);
+  float n0 = noise(q), nx = noise(q + vec2(.05, 0.)), nz = noise(q + vec2(0., .05));
+  g += vec2(nx - n0, nz - n0) / .05 * .06;
+  return vec3(h, g);
 }
-float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= .5; } return v; }
-/* light focused by moving waves: a net of bright lines that folds and drifts */
-/* light focused by the moving surface: a net of bright lines that folds and drifts (the well-known "water caustic"
-   loop). Repeats every 1 unit of uv; about 0 to 1, mostly dark, bright on the lines. */
+vec3 surfNormal(vec2 p, float t) { vec3 w = waves(p, t); return normalize(vec3(-w.y, 1., -w.z)); }
+
+/* light focused by the waves onto anything below: the folded, moving net of bright lines real caustics make
+   (the well-known "water caustic" loop). Repeats every 1 unit; about 0 to 1. */
 float caustic(vec2 uv, float t) {
   vec2 p = mod(uv * 6.28318, 6.28318) - 250.;
-  vec2 i = p;
-  float c = 1.;
+  vec2 i = p; float c = 1.;
   for (int n = 0; n < 5; n++) {
     float tt = t * (1. - 3.5 / float(n + 1));
     i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
     float sx = sin(i.x + tt), cy = cos(i.y + tt);
-    sx = abs(sx) < 1e-4 ? 1e-4 : sx;
-    cy = abs(cy) < 1e-4 ? 1e-4 : cy;
+    sx = abs(sx) < 1e-4 ? 1e-4 : sx; cy = abs(cy) < 1e-4 ? 1e-4 : cy;
     c += 1. / length(vec2(p.x / (sx / .005), p.y / (cy / .005)));
   }
-  c /= 5.;
-  c = 1.17 - pow(c, 1.4);
+  c /= 5.; c = 1.17 - pow(c, 1.4);
   return min(pow(abs(c), 8.), 1.2);
 }
-/* the water at a depth (px down the page): bright teal under the surface, near black far down */
-vec3 sea(float y) {
-  vec3 c = vec3(.036, .178, .226);
-  c = mix(c, vec3(.035, .170, .214), smoothstep(0., 700., y));
-  c = mix(c, vec3(.024, .112, .136), smoothstep(700., 1600., y));
-  c = mix(c, vec3(.019, .086, .113), smoothstep(1600., 2900., y));
-  c = mix(c, vec3(.012, .055, .074), smoothstep(2900., 4500., y));
-  c = mix(c, vec3(.008, .035, .043), smoothstep(4500., 6800., y));
-  return c;
-}
-void main() {
-  vec2 sp = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) * (uView.x / uRes.x);
-  float t = uT;
 
-  // the pointer's ripples bend the light they pass through
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  // pointer ripples bend the view a little where they pass, like rings on glass
   vec2 bend = vec2(0.);
-  float ring = 0.;
   for (int k = 0; k < 4; k++) {
     vec4 r = uRip[k];
-    float age = t - r.z;
+    float age = uT - r.z;
     if (r.w <= 0. || age < 0. || age > 3.) continue;
-    vec2 d = sp - r.xy;
-    float dist = length(d), front = age * 210.;
-    float k2 = (dist - front) / 42.;
-    float env = exp(-k2 * k2) * exp(-age * 1.2) * r.w;
-    float w = sin((dist - front) * .1) * env;
-    bend += d / max(dist, 1.) * w * 10.;
-    ring += w;
+    vec2 d = px - r.xy; float dist = length(d), front = age * 240. * uRes.y / 900.;
+    float e = (dist - front) / (40. * uRes.y / 900.);
+    bend += d / max(dist, 1.) * sin((dist - front) * .09 * 900. / uRes.y) * exp(-e * e) * exp(-age * 1.3) * r.w * 6. * uRes.y / 900.;
   }
-  vec2 q = sp + bend;
-  float py = uY + q.y;
-  vec3 col = sea(py);
+  px += bend;
+  vec2 uv = (vec2(px.x, uRes.y - px.y) * 2. - uRes) / uRes.y;
+  float t = uT;
+  vec3 ro = vec3(0., uCamY, 0.);
+  float cp = cos(uPitch), sp = sin(uPitch), cy = cos(uYaw), sy = sin(uYaw);
+  vec3 fw = vec3(sy * cp, sp, cy * cp), rt = normalize(vec3(cy, 0., -sy)), up = cross(fw, rt);
+  vec3 rd = normalize(fw * 1.55 + rt * uv.x + up * uv.y);
+  vec3 sunUW = normalize(vec3(SUN.x, SUN.y * 1.8, SUN.z));     // sunlight underwater: refracted, steeper
 
-  // sunlight from above the top right, in shafts that sway, weaker deeper down
-  vec2 sun = vec2(uView.x * .7, -uView.y * .22 - uY * .55);
-  vec2 d = q - sun;
-  float dist = length(d);
-  float a = atan(d.x, d.y) + .035 * sin(t * .21) + .02 * sin(t * .13 + 1.7);
-  float r1 = noise(vec2(a * 15. + t * .05, t * .06));
-  float r2 = noise(vec2(a * 38. - t * .035, 9.1 + t * .09));
-  float r3 = noise(vec2(a * 5. + 3.3, t * .045));
-  float shafts = pow(r1 * .6 + r2 * .4, 3.2) * (.3 + r3);
-  float deep = exp(-max(py, 0.) / 2400.);
-  float reach = exp(-dist / (uView.y * 1.1)) * deep;
-  col += vec3(.52, .84, .84) * shafts * reach * exp(-a * a * 2.4) * .5;
-  col += vec3(.12, .30, .32) * exp(-dist / (uView.y * .6)) * deep * .3;
+  // the water itself: lit from above, darker looking down and deeper
+  float depth = -uCamY;
+  vec3 fogc = SCAT * (.45 + .55 * smoothstep(-.6, .7, rd.y)) * exp(-ABS * max(depth - rd.y * 4., 0.) * .55);
+  fogc += vec3(.05, .16, .17) * pow(max(dot(rd, sunUW), 0.), 6.) * exp(-ABS * depth * .4);
 
-  // the surface seen from below: above its horizon the light comes through it, moving with the waves
-  float above = uSurf - py;
-  if (above > 0.) {
-    float e = above / uSurf;
-    float z = 1. / (e + .05);
-    vec2 w = vec2((q.x - uView.x * .5) / uSurf * z * .75, z * 1.35);
-    float c1 = caustic(w * .32 + vec2(t * .006, -t * .012), t * .45 + 23.);
-    float c2 = fbm(w * .9 + vec2(t * .05, t * .03));
-    float glare = exp(-length((q - vec2(sun.x, 0.)) / vec2(uView.x * .5, uView.y * .55)));
-    float light = (.1 + 1.15 * c1 + .3 * c2) * (.2 + .8 * smoothstep(0., .95, e)) * (.35 + 1.1 * glare);
-    col += vec3(.52, .78, .80) * light * smoothstep(0., .3, e) * .6;
+  float dist = 60.;
+  vec3 hit = vec3(0.);
+  vec3 col = fogc;
+  if (rd.y > 0.) {
+    // the underside of the surface: through it, the sky (Snell's window); beyond its edge, a mirror of the deep
+    dist = (0. - uCamY) / rd.y;
+    vec3 P = ro + rd * dist;
+    vec3 N = surfNormal(P.xz, t);
+    vec3 r = refract(rd, -N, 1.333);
+    vec3 surf;
+    if (dot(r, r) < .01) {
+      surf = SCAT * .35 * (.6 + .4 * noise(P.xz * 2. + t));      // total internal reflection: the dark water below
+    } else {
+      float sky = .55 + .45 * r.y;
+      float lens = caustic(P.xz * .42, t * .6 + 23.) + .5 * caustic(P.xz * .9 + .3, t * .8 + 7.);   // the waves focusing the sky's light
+      surf = vec3(.62, .86, .92) * sky * (.32 + 1.5 * lens) + vec3(1., .95, .85) * pow(max(dot(r, normalize(SUN)), 0.), 40.) * 6.;
+      surf *= smoothstep(.0, .3, r.y);
+    }
+    float through = 1. - exp(-dist * .02);
+    col = mix(surf * exp(-ABS * dist), fogc, clamp(1. - exp(-dist * .085), 0., 1.));
+  } else {
+    // the sea floor: rippled sand under a net of moving light
+    float df = (-uFloor - uCamY) / rd.y;
+    if (df > 0. && df < 70.) {
+      dist = df;
+      vec3 P = ro + rd * df;
+      vec2 s = P.xz;
+      float n = noise(s * .35) * .6 + noise(s * 1.1) * .3;
+      float ph = s.y * 2.6 + s.x * .5 + n * 5.;
+      float face = .5 + .5 * cos(ph - .8);
+      vec3 sand = mix(vec3(.36, .36, .30), vec3(.74, .70, .58), .35 + .45 * face + .2 * noise(s * 9.));
+      vec2 sp2 = s + sunUW.xz / sunUW.y * uFloor;                  // where its light came through the surface
+      float c = caustic(sp2 * .16, t * .5 + 11.) * 1.3 + caustic(sp2 * .29 + .37, t * .62 + 41.) * .5;
+      float light = exp(-.04 * uFloor) * (.4 + 2.4 * c * exp(-df * .03));
+      vec3 lit = sand * light * exp(-ABS * uFloor * .55);
+      col = mix(lit * exp(-ABS * df), fogc, clamp(1. - exp(-df * .06), 0., 1.));
+    }
   }
 
-  // the sea floor: light netted over the sand by the waves far above, lost in the water further off
-  float below = q.y - uFloor;
-  if (below > 0.) {
-    float e = below / uFloorH;
-    float z = 1. / (e + .06);
-    vec2 g = vec2((q.x - uView.x * .5) / uFloorH * z * .6, z * 1.3);
-    float far = exp(-z * .16);                              // further off, the light blurs into the water
-    float c1 = caustic(g * .42 + vec2(t * .004, t * .003), t * .5 + 11.);
-    float c2 = caustic(g * .8 + vec2(.37, t * .006), t * .62 + 41.);
-    float lit = .55 + .45 * exp(-max(py, 0.) / 6000.);
-    vec3 ground = mix(vec3(.026, .078, .092), vec3(.12, .225, .245), .35 + .35 * fbm(g * .5));
-    ground += vec3(.42, .72, .72) * (1.25 * c1 + .55 * c2) * far;
-    col = mix(col, ground * lit, smoothstep(0., .3, e) * (.5 + .4 * far));
-  }
+  // shafts of light fanning down from the sun's place on the surface, swaying as the waves above move
+  vec3 sl = vec3(dot(sunUW, rt), dot(sunUW, up), dot(sunUW, fw));
+  vec2 ss = sl.xy / max(sl.z, .05) * 1.55;
+  vec2 dv = uv - ss;
+  float ang = atan(dv.x, -dv.y) + .03 * sin(t * .23) + .02 * sin(t * .14 + 1.7);
+  float r1 = noise(vec2(ang * 22. + t * .06, t * .08)), r2 = noise(vec2(ang * 57. - t * .05, 4.1 + t * .12));
+  float shaft = pow(r1 * .62 + r2 * .38, 3.) * (.35 + noise(vec2(ang * 6. + 2., t * .05)));
+  float reach = exp(-length(dv) * .55) * smoothstep(-.2, .5, dv.y < 0. ? 1. : 0.) * exp(-ABS.g * depth * 1.2);
+  col += vec3(.42, .80, .80) * shaft * reach * .55 * (rd.y > 0. ? smoothstep(.0, .12, dist * .02) + .25 : 1.);
 
-  col += ring * .012;
-  vec2 uv = q / uView;
-  col *= .8 + .2 * (1. - smoothstep(.2, 1.2, length((uv - vec2(.58, .32)) * vec2(1., .85))));
+  // a camera, not an eye: a gentle vignette, then tone and grain
+  col *= 1. - .22 * dot(uv * .5, uv * .5);
+  col = 1. - exp(-col * 1.25);
+  col = pow(col, vec3(1. / 2.2));
   col += (hash(gl_FragCoord.xy + fract(t) * 91.) - .5) / 255.;
   gl_FragColor = vec4(col, 1.);
 }`;
@@ -178,13 +198,13 @@ function water() {
   gl.enableVertexAttribArray(at);
   gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
   const U = {};
-  for (const k of ['uRes', 'uView', 'uT', 'uY', 'uSurf', 'uFloor', 'uFloorH', 'uRip']) U[k] = gl.getUniformLocation(prog, k);
+  for (const k of ['uRes', 'uT', 'uCamY', 'uPitch', 'uYaw', 'uFloor', 'uQ', 'uRip']) U[k] = gl.getUniformLocation(prog, k);
   document.body.prepend(cv);
   document.documentElement.classList.add('gl');
 
   const phone = coarse(), calm = still();
   const scale = phone ? .4 : .5;                            // soft water needs few pixels: drawn small, stretched
-  let W = 0, H = 0, footTop = Infinity, raf = 0, last = 0, lost = false;
+  let W = 0, H = 0, raf = 0, last = 0, lost = false, deep = 0, yaw = 0, aim = 0;
   const rip = new Float32Array(16);
   let ri = 0, lx = -1e4, ly = -1e4, lt = 0;
   const now = () => (Date.now() / 1000) % 1800;            // the same water at the same moment on every page
@@ -192,24 +212,24 @@ function water() {
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.max(2, Math.round(W * scale)); cv.height = Math.max(2, Math.round(H * scale));
     gl.viewport(0, 0, cv.width, cv.height);
-    measure();
   };
-  // where the footer starts, down the page: the floor rises in above it
-  const measure = () => {
-    const f = document.querySelector('.foot');
-    footTop = f ? f.getBoundingClientRect().top + window.scrollY : Infinity;
+  const scrolled = () => {
+    const max = document.documentElement.scrollHeight - innerHeight;
+    return max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
   };
   const draw = () => {
     if (lost) return;
-    const y = window.scrollY;
-    const rise = Math.min(420, Math.max(240, H * .42));
+    // the dive: from just under the surface looking up (top of the page) down to just over the sea floor looking
+    // down (the footer); eased, so a jump glides
+    const p = deep += (scrolled() - deep) * (calm ? 1 : .1);
+    yaw += (aim - yaw) * .05;
     gl.uniform2f(U.uRes, cv.width, cv.height);
-    gl.uniform2f(U.uView, W, H);
     gl.uniform1f(U.uT, calm ? 200 : now());
-    gl.uniform1f(U.uY, y);
-    gl.uniform1f(U.uSurf, Math.min(560, Math.max(330, H * .52)));
-    gl.uniform1f(U.uFloor, Math.min(1e5, footTop - y - rise + 70));
-    gl.uniform1f(U.uFloorH, rise);
+    gl.uniform1f(U.uCamY, -(2.8 + p * (FLOOR_M - 5.8)));
+    gl.uniform1f(U.uPitch, .3 - p * .62);
+    gl.uniform1f(U.uYaw, yaw);
+    gl.uniform1f(U.uFloor, FLOOR_M);
+    gl.uniform1f(U.uQ, phone ? 0 : 1);
     gl.uniform4fv(U.uRip, rip);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
@@ -219,17 +239,17 @@ function water() {
     last = t;
     draw();
   };
-  const ripple = (x, y, s) => { rip.set([x, y, now(), s], (ri++ % 4) * 4); };
+  const ripple = (x, y, s) => { rip.set([x * scale, y * scale, now(), s], (ri++ % 4) * 4); };
   size();
   window.addEventListener('resize', () => { size(); if (calm) draw(); });
-  if ('ResizeObserver' in window) new ResizeObserver(() => { measure(); if (calm) draw(); }).observe(document.body);
-  document.addEventListener('reset:page', () => { measure(); if (calm) draw(); });
+  document.addEventListener('reset:page', () => { if (calm) draw(); });
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); cv.remove(); document.documentElement.classList.replace('gl', 'no-gl'); });
   if (calm) { window.addEventListener('scroll', draw, { passive: true }); draw(); return true; }
   // the pointer stirs the water: a ripple every few steps it moves, a bigger one where it presses
   window.addEventListener('pointermove', e => {
     const t = performance.now(), dx = e.clientX - lx, dy = e.clientY - ly;
     if (t - lt < 110 || dx * dx + dy * dy < 900) return;
+    aim = (e.clientX / innerWidth - .5) * .05;            // and turns the view a touch
     lt = t; lx = e.clientX; ly = e.clientY;
     ripple(e.clientX, e.clientY, Math.min(1, Math.sqrt(dx * dx + dy * dy) / 140) * .8);
   }, { passive: true });
