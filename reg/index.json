@@ -1,6 +1,25 @@
 {
  "coins": [
   {
+   "mint": "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY",
+   "pool": "2L1qw3BPUp1ccAWZ8Z1FQBUEcyW5LFhegUyZ6ENGMwcz",
+   "config": "BwpE8UrkgAg9Ees1E34tx1KGqZHCXEYdVBPZv43oX38e",
+   "mode": "stake",
+   "feeBps": 100,
+   "barUsd": 250,
+   "windowH": 24,
+   "startUsd": 5000,
+   "startMcapSol": 84,
+   "createdAt": 1796715584417,
+   "dev": "ALe8NAmXrvDZRR93UPx52UxpH3GcbuGrtkAJCwhXznXT",
+   "feeWallet": "ALe8NAmXrvDZRR93UPx52UxpH3GcbuGrtkAJCwhXznXT",
+   "name": "abc",
+   "symbol": "ABC",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@98cc3147cff3d89754faa4160e0ff46ce46321ac/coins/1796715577585-1960b9.jpg",
+   "links": {},
+   "block0PartnerLamports": "0"
+  },
+  {
    "mint": "6XMvsJkbt9g56sBMg7QcEmGi8TtGcuNNYbjFUx9PLQ6V",
    "pool": "E9c5drRsfUytndw2xjuBwxe1idkfD1FGeMxucTbcKF5j",
    "config": "8DhgHffvZvfiLhcVxEoKyobWNi71NcNrCZKYQvodHj36",
