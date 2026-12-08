@@ -169,6 +169,29 @@ export async function dexStats(mints, fetchImpl = fetch) {
   return out;
 }
 
+/* One coin's market from DexScreener's public API: the deepest Solana pool's price, market cap, liquidity and 24h change,
+   the 24h volume of all its pools, where it trades, when its first pool opened, and the name, ticker, picture and links
+   DexScreener has. null when no pool trades it. */
+export async function dexToken(mint, fetchImpl = fetch) {
+  const j = await fetchImpl(`https://api.dexscreener.com/latest/dex/tokens/${mint}`).then(r => r.json());
+  const ps = ((j && j.pairs) || []).filter(p => p && p.chainId === 'solana' && p.baseToken && p.baseToken.address === mint);
+  if (!ps.length) return null;
+  ps.sort((a, b) => ((b.liquidity && b.liquidity.usd) || 0) - ((a.liquidity && a.liquidity.usd) || 0));
+  const p = ps[0], info = ps.map(x => x.info).find(Boolean) || {};
+  const https = u => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : null);
+  const social = t => https(((info.socials || []).find(s => s && s.type === t) || {}).url);
+  const opened = Math.min(...ps.map(x => Number(x.pairCreatedAt) || Infinity));
+  const ch = p.priceChange && Number(p.priceChange.h24);
+  return {
+    priceUsd: Number(p.priceUsd) || null, mcapUsd: Number(p.marketCap || p.fdv) || null,
+    liqUsd: Number(p.liquidity && p.liquidity.usd) || null, change24: Number.isFinite(ch) ? ch : null,
+    vol24Usd: ps.reduce((a, x) => a + (Number(x.volume && x.volume.h24) || 0), 0),
+    dexId: String(p.dexId || ''), pair: String(p.pairAddress || ''), openedAt: Number.isFinite(opened) ? opened : null,
+    name: String(p.baseToken.name || ''), symbol: String(p.baseToken.symbol || ''), image: https(info.imageUrl),
+    links: { x: social('twitter'), tg: social('telegram'), web: https(((info.websites || [])[0] || {}).url) },
+  };
+}
+
 /* The dev claims the coin's trading fees (paid in SOL). Same call reset's server makes for the block0 tax. */
 export async function buildClaim({ d, BN, w3, conn, wallet, pool, lamports }) {
   const client = new d.DynamicBondingCurveClient(conn, 'confirmed');

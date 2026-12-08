@@ -59,14 +59,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 28px; }
 
 /* ---------- the dive: light from the surface, marine snow, the depth gauge ---------- */
-/* the sea-floor map (js/sea.js adds it): a trench's depth contours, faint, behind the top and the bottom of the page.
-   The top one drifts slower than the page as you scroll. */
-.sea { position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; }
-.seafloor { position: absolute; left: 0; top: 0; width: 100%; height: 1500px; will-change: transform;
-  background: url(contours.svg) center top / max(1600px, 100%) auto no-repeat;
-  -webkit-mask-image: linear-gradient(#000 0 45%, transparent 96%); mask-image: linear-gradient(#000 0 45%, transparent 96%); }
-.seafloor.low { top: auto; bottom: 0; height: 1100px; transform: scaleY(-1); opacity: .75; will-change: auto;
-  -webkit-mask-image: linear-gradient(#000 0 35%, transparent 92%); mask-image: linear-gradient(#000 0 35%, transparent 92%); }
+/* the water (js/sea.js draws it with WebGL): fixed behind the page, under the marine snow. Without WebGL the body's
+   gradient above shows instead. */
+.water { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; }
 .snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
 /* the depth gauge (Home and How it works): metres and the zone you're in; the footer is the trench floor */
 .gauge { position: fixed; right: 18px; bottom: 18px; z-index: 25; will-change: transform; display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 10px;
@@ -117,13 +112,20 @@ button, input, textarea, select { font: inherit; color: inherit; }
 /* Moving between pages: the menu stays where it is and the page under it crossfades (in browsers that can) */
 @view-transition { navigation: auto; }
 .top .pill { view-transition-name: top; }
+/* a page swapped in without a reload (js/nav.js): its content settles in; a thin line at the top if it takes a moment */
+main.arrive { animation: arrive .24s ease-out both; }
+@keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
+main[tabindex="-1"]:focus { outline: none; }
+html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top: 0; height: 2px; width: 100%; background: linear-gradient(90deg, transparent, var(--light), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: busy 1s linear infinite; }
+@keyframes busy { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+@media (prefers-reduced-motion: reduce) { main.arrive { animation: none; } html.nav-busy::before { animation: none; background: var(--light); opacity: .5; } }
 ::view-transition-group(*) { animation-duration: .18s; }
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 .pill { max-width: 1040px; margin: 0 auto; height: 58px; display: flex; align-items: center; gap: 4px; padding: 0 9px 0 14px; border-radius: 14px;
   background: rgba(5,22,28,.74); -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%); border: 1px solid var(--line); box-shadow: 0 14px 40px -18px rgba(0,0,0,.7); }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; margin-right: auto; }
 .logo-ico { width: 30px; height: 30px; flex: none; background: url(icon.svg) center/contain no-repeat;
-  filter: drop-shadow(0 0 5px rgba(143,215,240,.75)) drop-shadow(0 0 14px rgba(143,215,240,.35)); }
+  filter: drop-shadow(0 0 5px rgba(120,232,224,.7)) drop-shadow(0 0 14px rgba(70,206,200,.32)); }
 .wordmark { font: 700 22px/1 "Flap", "Arial Narrow", sans-serif; letter-spacing: .2em; color: var(--flap); padding-top: 2px; }
 .pill nav { display: flex; align-items: center; gap: 2px; }
 .pill nav a { position: relative; text-decoration: none; padding: 10px 12px; font: 400 12px/1 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--ink2); white-space: nowrap; }
@@ -175,9 +177,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 28px; }
 .house { display: inline-flex; align-items: center; gap: 12px; margin-top: 22px; padding: 7px; border-radius: 12px; background: var(--card); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line2); max-width: 100%; }
 .house .coin-ico { width: 38px; height: 38px; border-radius: 8px; background: var(--tile) url(icon.svg) center/72% no-repeat; flex: none; overflow: hidden; }
-.house .coin-ico.has { background-size: cover; }
+.house .coin-ico.has { background-size: cover, 72%; }
 .house-tk { display: inline-flex; align-items: baseline; gap: 3px; min-width: 0; overflow: hidden; padding-right: 2px; }
-.house-tk .dollar { font: 700 22px/1 "Flap", sans-serif; color: var(--amber); }
+.house-tk .dollar { font: 700 22px/1 "Flap", sans-serif; color: var(--flap); }
 .house-tk b { font: 700 22px/1 "Flap", sans-serif; letter-spacing: .14em; color: var(--flap); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .house .chip { margin-left: 4px; border-radius: 8px; font: 400 12px/1 var(--mono); letter-spacing: .04em; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line2); background: var(--tint); font-weight: 500; font-size: 13px; text-decoration: none; cursor: pointer; color: var(--ink); }
@@ -428,6 +430,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .stats > div { padding: 14px 14px 16px 0; }
 .stats > div + div { padding-left: 14px; border-left: 1px solid var(--line); }
 .stats .v { margin-top: 6px; font: 500 24px/1.1 var(--disp); letter-spacing: -.02em; }
+.stats .v.up { color: var(--green); }
+.stats .v.down { color: var(--red); }
 .progress { padding: 16px 0 4px; }
 .progress .row { display: flex; justify-content: space-between; margin-bottom: 8px; }
 .chart { margin: 24px 0 0; border: 1px solid var(--line2); border-radius: 6px; background: var(--card); padding: 14px 18px 8px; }
@@ -450,10 +454,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .pc-plot svg { display: block; }
 .pc-grid { stroke: var(--line); stroke-width: 1; }
 .pc-yl, .pc-xl { fill: var(--mut); font: 400 11px var(--mono); }
-.pc-line { fill: none; stroke: #8FD7F0; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.pc-last { fill: #8FD7F0; stroke: var(--card-s); stroke-width: 2; }
+.pc-line { fill: none; stroke: #7FE0DA; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.pc-last { fill: #7FE0DA; stroke: var(--card-s); stroke-width: 2; }
 .pc-cross { stroke: var(--ink2); stroke-width: 1; stroke-dasharray: 3 3; }
-.pc-dot { fill: var(--ink); stroke: #8FD7F0; stroke-width: 2; }
+.pc-dot { fill: var(--ink); stroke: #7FE0DA; stroke-width: 2; }
 .pc-tip { position: absolute; padding: 6px 9px; border-radius: 6px; background: rgba(2,11,14,.92); border: 1px solid var(--line2); font: 400 12px/1.2 var(--mono); color: var(--ink); white-space: nowrap; pointer-events: none; }
 .pc-msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; font: 400 13px var(--mono); color: var(--mut); pointer-events: none; }
 .coin-body { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 40px; align-items: start; padding: 40px 0 40px; }

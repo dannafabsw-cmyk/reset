@@ -6,8 +6,9 @@ import crypto from 'crypto';
 import { signTicket, readTicket, ticketSecret, verifyWallet, signedPayload, sha256hex, HttpError, route, allowHeaders } from '../api/_lib/http.js';
 import { block0Inflow, block0Shares, buyIntoVault, checkCosign, swapMaxIn, DISC, DBC_ID, decodeMetadata, renameIx, authorityIx, RULES, PUMP_START_SOL, startMcapSolFor, backingUsd, priceSolFromSqrt, cleanReason, onMeteoraDex, ownerShare } from '../api/_lib/core.js';
 import { bestUsd } from '../api/_lib/price.js';
-import { bestPool, toPoints, chartOf, ohlcvUrl, FRAMES } from '../api/_lib/chart.js';
-import { resetKey, isAddress, b58encode, status as setup, gate, envSettings } from '../api/_lib/env.js';
+import { bestPool, toPoints, chartOf, ohlcvUrl, FRAMES, finerFrame } from '../api/_lib/chart.js';
+import { tokenInfo, token2022Meta, metaplexMeta, webUrl, fromDex as dexCard, fromInfo, onCurve, findPda, metadataPda, TOKEN_2022 } from '../api/_lib/token.js';
+import { resetKey, isAddress, b58encode, b58decode, status as setup, gate, envSettings } from '../api/_lib/env.js';
 import { merge } from '../api/_lib/settings.js';
 import { makeSession, validSession, passwordOk, parseWallets } from '../api/admin.js';
 import fs from 'fs';
@@ -285,7 +286,7 @@ test('the coin list, uploads and the RPC pass-through never load the Solana libr
       else assert.ok(['crypto', 'fs', 'path', 'url'].includes(spec), `${path.basename(file)} imports ${spec}`);
     }
   };
-  for (const r of ['coins.js', 'meta.js', 'rpc.js', 'config.js', 'launch.js', 'proposals.js', 'admin.js']) walk(path.join(api, r));
+  for (const r of ['coins.js', 'meta.js', 'rpc.js', 'config.js', 'launch.js', 'proposals.js', 'admin.js', 'token.js', 'chart.js']) walk(path.join(api, r));
   assert.ok(seen.size > 6);
 });
 
@@ -448,4 +449,83 @@ test('the price chart: a coin too new for DexScreener is read on the curve reset
   assert.equal(v.pool, 'CURVE');
   assert.deepEqual(v.points, [[1, 1e-6]]);
   assert.match(urls[0], /\/pools\/CURVE\/ohlcv\/hour\?aggregate=1&limit=168&currency=usd&token=ChartMint4/);
+});
+
+test('the price chart: a young coin is asked for again in finer candles', async () => {
+  assert.equal(finerFrame(FRAMES['1h'], 600), null);                                   // 1-minute candles are the finest
+  assert.deepEqual(finerFrame(FRAMES['24h'], 20 * 60), { timeframe: 'minute', aggregate: 1, limit: 22 });
+  assert.deepEqual(finerFrame(FRAMES['7d'], 5 * 3600), { timeframe: 'minute', aggregate: 5, limit: 62 });
+  assert.deepEqual(finerFrame(FRAMES['7d'], 10 * 3600), { timeframe: 'minute', aggregate: 15, limit: 42 });
+  const M = 'ChartMint5555555555555555555555555555555555';
+  const t0 = 1_800_000_000, urls = [];
+  const coarse = [[t0 - 900, 0, 0, 0, 1e-4, 0], [t0, 0, 0, 0, 1.2e-4, 0]];
+  const fine = Array.from({ length: 20 }, (_, k) => [t0 - 1140 + k * 60, 0, 0, 0, 1e-4 + k * 1e-6, 0]);
+  const v = await chartOf(M, '24h', { now: () => t0 * 1000 + 30_000, get: async () => ({ pairs: [{ chainId: 'solana', pairAddress: 'P', baseToken: { address: M } }] }),
+    getCandles: async url => { urls.push(url); return { status: 200, json: { data: { attributes: { ohlcv_list: /minute\?aggregate=15/.test(url) ? coarse : fine } } } }; } });
+  assert.equal(v.points.length, 20);
+  assert.match(urls[1], /\/ohlcv\/minute\?aggregate=1&limit=\d+&/);
+});
+
+/* ---------- coins reset didn't launch: name, ticker and picture from their metadata ---------- */
+const le16 = n => Uint8Array.of(n & 255, n >> 8);
+const str = t => { const b = new TextEncoder().encode(t); const o = new Uint8Array(4 + b.length); new DataView(o.buffer).setUint32(0, b.length, true); o.set(b, 4); return o; };
+/* a Token-2022 mint account with the metadata-pointer and token-metadata extensions, as pump.fun's newer coins have */
+function mint2022({ name, symbol, uri }) {
+  const meta = cat(new Uint8Array(32), new Uint8Array(32).fill(7), str(name), str(symbol), str(uri), new Uint8Array(4));
+  return cat(new Uint8Array(165), Uint8Array.of(1), le16(18), le16(64), new Uint8Array(64), le16(19), le16(meta.length), meta);
+}
+
+test('Token-2022 and Metaplex metadata are read by hand, and links are made safe', () => {
+  assert.deepEqual(token2022Meta(mint2022({ name: 'BALLHOG', symbol: 'ballhog', uri: 'https://ipfs.io/ipfs/Qm1' })), { name: 'BALLHOG', symbol: 'ballhog', uri: 'https://ipfs.io/ipfs/Qm1' });
+  assert.equal(token2022Meta(new Uint8Array(82)), null);                                // a plain mint: nothing there
+  const md = metadataAccount({ authority: named('a'), mint: named('m'), name: 'Night Train', symbol: 'NIGHT', uri: 'https://x.test/n.json' });
+  assert.deepEqual(metaplexMeta(md), { name: 'Night Train', symbol: 'NIGHT', uri: 'https://x.test/n.json' });
+  assert.equal(webUrl('ipfs://bafy123/img.png'), 'https://ipfs.io/ipfs/bafy123/img.png');
+  assert.equal(webUrl('ar://abc'), 'https://arweave.net/abc');
+  assert.equal(webUrl('http://plain.test/x.png'), null);
+  assert.equal(webUrl('javascript:alert(1)'), null);
+  assert.deepEqual(fromInfo({ image: 'https://i.test/a.png', description: 'hi', twitter: '@ballhogpf', website: 'ballhog.club', telegram: 'https://t.me/bh' }),
+    { image: 'https://i.test/a.png', description: 'hi', links: { x: 'https://x.com/ballhogpf', tg: 'https://t.me/bh', web: 'https://ballhog.club' } });
+});
+
+test('program addresses: points on the curve are told apart, and a PDA is never one', () => {
+  for (let i = 0; i < 20; i++) {                                                        // real ed25519 keys are on the curve
+    const k = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+    assert.equal(onCurve(k), true);
+  }
+  const pda = metadataPda('3fWp9A3QXU5kkCSGPNazezMJ7ze99W15NKTbiST8pump');
+  assert.match(pda, /^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+  assert.equal(onCurve(b58decode(pda)), false);
+  assert.equal(findPda([Buffer.from('x')], 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s'), findPda([Buffer.from('x')], 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s'));
+});
+
+test('a coin reset didn’t launch: its metadata on Solana wins, DexScreener fills the gaps, never an error', async () => {
+  const M = 'TokenMint111111111111111111111111111111111';
+  const calls = [];
+  const rpc = async (method, params) => {
+    calls.push(method);
+    if (method === 'getAsset') throw new Error('RPC getAsset: Method not found');      // the free RPC has no getAsset
+    if (method === 'getAccountInfo' && params[0] === M) return { value: { owner: TOKEN_2022, data: [Buffer.from(mint2022({ name: 'BALLHOG', symbol: 'ballhog', uri: 'https://ipfs.io/ipfs/Qm1' })).toString('base64'), 'base64'] } };
+    return { value: null };
+  };
+  const dex = { pairs: [{ chainId: 'solana', pairAddress: 'P', baseToken: { address: M, name: 'Ballhog (dex)', symbol: 'BH' }, liquidity: { usd: 5 },
+    info: { imageUrl: 'https://cdn.dexscreener.com/img.png', socials: [{ type: 'twitter', url: 'https://x.com/Ballhogpf' }] } }] };
+  const get = async url => (url.startsWith('https://api.dexscreener.com/') ? dex : url === 'https://ipfs.io/ipfs/Qm1' ? { image: 'https://ipfs.io/ipfs/img', description: 'a ball hog', telegram: 'bhtg' } : null);
+  const v = await tokenInfo(M, { rpc, get });
+  assert.deepEqual(v, { mint: M, name: 'BALLHOG', symbol: 'ballhog', image: 'https://cdn.dexscreener.com/img.png', description: 'a ball hog',
+    links: { x: 'https://x.com/Ballhogpf', web: null, tg: 'https://t.me/bhtg' } });
+  assert.deepEqual(calls, ['getAsset', 'getAccountInfo']);
+  // remembered: no second lookup
+  await tokenInfo(M, { rpc, get });
+  assert.equal(calls.length, 2);
+  // nothing anywhere: null, quickly, without throwing
+  const none = await tokenInfo('NoSuchMint11111111111111111111111111111111', { rpc: async () => { throw new Error('down'); }, get: async () => { throw new Error('down'); } });
+  assert.equal(none, null);
+  // a classic coin: Metaplex metadata at its program address
+  const N = named('a classic coin').toBase58();
+  const md = metadataAccount({ authority: named('a'), mint: named('m'), name: 'Old Coin', symbol: 'OLD', uri: '' });
+  const v2 = await tokenInfo(N, { get: async () => null, rpc: async (method, params) => (method === 'getAccountInfo' && params[0] === metadataPda(N) ? { value: { owner: 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s', data: [Buffer.from(md).toString('base64'), 'base64'] } } : method === 'getAccountInfo' ? { value: { owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: ['', 'base64'] } } : null) });
+  assert.equal(v2.name, 'Old Coin');
+  assert.equal(v2.symbol, 'OLD');
+  assert.deepEqual(dexCard(dex, M).links, { x: 'https://x.com/Ballhogpf', tg: null, web: null });
 });

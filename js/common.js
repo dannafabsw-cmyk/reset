@@ -2,6 +2,7 @@
 import CONFIG from './config.js';
 import { mountFlaps } from './flap.js';
 import { dive } from './sea.js';
+import { startNav, navigate as goTo } from './nav.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
 
@@ -11,6 +12,18 @@ export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const PREVIEW = !!CONFIG.preview;
 export const S = { w3: null, d: null, BN: null, conn: null, provider: null, wallet: null, cfg: null };
 const listeners = new Set();
+/* what belongs to the page on screen, undone when another page is swapped in (js/nav.js): its wallet listeners and
+   anything it asked to have cleaned up */
+let pageListeners = [], pageLeave = [];
+export const onLeave = fn => { pageLeave.push(fn); };
+function leavePage() {
+  for (const cb of pageListeners) listeners.delete(cb);
+  for (const fn of pageLeave) { try { fn(); } catch (e) { console.error(e); } }
+  pageListeners = []; pageLeave = [];
+  if (!PREVIEW) note('');
+}
+/* go to another of reset's pages: swapped in place when possible */
+export const navigate = href => goTo(href);
 
 /* ---------- small helpers ---------- */
 export function el(tag, props = {}, ...kids) {
@@ -85,17 +98,30 @@ export function friendly(e) {
 }
 
 /* ---------- our API ---------- */
-export async function api(path, body) {
+async function call(path, body) {
   const f = T.fetch || fetch;
   const r = await f(CONFIG.api + path, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const err = new Error(j.error || `The server said no (${r.status}).`); err.status = r.status; throw err; }
   return j;
 }
-let cfgP = null;
+/* Answers to reads are kept for 20 seconds, so going back to a page you just saw (or one fetched ahead while the
+   pointer rested on its link) fills in at once. Anything sent clears them, as it may change what pages show. */
+const reads = new Map();
+const copy = j => (typeof structuredClone === 'function' ? structuredClone(j) : JSON.parse(JSON.stringify(j)));
+export function api(path, body) {
+  if (body !== undefined) { reads.clear(); return call(path, body); }
+  const c = reads.get(path);
+  if (c && Date.now() - c.at < 20_000) return c.p.then(copy);
+  const p = call(path);
+  reads.set(path, { at: Date.now(), p });
+  p.catch(() => { if (reads.get(path) && reads.get(path).p === p) reads.delete(path); });
+  return p.then(copy);
+}
+let cfgP = null, cfgAt = 0;
 export function siteConfig() {
   if (PREVIEW) return Promise.reject(new Error('The design preview has no server.'));
-  if (!cfgP) cfgP = api('/api/config').then(c => (S.cfg = c)).catch(e => { cfgP = null; throw e; });
+  if (!cfgP || Date.now() - cfgAt > 60_000) { cfgAt = Date.now(); cfgP = api('/api/config').then(c => (S.cfg = c)).catch(e => { cfgP = null; throw e; }); }
   return cfgP;
 }
 
@@ -160,7 +186,7 @@ function provider() {
   const w = window;
   return (w.phantom && w.phantom.solana) || (w.solflare && w.solflare.isSolflare && w.solflare) || (w.backpack && w.backpack.solana) || (w.solana && w.solana.connect ? w.solana : null);
 }
-export const onWallet = cb => { listeners.add(cb); if (S.wallet) cb(S.wallet); };
+export const onWallet = cb => { listeners.add(cb); pageListeners.push(cb); if (S.wallet) cb(S.wallet); };
 function emit() { for (const cb of listeners) { try { cb(S.wallet); } catch (e) { console.error(e); } } }
 
 /* The wallet button remembers what it showed (for this tab only), so the next page shows it straight away instead of
@@ -203,8 +229,9 @@ export async function connect({ quiet = false } = {}) {
 
 /* The $RESET link in the menu opens $RESET's page here (our own chart) once its CA is set in the admin panel. */
 function houseLinks() {
-  const as = $$('a[data-house]');
+  const as = $$('a[data-house]:not([data-ready])');
   if (!as.length) return;
+  for (const a of as) a.dataset.ready = '';
   const soon = e => { e.preventDefault(); note('**$RESET isn’t live yet.** Its chart opens here the moment it launches.'); };
   for (const a of as) a.addEventListener('click', soon);
   if (PREVIEW) return;
@@ -225,19 +252,36 @@ export function note(text) {
   }
 }
 
+/* Every page's script starts with this. The first time it sets up what lives across pages (the menu, the wallet, the
+   water, page switching); after a switch it only does what's new on the page. */
+let started = false;
 export function initPage() {
-  for (const r of $$('.top, .foot')) mountFlaps(r, { animate: false });
   houseLinks();
   dive(document.body.dataset.page);
+  if (started) { if (PREVIEW) previewNote(); return; }
+  started = true;
+  for (const r of $$('.top, .foot')) mountFlaps(r, { animate: false });
+  startNav({ leave: leavePage, warm });
   const b = $('#wallet');
   if (b) b.addEventListener('click', () => {
     if (S.wallet && S.provider && S.provider.disconnect) { S.provider.disconnect().catch(() => {}); S.wallet = null; paintWallet(); emit(); return; }
     connect().catch(e => note(friendly(e)));
   });
-  if (PREVIEW) note(`**Design preview.** The coins${CONFIG.exampleSolUsd ? ` and SOL’s price ($${CONFIG.exampleSolUsd})` : ''} here are examples, and launching and wallets are off.`);
+  if (PREVIEW) previewNote();
   else {
     const was = recall();
     if (b && was) { b.textContent = was; b.classList.add('on'); }
     connect({ quiet: true }).then(w => { if (!w) paintWallet(); }, () => paintWallet());
   }
+}
+
+const previewNote = () => note(`**Design preview.** The coins${CONFIG.exampleSolUsd ? ` and SOL’s price ($${CONFIG.exampleSolUsd})` : ''} here are examples, and launching and wallets are off.`);
+
+/* a head start on the data a page shows, while the pointer rests on a link to it */
+function warm(u) {
+  if (PREVIEW) return;
+  const file = u.pathname.replace(/^.*\//, ''), m = u.searchParams.get('m');
+  siteConfig().catch(() => {});
+  if (file === 'explore.html' || file === '' || file === 'index.html') api('/api/coins').catch(() => {});
+  if (file === 'coin.html' && m && isAddr(m)) api('/api/coins?m=' + encodeURIComponent(m)).catch(() => {});
 }

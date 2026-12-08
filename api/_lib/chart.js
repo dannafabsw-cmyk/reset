@@ -50,6 +50,18 @@ export function toPoints(j) {
     .sort((a, b) => a[0] - b[0]);
 }
 
+/* A young coin has only a few candles in a range (a 20-minute-old coin has two 15-minute candles in "24h"), so its line
+   would be a straight stroke. Then the same stretch is asked for again in finer candles: the coarsest size that still
+   gives about 24 points, or 1-minute candles. */
+const SIZES = [{ timeframe: 'minute', aggregate: 1, s: 60 }, { timeframe: 'minute', aggregate: 5, s: 300 }, { timeframe: 'minute', aggregate: 15, s: 900 }, { timeframe: 'hour', aggregate: 1, s: 3600 }];
+const stepOf = f => (f.timeframe === 'hour' ? 3600 : f.timeframe === 'day' ? 86400 : 60) * f.aggregate;
+export function finerFrame(f, ageS) {
+  const finer = SIZES.filter(x => x.s < stepOf(f));
+  if (!finer.length) return null;
+  const pick = finer.filter(x => ageS / x.s >= 24).pop() || finer[0];
+  return { timeframe: pick.timeframe, aggregate: pick.aggregate, limit: Math.min(1000, Math.ceil(ageS / pick.s) + 2) };
+}
+
 const pools = new Map();                                    // mint → { at, v }
 const series = new Map();                                   // mint:range → { at, v }
 const POOL_MS = 10 * 60_000, MISS_MS = 60_000, KEEP_MS = 2 * 60_000, STALE_MS = 60 * 60_000, MAX = 2000;
@@ -79,7 +91,15 @@ export async function chartOf(mint, range, { launchedPool = null, get = getJson,
   let got = null;
   try { got = await getCandles(ohlcvUrl(pool, mint, f)); } catch { /* counts as busy */ }
   const { status = 0, json = null } = got || {};
-  const points = toPoints(json);
+  let points = toPoints(json);
+  if (points && points.length && points.length < 12) {
+    const fine = finerFrame(f, now() / 1000 - points[0][0] + stepOf(f));
+    if (fine) {
+      let more = null;
+      try { more = toPoints(((await getCandles(ohlcvUrl(pool, mint, fine))) || {}).json); } catch { /* keep the coarse ones */ }
+      if (more && more.length > points.length) points = more;
+    }
+  }
   if (!points) {
     if (status === 404) return { points: [], range, pool, reason: 'No trades yet.' };        // a pool nobody follows yet
     if (c && now() - c.at < STALE_MS) return c.v;           // busy or down: the last answer, if it's recent enough

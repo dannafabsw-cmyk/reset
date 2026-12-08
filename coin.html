@@ -45,11 +45,11 @@
   <section class="stats" aria-label="Market">
     <div><div class="lbl">Market cap</div><div class="v" id="mcap">—</div></div>
     <div><div class="lbl">Price</div><div class="v" id="price">—</div></div>
-    <div><div class="lbl">Raised</div><div class="v" id="raised">—</div></div>
-    <div><div class="lbl">Trading fee</div><div class="v" id="fee">—</div></div>
-    <div><div class="lbl">Changed by</div><div class="v" id="modeV">—</div></div>
+    <div><div class="lbl" id="raisedL">Raised</div><div class="v" id="raised">—</div></div>
+    <div><div class="lbl" id="feeL">Trading fee</div><div class="v" id="fee">—</div></div>
+    <div><div class="lbl" id="modeL">Changed by</div><div class="v" id="modeV">—</div></div>
   </section>
-  <section class="progress" aria-label="Bonding curve">
+  <section class="progress" id="curve" aria-label="Bonding curve">
     <div class="row"><span class="lbl ink">Bonding curve</span><span class="lbl ink" id="curveV">—</span></div>
     <div class="bar"><i id="curveBar"></i></div>
     <div class="row foot-row"><span class="lbl" id="curveL"></span><span class="lbl" id="curveR"></span></div>
@@ -62,7 +62,7 @@
     <div class="side">
       <section class="panel" id="claim" aria-labelledby="cH" hidden></section>
       <section class="panel" id="pay" aria-labelledby="pH" hidden></section>
-      <section class="panel" aria-labelledby="hH"><h3 class="lbl ink" id="hH">History</h3><ul class="hist" id="hist"></ul></section>
+      <section class="panel" id="histP" aria-labelledby="hH"><h3 class="lbl ink" id="hH">History</h3><ul class="hist" id="hist"></ul></section>
       <section class="panel" aria-labelledby="oH"><h3 class="lbl ink" id="oH">On-chain</h3><div class="rec" id="addr"></div></section>
       <section class="panel" aria-labelledby="lH"><h3 class="lbl ink" id="lH">Markets and links</h3><div class="mk" id="links"></div></section>
     </div>
@@ -78,7 +78,6 @@
   </div>
 </div></footer>
 
-<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 <script type="module" src="js/coin.js"></script>
 </body>
 </html>

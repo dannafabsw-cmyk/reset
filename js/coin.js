@@ -14,17 +14,20 @@ import { mountChart, exampleSeries } from './chart.js';
 
 initPage();
 const MINT = qs('m') || qs('mint') || decodeURIComponent(location.hash.slice(1)) || '';
-const C = { coin: null, meta: null, info: {}, pool: null, dex: null, usd: null, props: null, payouts: null, house: false };
+const C = { coin: null, meta: null, info: {}, pool: null, dex: null, usd: null, props: null, payouts: null, house: false, outside: false, named: false };
 
 /* ---------- load ---------- */
 async function load() {
   if (PREVIEW) {
     const d = DEMO.find(c => c.mint === MINT) || DEMO[0];
     C.coin = { ...d };
+    C.named = true;
     C.props = { barUsd: d.barUsd, windowH: d.windowH, dev: d.dev, proposals: d.proposals || [] };
     return render();
   }
   if (!isAddr(MINT)) { $('#name').textContent = 'No coin picked'; return note('Open a coin from **Explore**.'); }
+  const f = T.fetch || fetch;
+  const dexP = SOL.dexToken(MINT, f).catch(() => null);    // the market, for every coin, started first
   try {
     const reg = () => api('/api/coins?m=' + encodeURIComponent(MINT)).catch(e => { if (e.status === 404) return { coin: null }; throw e; });
     let j = await reg();
@@ -32,27 +35,56 @@ async function load() {
     if (!j.coin) {
       const tk = SOL.ticketFor(MINT);
       if (tk && tk.ticket) { if (await finishLaunch(tk)) j = await reg(); }
-      else if (!C.house) note('This coin wasn’t launched on reset, so only its on-chain info shows here.');
+      else if (!C.house) note('This coin wasn’t launched on reset, so only its market and on-chain info show here.');
     }
     C.coin = j.coin || { mint: MINT, history: [] };
     C.coin.history = j.history || C.coin.history || [];
     C.payouts = j.payouts || null;
+    C.outside = !j.coin;
+    C.named = !C.outside;
     render();
+    const market = dexP.then(x => { C.dex = x; if (C.outside) fromDex(x); render(); });
+    if (C.outside) {
+      // a coin reset didn't launch (pump.fun's included): who it is comes from the server, which reads its metadata on
+      // Solana whatever kind of token it is, and from DexScreener
+      await Promise.all([market, api('/api/token?m=' + encodeURIComponent(MINT)).then(fromToken).catch(() => {})]);
+      C.named = true;
+      return render();
+    }
     await libs();
-    const f = T.fetch || fetch;
-    const [meta, pools, usd, dex] = await Promise.all([
+    const [meta, pools, usd] = await Promise.all([
       SOL.readCoin(S.w3, S.conn, MINT),
       C.coin.pool ? SOL.readPools(S.d, S.conn, [C.coin.pool]) : Promise.resolve(new Map()),
       SOL.solUsd(f),
-      SOL.dexStats([MINT], f).catch(() => new Map()),
     ]);
-    C.meta = meta; C.pool = pools.get(C.coin.pool) || null; C.usd = usd; C.dex = dex.get(MINT) || null;
+    C.meta = meta; C.pool = pools.get(C.coin.pool) || null; C.usd = usd;
     if (meta) { C.coin.name = meta.name; C.coin.symbol = meta.symbol; C.coin.uri = meta.uri; C.info = await SOL.fetchInfo(meta.uri, f); }
     if (typeof C.info.image === 'string') C.coin.image = C.info.image;
     if (typeof C.info.description === 'string') C.coin.description = C.info.description;
     if (C.coin.mode === 'stake') C.props = await api('/api/proposals?m=' + encodeURIComponent(MINT)).catch(() => ({ proposals: [] }));
+    await market;
     render();
   } catch (e) { console.error(e); note(`**Couldn’t load this coin.** ${friendly(e)}`); }
+}
+
+/* who a coin reset didn't launch is: the server's answer wins for the name and ticker (it reads them on Solana), and
+   DexScreener's fills whatever is still missing */
+function fromToken(t) {
+  if (!t) return;
+  const c = C.coin;
+  if (t.name) c.name = t.name;
+  if (t.symbol) c.symbol = t.symbol;
+  if (t.image) c.image = t.image;
+  if (t.description) c.description = t.description;
+  c.links = { ...(c.links || {}) };
+  for (const k of ['x', 'web', 'tg']) if (t.links && t.links[k]) c.links[k] = t.links[k];
+}
+function fromDex(x) {
+  if (!x) return;
+  const c = C.coin;
+  c.name = c.name || x.name; c.symbol = c.symbol || x.symbol; c.image = c.image || x.image;
+  c.links = { ...(c.links || {}) };
+  for (const k of ['x', 'web', 'tg']) if (!c.links[k] && x.links[k]) c.links[k] = x.links[k];
 }
 
 /* the launch landed but this browser never finished it: take the block0 tax and hand the fees over now */
@@ -79,14 +111,18 @@ function render() {
   document.title = `reset · $${c.symbol || '…'}`;
   $('#crumbT').textContent = c.symbol ? '$' + c.symbol : 'coin';
   setFlap($('#flap'), c.symbol || '', { min: 4 });
-  $('#name').textContent = c.name || 'Unnamed coin';
+  $('#name').textContent = c.name || (C.named ? 'Unnamed coin' : 'Loading…');
   $('#img').style.cssText = bg(c.image);
-  const grad = isGrad();
-  $('#statusL').replaceChildren(el('span', { class: 'sq' + (grad ? ' ink' : ' green') }), grad ? 'Graduated' : C.pool || PREVIEW ? 'Bonding' : 'On Solana');
+  const grad = isGrad(), out = C.outside, x = C.dex;
+  // a coin reset didn't launch says where it trades (DexScreener's deepest pool)
+  const bonding = out ? !!x && x.dexId === 'pumpfun' : !grad && !!(C.pool || PREVIEW);
+  $('#statusL').replaceChildren(el('span', { class: 'sq' + (bonding ? ' green' : ' ink') }),
+    out ? (x && DEXES[x.dexId]) || 'On Solana' : grad ? 'Graduated' : C.pool || PREVIEW ? 'Bonding' : 'On Solana');
   const renames = Math.max(0, (c.history || []).length - 1);
+  const born = c.createdAt || (out && x && x.openedAt);
   $('#meta').textContent = [
     c.mode ? null : C.house ? 'reset’s own coin' : 'Not on reset',
-    c.createdAt ? `Launched ${ago(c.createdAt)}` : null,
+    born ? `Launched ${ago(born)}` : null,
     renames ? `Renamed ${renames}×` : null,
     PREVIEW ? 'Example coin' : null,
   ].filter(Boolean).join(' · ');
@@ -101,7 +137,42 @@ function render() {
     try { await navigator.clipboard.writeText(MINT); $('#copy').textContent = 'Copied'; setTimeout(() => { $('#copy').textContent = 'Copy CA'; }, 1500); } catch { note(MINT); }
   };
 
-  // market: the curve while bonding; after graduation the price lives in the Meteora pool (DexScreener)
+  if (out) renderMarket();
+  else renderCurve();
+  $('#curve').hidden = out;
+  $('#histP').hidden = out;
+
+  chart();
+
+  renderChange();
+  renderClaim();
+  renderPayouts();
+  renderHistory();
+  renderSide();
+}
+
+/* where a coin reset didn't launch trades, by DexScreener's name for the exchange */
+const DEXES = { pumpfun: 'Bonding on pump.fun', pumpswap: 'On PumpSwap', raydium: 'On Raydium', meteora: 'On Meteora', orca: 'On Orca', launchlab: 'Bonding on LaunchLab', moonshot: 'Bonding on Moonshot' };
+const change = v => `${v >= 0 ? '+' : '−'}${Math.abs(v) >= 100 ? Math.round(Math.abs(v)).toLocaleString('en-US') : Math.abs(v).toFixed(1)}%`;
+
+/* a coin reset didn't launch: its market from DexScreener, with no curve, fee or renames of reset's to show */
+function renderMarket() {
+  const x = C.dex;
+  $('#mcap').textContent = x && x.mcapUsd ? fmtUsd(x.mcapUsd) : '—';
+  $('#price').textContent = x && x.priceUsd ? fmtPrice(x.priceUsd) : '—';
+  $('#raisedL').textContent = '24h volume';
+  $('#raised').textContent = x ? fmtUsd(x.vol24Usd || 0) : '—';
+  $('#feeL').textContent = 'Liquidity';
+  $('#fee').textContent = x && x.liqUsd ? fmtUsd(x.liqUsd) : '—';
+  $('#modeL').textContent = '24h change';
+  const ch = x ? x.change24 : null;
+  $('#modeV').textContent = ch == null ? '—' : change(ch);
+  $('#modeV').className = 'v' + (ch == null ? '' : ch >= 0 ? ' up' : ' down');
+}
+
+/* a coin launched here: the curve while bonding; after graduation the price lives in the Meteora pool (DexScreener) */
+function renderCurve() {
+  const c = C.coin, grad = isGrad();
   const p = C.pool, x = C.dex;
   let mcapUsd = PREVIEW ? c.mcapUsd : p && C.usd ? p.mcapSol * C.usd : null;
   let priceUsd = PREVIEW ? c.priceUsd : p && C.usd ? p.priceSol * C.usd : null;
@@ -117,14 +188,6 @@ function render() {
   $('#curveR').textContent = grad ? 'Moved to a Meteora pool' : pct != null ? 'Then it moves to a Meteora pool' : '';
   $('#fee').textContent = c.feeBps ? `${c.feeBps / 100}%` : '—';
   $('#modeV').textContent = c.mode ? `Holders · ${usd(c.barUsd || 250)}` : '—';
-
-  chart();
-
-  renderChange();
-  renderClaim();
-  renderPayouts();
-  renderHistory();
-  renderSide();
 }
 
 /* our own price chart (js/chart.js), mounted once: the server's /api/chart, or example data in the preview */
@@ -159,13 +222,14 @@ function renderHistory() {
 function renderSide() {
   const c = C.coin;
   const rows = PREVIEW ? [['Mint', 'example'], ['Pool', 'example'], ['Renames', 'Holders propose, the dev approves']]
-    : [['Mint', MINT], ['Pool', c.pool], ['Rename rights', C.meta ? C.meta.updateAuthority.toBase58() : ''], ['Fees go to', (C.pool && C.pool.creator) || c.feeWallet], ['Dev (approves changes)', c.dev]].filter(r => r[1]);
+    : [['Mint', MINT], ['Pool', c.pool || (C.outside && C.dex && C.dex.pair)], ['Rename rights', C.meta ? C.meta.updateAuthority.toBase58() : ''], ['Fees go to', (C.pool && C.pool.creator) || c.feeWallet], ['Dev (approves changes)', c.dev]].filter(r => r[1]);
   $('#addr').replaceChildren(...rows.map(([k, v]) => el('div', {}, el('span', { text: k }),
     PREVIEW || !isAddr(v) ? el('b', { text: v }) : el('a', { href: k === 'Mint' ? links.token(v) : links.account(v), target: '_blank', rel: 'noopener', title: v, text: short(v) }))));
   const L = c.links || {};
   const norm = u => /^https?:\/\//i.test(u) ? u : 'https://' + u;
   const host = u => { try { return new URL(norm(u)).host.replace(/^www\./, ''); } catch { return ''; } };
-  const list = [['Jupiter', links.jup(MINT)], ['GMGN', links.gmgn(MINT)], ['Solscan', links.token(MINT)],
+  const pump = /pump$/.test(MINT) || (C.dex && /^pump/.test(C.dex.dexId));      // a pump.fun coin has a page there too
+  const list = [['Jupiter', links.jup(MINT)], pump && ['pump.fun', `https://pump.fun/coin/${MINT}`], ['GMGN', links.gmgn(MINT)], ['Solscan', links.token(MINT)],
     L.x && ['X', norm(L.x)], L.web && ['Website', norm(L.web)], L.tg && ['Telegram', norm(L.tg)]].filter(Boolean);
   $('#links').replaceChildren(...list.map(([t, u]) => el('a', { href: PREVIEW ? '#' : u, target: PREVIEW ? null : '_blank', rel: 'noopener' },
     el('b', { text: t }), el('span', { class: 'lbl', text: host(u) }))));

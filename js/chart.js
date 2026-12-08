@@ -80,7 +80,7 @@ export function mountChart(root, { load, range = '24h', example = false }) {
       'aria-label': `Price over ${RANGES.find(r => r[0] === cur)[1]}: from ${fmtPrice(data[0][1])} to ${fmtPrice(data[data.length - 1][1])}` });
     const defs = svgEl('defs');
     const g = svgEl('linearGradient', { id: 'pcFill', x1: 0, y1: 0, x2: 0, y2: 1 });
-    g.append(svgEl('stop', { offset: 0, 'stop-color': '#8FD7F0', 'stop-opacity': '.26' }), svgEl('stop', { offset: 1, 'stop-color': '#8FD7F0', 'stop-opacity': '0' }));
+    g.append(svgEl('stop', { offset: 0, 'stop-color': '#7FE0DA', 'stop-opacity': '.26' }), svgEl('stop', { offset: 1, 'stop-color': '#7FE0DA', 'stop-opacity': '0' }));
     defs.append(g); svg.append(defs);
     // the grid: four prices on the right, four times along the bottom
     ticks.forEach((v, k) => {

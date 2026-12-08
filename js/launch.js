@@ -4,13 +4,14 @@
    "settles" the coin right after block0 (takes the block0 tax, hands the fees and rename rights to the dev) →
    the coin's page. */
 import CONFIG from './config.js';
-import { $, S, PREVIEW, T, initPage, connect, onWallet, note, friendly, libs, siteConfig, api, fmtSol, links, refreshWallet, settleLaunch, liveStart } from './common.js';
+import { $, S, PREVIEW, T, initPage, connect, onWallet, note, friendly, libs, siteConfig, api, fmtSol, links, refreshWallet, settleLaunch, liveStart, navigate } from './common.js';
 import { setFlap, mountFlaps, clean } from './flap.js';
 import * as SOL from './sol.js';
-import './split.js';
+import { mountSplits } from './split.js';
 
 initPage();
 mountFlaps();
+mountSplits();
 const board = $('#tkFlap');
 board.classList.add('ph');
 
@@ -143,7 +144,7 @@ async function launch() {
     SOL.dropTicket(m);
     status(`$${symbol} is live.`, 'ok', ['Open its page', links.coin(m)]);
     refreshWallet();
-    setTimeout(() => { location.href = links.coin(m); }, 1200);
+    setTimeout(() => { if (board.isConnected) navigate(links.coin(m)); }, 1200);
   } catch (e) {
     console.error(e);
     if (live) status(`Your coin is live, but finishing it up didn’t work yet (${friendly(e)}). Its page tries again when you open it.`, 'bad', ['Open its page', links.coin(live)]);

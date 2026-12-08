@@ -80,4 +80,6 @@ export function renderSplit(root) {
   root.addEventListener('focusout', () => on(null));
 }
 
-for (const el of document.querySelectorAll('[data-split]')) renderSplit(el);
+/* every [data-split] on the page that hasn't got its graph yet: on import, and again by a page swapped in later */
+export function mountSplits() { for (const el of document.querySelectorAll('[data-split]:not([data-ready])')) { el.dataset.ready = ''; renderSplit(el); } }
+mountSplits();

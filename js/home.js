@@ -1,10 +1,11 @@
 /* Home: the hero board, reset's own coin ($RESET), and the live table. */
-import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtSol, links, note, friendly, ago } from './common.js';
+import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtSol, links, note, friendly, ago, navigate } from './common.js';
 import { setFlap, mountFlaps } from './flap.js';
-import './split.js';
+import { mountSplits } from './split.js';
 
 initPage();
 mountFlaps($('main'));
+mountSplits();
 
 /* ---------- the hero board: one ticker flipping RESET → THE → META, on the same CA. Each new word sends a sonar
    ping out across the scope behind it. ---------- */
@@ -16,6 +17,7 @@ let w = 0;
 ping();
 (function next() {
   setTimeout(() => {
+    if (!board.isConnected) return;                          // another page was swapped in
     if (!document.hidden) { w = (w + 1) % WORDS.length; setFlap(board, WORDS[w][0], { min: 5 }); ping(); }
     next();
   }, WORDS[w][1]);
@@ -28,7 +30,8 @@ siteConfig().then(cfg => {
   const m = cfg.houseMint, card = cfg.houseCoin || {};
   if (!m) return;
   if (card.symbol) { $('#houseSym').textContent = card.symbol; $('#houseTk').setAttribute('aria-label', `$${card.symbol}`); }
-  if (card.image) { const img = $('#houseImg'); img.replaceChildren(); img.classList.add('has'); img.setAttribute('style', bg(card.image)); }
+  // the coin's picture over reset's icon, so a picture that fails to load still leaves the icon
+  if (card.image) { const img = $('#houseImg'); img.replaceChildren(); img.classList.add('has'); img.setAttribute('style', bg(card.image).replace(/\)$/, '), url("assets/icon.svg")')); }
   copy.removeAttribute('aria-disabled');
   copy.textContent = 'Copy CA';
   copy.title = m;
@@ -43,7 +46,7 @@ function row(c) {
   const pct = Math.max(0, Math.min(100, c.curvePct || 0));
   const grad = c.migrated || pct >= 100;
   const mcap = c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol ? fmtSol(c.mcapSol, 0) : '—';
-  return el('tr', { class: 'row', onclick: e => { if (!e.target.closest('a')) location.href = href; } },
+  return el('tr', { class: 'row', onclick: e => { if (!e.target.closest('a')) navigate(href); } },
     el('td', {}, el('a', { class: 'tok', href },
       el('span', { class: 'img', style: bg(c.image) }),
       el('span', {}, el('b', { text: c.name || 'Unnamed' }), el('small', { text: `$${c.symbol || '?'}${PREVIEW ? ' · example' : ''}` })))),

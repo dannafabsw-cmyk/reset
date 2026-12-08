@@ -30,7 +30,8 @@ function buildPreview() {
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff': 'font/woff', '.png': 'image/png', '.txt': 'text/plain' };
 function serve(dir) {
   const srv = http.createServer((req, res) => {
-    const p = path.join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    let p = path.join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    if (p.startsWith(dir) && fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');   // as GitHub Pages does
     if (!p.startsWith(dir) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.statusCode = 404; return res.end(); }
     res.setHeader('Content-Type', TYPES[path.extname(p)] || 'application/octet-stream');
     fs.createReadStream(p).pipe(res);
@@ -48,7 +49,8 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
   const errors = [];
   const open = async (w, h) => {
     const p = await browser.newPage({ viewport: { width: w, height: h } });
-    p.on('pageerror', e => errors.push(`${p.url()} ${e}`));
+    // (leaving a page for a plain file aborts the browser's page-to-page fade, and Chrome logs that as an error)
+    p.on('pageerror', e => { if (!/ViewTransition opt-in disabled/.test(String(e))) errors.push(`${p.url()} ${e}`); });
     // assets/x.png is X's own logo, added by hand from X's brand kit; until then the button shows a plain X
     p.on('console', m => { if (m.type() === 'error' && !/\/assets\/x\.png$/.test(m.location().url || '')) errors.push(`${p.url()} ${m.text()}`); });
     return p;
@@ -143,7 +145,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
     await t.test('the dive: a depth gauge on Home and How it works that reaches the trenches at the footer', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/index.html');
-      assert.equal(await p.locator('.gauge').count(), 1);
+      assert.equal(await p.isVisible('.gauge'), true);
       assert.equal(await p.textContent('.gauge .g-m'), '0 m');
       assert.equal(await p.textContent('.gauge .g-z'), 'Sunlight zone');
       assert.equal(await p.locator('canvas.snow').count(), 1);
@@ -154,14 +156,56 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       // at the bottom it rests above the footer's links instead of covering them
       const [g, f] = await p.evaluate(() => [document.querySelector('.gauge').getBoundingClientRect().bottom, document.querySelector('.foot-bar').getBoundingClientRect().top]);
       assert.ok(g <= f, `gauge ${g} overlaps the footer at ${f}`);
-      // the page is no wider than the window, the sea-floor maps included
+      // the page is no wider than the window; the water is one canvas behind it (or, without WebGL, the plain gradient)
       assert.equal(await p.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - innerWidth), 0);
-      assert.equal(await p.locator('.sea .seafloor').count(), 2);
+      const gl = await p.evaluate(() => document.documentElement.classList.contains('gl'));
+      assert.equal(await p.locator('canvas.water').count(), gl ? 1 : 0);
+      if (!gl) assert.equal(await p.evaluate(() => document.documentElement.classList.contains('no-gl')), true);
       for (const page of ['launch.html', 'explore.html']) {
         await p.goto(base + '/' + page);
-        assert.equal(await p.locator('.gauge').count(), 0, page);
-        assert.equal(await p.locator('.sea .seafloor').count(), 2, page);
+        assert.equal(await p.isVisible('.gauge'), false, page);
+        assert.equal(await p.locator('canvas.water').count(), gl ? 1 : 0, page);
       }
+    });
+
+    await t.test('pages switch in place: no reload, the water and the menu stay, back works', async () => {
+      const p = await open(1280, 900);
+      await p.goto(base + '/index.html');
+      await p.evaluate(() => { window.__stay = 1; const w = document.querySelector('canvas.water'); if (w) w.dataset.mark = 'kept'; });
+      await p.click('header nav a[href="explore.html"]');
+      await p.waitForFunction(() => document.querySelectorAll('#coins .card').length === 5);
+      assert.equal(new URL(p.url()).pathname, '/explore.html');
+      assert.equal(await p.evaluate(() => window.__stay), 1);                       // the same page: nothing reloaded
+      assert.equal(await p.title(), 'reset · Explore');
+      assert.equal(await p.getAttribute('header nav a[href="explore.html"]', 'aria-current'), 'page');
+      assert.equal(await p.locator('header nav a[aria-current]').count(), 1);
+      assert.equal(await p.evaluate(() => document.querySelectorAll('canvas.water[data-mark="kept"], canvas.snow').length), await p.evaluate(() => document.documentElement.classList.contains('gl') ? 2 : 1));
+      assert.equal(await p.isVisible('.gauge'), false);                              // the depth gauge is Home's and How it works'
+      assert.match(await p.textContent('#note'), /Design preview/);
+      // a coin, then back
+      await p.click('#coins .card >> nth=0');
+      await p.waitForFunction(() => document.querySelector('#name') && document.querySelector('#name').textContent !== 'Loading…');
+      assert.match(new URL(p.url()).pathname, /\/coin\.html$/);
+      assert.equal(await p.evaluate(() => window.__stay), 1);
+      assert.equal(await p.locator('#chart .pc-tabs button').count(), 4);
+      await p.goBack();
+      await p.waitForFunction(() => location.pathname.endsWith('/explore.html') && document.querySelectorAll('#coins .card').length === 5);
+      await p.goForward();
+      await p.waitForFunction(() => location.pathname.endsWith('/coin.html') && document.querySelector('#chart .pc-line'));
+      // How it works and Home draw their fee graphs again; Home's board flips again; the gauge comes back
+      await p.click('header nav a[href="how.html"]');
+      await p.waitForFunction(() => document.querySelectorAll('#fees .split .seg').length === 4);
+      assert.equal(await p.isVisible('.gauge'), true);
+      await p.click('header .brand');
+      await p.waitForFunction(() => location.pathname === '/' && document.body.dataset.page === 'home' && document.querySelectorAll('.split-card .split .seg').length === 4);
+      await p.waitForFunction(() => document.querySelector('#heroFlap').getAttribute('aria-label') === 'THE', null, { timeout: 4000 });
+      assert.equal(await p.evaluate(() => window.__stay), 1);
+      assert.equal(await p.locator('main').count(), 1);
+      // anything that isn't one of these pages (the admin panel, a file) loads the ordinary way
+      await p.evaluate(() => { const a = document.createElement('a'); a.href = 'assets/icon.svg'; a.id = 'other'; a.textContent = 'other'; document.querySelector('main').append(a); });
+      await p.click('#other');
+      await p.waitForURL(/icon\.svg$/);
+      assert.equal(await p.evaluate(() => window.__stay), undefined);
     });
 
     await t.test('how it works: everything in one page', async () => {
@@ -272,6 +316,51 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.reload(); await p.waitForSelector('#name:not(:empty)');
       await p.waitForFunction(() => document.querySelector('#name').textContent === 'Test coin');
       assert.equal(await p.isHidden('#pay'), true);
+      assert.deepEqual(crashes, []);
+      await p.close();
+    });
+
+    await t.test('coin page: a coin reset didn’t launch (a pump.fun coin set as $RESET)', async () => {
+      const M = '3fWp9A3QXU5kkCSGPNazezMJ7ze99W15NKTbiST8pump';
+      const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const crashes = [];
+      p.on('pageerror', e => crashes.push(String(e)));
+      await p.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "export default { api: '', preview: false };" }));
+      const json = body => r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+      await p.route('**/api/coins?m=*', r => r.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'That coin wasn’t launched on reset.' }) }));
+      await p.route('**/api/config', json({ houseMint: M, houseCoin: { symbol: 'ballhog', image: null }, ready: { ok: true }, rules: {}, curve: {} }));
+      await p.route('**/api/token?m=*', json({ mint: M, name: 'BALLHOG', symbol: 'ballhog', image: null, description: '', links: { x: 'https://x.com/Ballhogpf', web: null, tg: null } }));
+      const now = Date.now();
+      await p.route('**/api/chart?*', json({ points: [[now / 1000 - 600, 0.0002], [now / 1000 - 300, 0.00021], [now / 1000, 0.000226]] }));
+      const pair = (dexId, pairAddress, extra) => ({ chainId: 'solana', dexId, pairAddress, baseToken: { address: M, name: 'BALLHOG', symbol: 'ballhog' }, quoteToken: { symbol: 'SOL' }, ...extra });
+      await p.route('https://api.dexscreener.com/**', json({ pairs: [
+        pair('pumpfun', 'AKNRYUrRmxxQtgF1XM9WpJUs7GWbR3Qt7WUNVm1Pa77S', { priceUsd: '0.00002425', marketCap: 24258, volume: { h24: 14560.5 }, priceChange: { h24: 1236 }, pairCreatedAt: now - 20 * 60_000 }),
+        pair('pumpswap', '9DZawbWrDrYrNRgp3J4wSp3tZ5ihzqQsw5qJQMJxJFqf', { priceUsd: '0.0002263', marketCap: 226388, liquidity: { usd: 32090.79 }, volume: { h24: 277366.8 }, priceChange: { h24: 805 }, pairCreatedAt: now - 19 * 60_000,
+          info: { websites: [{ url: 'https://ballhog.club/' }], socials: [{ type: 'twitter', url: 'https://x.com/Ballhogpf' }] } }),
+        { chainId: 'solana', dexId: 'pumpfun', pairAddress: 'x', baseToken: { address: 'Other111', name: 'Archive', symbol: 'ARCHIVE' }, quoteToken: { symbol: 'ballhog' } },
+      ] }));
+      await p.route('https://**', r => r.abort());
+      await p.goto(base + '/coin.html?m=' + M);
+      await p.waitForFunction(() => document.querySelector('#name').textContent === 'BALLHOG');
+      await p.waitForFunction(() => document.querySelector('#mcap').textContent !== '—');
+      assert.equal(await p.getAttribute('#flap', 'aria-label'), 'BALLHOG');
+      assert.equal(await p.textContent('#crumbT'), '$ballhog');
+      assert.equal(await p.textContent('#statusL'), 'On PumpSwap');                    // the deepest pool
+      assert.match(await p.textContent('#meta'), /^reset’s own coin · Launched 20m ago$/);
+      assert.equal(await p.textContent('#mcap'), '$226K');
+      assert.equal(await p.textContent('#price'), '$0.000226');
+      assert.deepEqual([await p.textContent('#raisedL'), await p.textContent('#feeL'), await p.textContent('#modeL')], ['24h volume', 'Liquidity', '24h change']);
+      assert.equal(await p.textContent('#raised'), '$292K');                           // every pool's volume
+      assert.equal(await p.textContent('#fee'), '$32.1K');
+      assert.equal(await p.textContent('#modeV'), '+805%');
+      assert.match(await p.getAttribute('#modeV', 'class'), /\bup\b/);
+      assert.equal(await p.isHidden('#curve'), true);                                  // no reset curve, history or claims
+      assert.equal(await p.isHidden('#histP'), true);
+      assert.equal(await p.isHidden('#claim'), true);
+      assert.equal(await p.textContent('#chH'), '$RESET');
+      assert.deepEqual(await p.locator('#links b').allTextContents(), ['Jupiter', 'pump.fun', 'GMGN', 'Solscan', 'X', 'Website']);
+      assert.match(await p.textContent('#addr'), /Mint.*3fWp…pump.*Pool.*9DZa…JFqf/s);
+      await p.waitForSelector('#chart .pc-line');
       assert.deepEqual(crashes, []);
       await p.close();
     });
