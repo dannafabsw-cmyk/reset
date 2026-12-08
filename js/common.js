@@ -210,10 +210,22 @@ export async function enrichCoins(list, { market = true } = {}) {
 }
 
 /* ---------- wallet ---------- */
-function provider() {
+/* The wallets this browser has, by name. Connect wallet opens a menu of them; the one picked is remembered, so a
+   reload reconnects to it quietly. Sign out forgets it: until you pick a wallet again nothing reconnects by itself,
+   and picking it again asks the wallet to confirm (Phantom shows its sign-in request), even if it trusts the site. */
+const WALLETS = [
+  ['Phantom', () => window.phantom && window.phantom.solana],
+  ['Solflare', () => window.solflare && window.solflare.isSolflare && window.solflare],
+  ['Backpack', () => window.backpack && window.backpack.solana],
+];
+const PICK_KEY = 'reset:walletName', OUT_KEY = 'reset:signedOut';
+const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage off */ } } };
+const found = () => WALLETS.map(([name, get]) => [name, get()]).filter(([, p]) => p);
+function provider(name = store.get(PICK_KEY)) {
   if (T.provider) return T.provider;
-  const w = window;
-  return (w.phantom && w.phantom.solana) || (w.solflare && w.solflare.isSolflare && w.solflare) || (w.backpack && w.backpack.solana) || (w.solana && w.solana.connect ? w.solana : null);
+  const list = found();
+  const hit = list.find(([n]) => n === name) || list[0];
+  return hit ? hit[1] : (window.solana && window.solana.connect ? window.solana : null);
 }
 export const onWallet = cb => { listeners.add(cb); pageListeners.push(cb); if (S.wallet) cb(S.wallet); };
 function emit() { for (const cb of listeners) { try { cb(S.wallet); } catch (e) { console.error(e); } } }
@@ -231,29 +243,88 @@ async function paintWallet() {
   const who = short(S.wallet);
   b.classList.add('on');
   if (!b.textContent.startsWith(who)) b.textContent = who;   // keep the remembered balance until the new one is in
-  b.title = 'Click to disconnect';
+  b.title = 'Your wallet';
   try { const l = await S.conn.getBalance(S.wallet); b.textContent = `${who} · ${(l / 1e9).toFixed(2)} SOL`; } catch { /* leave it */ }
   remember(b.textContent);
 }
 export const refreshWallet = paintWallet;
 
-export async function connect({ quiet = false } = {}) {
+/* Connect: quiet (on page load) only reconnects a wallet that was picked and not signed out of. Otherwise the menu
+   of wallets opens and this waits for a pick. */
+export async function connect({ quiet = false, name = '' } = {}) {
   if (PREVIEW) { if (!quiet) note('This is a design preview, so wallets are off.'); return null; }
-  const p = provider();
+  if (quiet && (store.get(OUT_KEY) || !store.get(PICK_KEY))) return null;
+  if (!quiet && !name && !T.provider) return pickWallet();
+  const p = provider(name || undefined);
   if (!p) { if (!quiet) note('No Solana wallet found in this browser. Install Phantom or Solflare, then reload.'); return null; }
   await libs();
-  const r = await p.connect(quiet ? { onlyIfTrusted: true } : undefined);
-  const pk = (r && r.publicKey) || p.publicKey;
+  let pk = null;
+  if (!quiet && store.get(OUT_KEY) && typeof p.signIn === 'function') {
+    // after Sign out the wallet asks again: a sign-in request (shown in full by the wallet, and nothing is sent)
+    const r = await p.signIn({ domain: location.host, statement: 'Sign in to reset.' });
+    pk = (r && (r.address || r.publicKey)) || p.publicKey;
+  } else {
+    const r = await p.connect(quiet ? { onlyIfTrusted: true } : undefined);
+    pk = (r && r.publicKey) || p.publicKey;
+  }
   if (!pk) return null;
   S.provider = p;
-  S.wallet = new S.w3.PublicKey(String(pk));
+  S.wallet = new S.w3.PublicKey(typeof pk === 'string' ? pk : pk.toBase58 ? pk.toBase58() : String(pk));
+  if (name) store.set(PICK_KEY, name);
+  store.set(OUT_KEY, '');
   if (p.on && !p.__reset) {
     p.__reset = true;
-    p.on('accountChanged', k => { S.wallet = k ? new S.w3.PublicKey(String(k)) : null; paintWallet(); emit(); });
-    p.on('disconnect', () => { S.wallet = null; paintWallet(); emit(); });
+    p.on('accountChanged', k => { if (S.provider !== p) return; S.wallet = k ? new S.w3.PublicKey(String(k)) : null; paintWallet(); emit(); });
+    p.on('disconnect', () => { if (S.provider !== p) return; S.wallet = null; paintWallet(); emit(); });
   }
   paintWallet(); emit();
   return S.wallet;
+}
+
+export async function signOut() {
+  const p = S.provider;
+  store.set(OUT_KEY, '1');
+  S.wallet = null; S.provider = null;
+  paintWallet(); emit();
+  if (p && p.disconnect) await p.disconnect().catch(() => {});
+}
+
+/* the menu under the wallet button: the wallets to pick from, or (connected) Copy address and Sign out */
+let menu = null, waiting = null;
+function closeMenu(result = null) {
+  if (menu) { menu.remove(); menu = null; }
+  const b = $('#wallet'); if (b) b.setAttribute('aria-expanded', 'false');
+  if (waiting) { const w = waiting; waiting = null; w(result); }
+}
+function openMenu(items) {
+  closeMenu();
+  const b = $('#wallet');
+  if (!b) return;
+  menu = el('div', { class: 'wmenu', role: 'menu' }, ...items);
+  b.after(menu);
+  b.setAttribute('aria-expanded', 'true');
+  const first = menu.querySelector('button, a'); if (first) first.focus();
+}
+function pickWallet() {
+  const list = found();
+  const item = ([n]) => { const x = el('button', { type: 'button', role: 'menuitem', class: 'wm-i' }, el('b', { text: n }), el('span', { text: 'Detected' })); x.addEventListener('click', () => { const w = waiting; waiting = null; closeMenu(); connect({ name: n }).then(w, e => { note(friendly(e)); w(null); }); }); return x; };
+  openMenu([
+    el('div', { class: 'wm-h', text: 'Connect a wallet' }),
+    ...(list.length ? list.map(item) : [el('a', { class: 'wm-i', role: 'menuitem', href: 'https://phantom.com/download', target: '_blank', rel: 'noopener' }, el('b', { text: 'Get Phantom' }), el('span', { text: 'No wallet found' }))]),
+  ]);
+  return new Promise(ok => { waiting = ok; });
+}
+function walletMenu() {
+  const addr = S.wallet ? S.wallet.toBase58() : '';
+  const copy = el('button', { type: 'button', role: 'menuitem', class: 'wm-i' }, el('b', { text: 'Copy address' }), el('span', { text: short(addr) }));
+  copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(addr); copy.lastChild.textContent = 'Copied'; setTimeout(closeMenu, 700); } catch { note(addr); closeMenu(); } });
+  const out = el('button', { type: 'button', role: 'menuitem', class: 'wm-i' }, el('b', { text: 'Sign out' }));
+  out.addEventListener('click', () => { closeMenu(); signOut(); });
+  openMenu([copy, out]);
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && e.target.id !== 'wallet') closeMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu) { closeMenu(); const b = $('#wallet'); if (b) b.focus(); } });
 }
 
 /* The $RESET link in the menu opens $RESET's page here (our own chart) once its CA is set in the admin panel. */
@@ -304,10 +375,14 @@ export function initPage() {
   for (const r of $$('.top, .foot')) mountFlaps(r, { animate: false });
   startNav({ leave: leavePage, warm });
   const b = $('#wallet');
-  if (b) b.addEventListener('click', () => {
-    if (S.wallet && S.provider && S.provider.disconnect) { S.provider.disconnect().catch(() => {}); S.wallet = null; paintWallet(); emit(); return; }
-    connect().catch(e => note(friendly(e)));
-  });
+  if (b) {
+    b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+    b.addEventListener('click', () => {
+      if (menu) return closeMenu();
+      if (S.wallet) return walletMenu();
+      connect().catch(e => note(friendly(e)));
+    });
+  }
   if (PREVIEW) previewNote();
   else {
     const was = recall();

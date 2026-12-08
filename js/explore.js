@@ -1,7 +1,7 @@
 /* Explore: every coin launched here, as a board of cards with Trending / New / Final stretch / Graduated tabs.
    The list comes from /api/coins; names, pictures, curve and price are read live from Solana (a rename shows up as
    soon as it lands), and 24h volume for Trending comes from DexScreener. */
-import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtSol, ago, links, note, friendly, stillHere, copyButton } from './common.js';
+import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtSol, ago, links, note, friendly, stillHere } from './common.js';
 
 initPage();
 const here = stillHere();
@@ -26,7 +26,7 @@ function card(c) {
   const pct = Math.max(0, Math.min(100, c.curvePct || 0));
   const grad = isGrad(c);
   const sub = [c.vol24Usd ? `${fmtUsd(c.vol24Usd)} vol 24h` : null, PREVIEW ? 'example' : null].filter(Boolean).join(' · ');
-  const card = el('a', { class: 'card', href: links.coin(c.mint), 'aria-label': `${c.name || 'Unnamed'}, $${c.symbol || '?'}` },
+  return el('a', { class: 'card', href: links.coin(c.mint), 'aria-label': `${c.name || 'Unnamed'}, $${c.symbol || '?'}` },
     el('span', { class: 'bleed', style: bg(c.image) }),
     grad ? el('span', { class: 'grad', text: 'Graduated' }) : null,
     el('span', { class: 'c-top' }, el('span', { class: 'img', style: bg(c.image) }), el('b', { text: c.name || 'Unnamed' })),
@@ -37,8 +37,6 @@ function card(c) {
       sub ? el('span', { text: sub }) : null),
     el('span', { class: 'cbar' }, el('span', { class: 'bar' }, el('i', { style: `width:${pct}%` })), el('span', { class: 'lbl', text: grad ? 'Curve filled' : `${pct.toFixed(0)}% of the curve` })),
   );
-  // Copy CA sits beside the card's link, not inside it (a button can't live in a link)
-  return el('div', { class: 'card-w' }, card, copyButton(c.mint));
 }
 
 function render() {

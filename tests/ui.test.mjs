@@ -255,13 +255,53 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.getAttribute('header nav a[href="stats.html"]', 'aria-current'), 'page');
     });
 
+    await t.test('wallet: a menu of wallets, Copy address and Sign out; after signing out it asks again', async () => {
+      const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const crashes = [];
+      p.on('pageerror', e => crashes.push(String(e)));
+      await p.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "export default { api: '', preview: false };" }));
+      await p.route('https://esm.sh/**', r => r.fulfill({ contentType: 'text/javascript', body: 'export default {};' }));
+      await p.route('https://esm.sh/@solana/web3.js**', r => r.fulfill({ contentType: 'text/javascript', body: 'export class PublicKey { constructor(s) { this.s = String(s); } toBase58() { return this.s; } toString() { return this.s; } } export class Connection { getBalance() { return Promise.resolve(2.5e9); } }' }));   // the last route wins
+      await p.route('**/api/**', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"none here"}' }));
+      await p.addInitScript(() => {
+        const W = 'FakeWa11et1111111111111111111111111111111111';
+        const log = window.__w = { connect: 0, signIn: 0, disconnect: 0, trusted: true };
+        const pk = { toBase58: () => W, toString: () => W };
+        window.phantom = { solana: {
+          isPhantom: true, publicKey: null, on() {},
+          async connect(o) { log.connect++; if (o && o.onlyIfTrusted && !log.trusted) throw new Error('not trusted'); this.publicKey = pk; return { publicKey: pk }; },
+          async signIn() { log.signIn++; this.publicKey = pk; return { address: W }; },
+          async disconnect() { log.disconnect++; this.publicKey = null; },
+        } };
+      });
+      await p.goto(base + '/how.html');
+      await p.click('#wallet');                                                      // nothing picked yet: the menu of wallets
+      assert.deepEqual(await p.locator('.wmenu .wm-i b').allTextContents(), ['Phantom']);
+      await p.click('.wmenu .wm-i');
+      await p.waitForFunction(() => /Fake…1111 · 2\.50 SOL/.test(document.querySelector('#wallet').textContent));
+      await p.reload();                                                               // a reload keeps it
+      await p.waitForFunction(() => /Fake…1111/.test(document.querySelector('#wallet').textContent));
+      await p.click('#wallet');                                                       // connected: Copy address and Sign out
+      assert.deepEqual(await p.locator('.wmenu .wm-i b').allTextContents(), ['Copy address', 'Sign out']);
+      await p.click('.wmenu .wm-i >> text=Sign out');
+      assert.equal(await p.textContent('#wallet'), 'Connect wallet');
+      assert.equal(await p.evaluate(() => window.__w.disconnect), 1);
+      await p.reload();                                                               // signed out stays signed out
+      await p.waitForTimeout(300);
+      assert.equal(await p.textContent('#wallet'), 'Connect wallet');
+      await p.click('#wallet');
+      await p.click('.wmenu .wm-i');                                                  // picking it again asks the wallet to confirm
+      await p.waitForFunction(() => /Fake…1111/.test(document.querySelector('#wallet').textContent));
+      assert.equal(await p.evaluate(() => window.__w.signIn), 1);
+      assert.deepEqual(crashes, []);
+      await p.close();
+    });
+
     await t.test('explore: tabs and search', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/explore.html');
       assert.equal(await p.locator('#coins .card').count(), 5);
-      assert.equal(await p.locator('#coins .card-w > .cp').count(), 5);              // Copy CA on every coin
-      await p.click('#coins .card-w >> nth=0 >> .cp');
-      assert.match(new URL(p.url()).pathname, /\/explore\.html$/);                     // copying doesn't open the coin
+      assert.equal(await p.locator('#coins .cp').count(), 0);                          // Copy CA lives on each coin's page
       await p.click('[data-tab="final"]');
       assert.deepEqual(await p.locator('#coins .card .c-top b').allTextContents(), ['Night Train']);
       await p.click('[data-tab="grad"]');
