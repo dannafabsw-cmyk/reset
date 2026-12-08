@@ -1,0 +1,34 @@
+{
+ "mint": "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY",
+ "pool": "2L1qw3BPUp1ccAWZ8Z1FQBUEcyW5LFhegUyZ6ENGMwcz",
+ "config": "BwpE8UrkgAg9Ees1E34tx1KGqZHCXEYdVBPZv43oX38e",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 84,
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1796715584417,
+ "dev": "ALe8NAmXrvDZRR93UPx52UxpH3GcbuGrtkAJCwhXznXT",
+ "feeWallet": "ALe8NAmXrvDZRR93UPx52UxpH3GcbuGrtkAJCwhXznXT",
+ "name": "abc",
+ "symbol": "ABC",
+ "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@ec2851ef7c71f3e2967bd59ff0fc8b3ce720ca1f/coins/1796715577585-1960b9.json",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@98cc3147cff3d89754faa4160e0ff46ce46321ac/coins/1796715577585-1960b9.jpg",
+ "links": {},
+ "launchSig": "5t4FiuVghYS2JbiDnNwBkFGYjpkxfmPVKZTSmie5iM7CjUV72ovctVKArrt2GDe4EWU8EbYvxJu8zZaoH5NCKMjT",
+ "history": [
+  {
+   "t": 1796715584417,
+   "name": "abc",
+   "symbol": "ABC",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@ec2851ef7c71f3e2967bd59ff0fc8b3ce720ca1f/coins/1796715577585-1960b9.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@98cc3147cff3d89754faa4160e0ff46ce46321ac/coins/1796715577585-1960b9.jpg",
+   "by": "launch",
+   "sig": "5t4FiuVghYS2JbiDnNwBkFGYjpkxfmPVKZTSmie5iM7CjUV72ovctVKArrt2GDe4EWU8EbYvxJu8zZaoH5NCKMjT"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "2sRPMm7VZ1pMWWExQxED8QXkuNuXSdeLUgLD6VBHrtDvmDJVhsQDphq6ET7cRiJeBRYpSZUaZq9jpENUHUHbxdxF"
+}
