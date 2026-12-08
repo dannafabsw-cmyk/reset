@@ -49,7 +49,8 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
   const open = async (w, h) => {
     const p = await browser.newPage({ viewport: { width: w, height: h } });
     p.on('pageerror', e => errors.push(`${p.url()} ${e}`));
-    p.on('console', m => { if (m.type() === 'error') errors.push(`${p.url()} ${m.text()}`); });
+    // assets/x.png is X's own logo, added by hand from X's brand kit; until then the button shows a plain X
+    p.on('console', m => { if (m.type() === 'error' && !/\/assets\/x\.png$/.test(m.location().url || '')) errors.push(`${p.url()} ${m.text()}`); });
     return p;
   };
   try {
@@ -59,7 +60,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.locator('#live tr').count(), 5);
       // the pill: just a picture, the ticker and Copy CA (greyed until the CA is set in the admin panel)
       assert.equal(await p.getAttribute('#houseTk', 'aria-label'), '$RESET');
-      assert.equal(await p.getAttribute('#houseFlap', 'aria-label'), 'RESET');
+      assert.equal(await p.textContent('#houseSym'), 'RESET');
       assert.equal(await p.textContent('#houseCopy'), 'CA soon');
       assert.equal(await p.locator('#reset a, #reset code, #reset small').count(), 0);
       // the board flips one ticker through RESET → THE → META
@@ -153,12 +154,13 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       // at the bottom it rests above the footer's links instead of covering them
       const [g, f] = await p.evaluate(() => [document.querySelector('.gauge').getBoundingClientRect().bottom, document.querySelector('.foot-bar').getBoundingClientRect().top]);
       assert.ok(g <= f, `gauge ${g} overlaps the footer at ${f}`);
-      // the page is no wider than the window, light rays included
+      // the page is no wider than the window, the sea-floor maps included
       assert.equal(await p.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - innerWidth), 0);
+      assert.equal(await p.locator('.sea .seafloor').count(), 2);
       for (const page of ['launch.html', 'explore.html']) {
         await p.goto(base + '/' + page);
         assert.equal(await p.locator('.gauge').count(), 0, page);
-        assert.equal(await p.locator('.rays').count(), 1, page);
+        assert.equal(await p.locator('.sea .seafloor').count(), 2, page);
       }
     });
 
@@ -194,12 +196,40 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.deepEqual(await p.locator('#coins .card .c-top b').allTextContents(), ['Mind the Gap']);
       await p.fill('#q', 'nothing like this');
       assert.equal(await p.isVisible('#empty'), true);
+      // a short page still ends at its footer: the footer sits at the bottom of the window, with nothing below it
+      for (const [w, h] of [[1280, 900], [1440, 1300], [390, 844]]) {
+        await p.setViewportSize({ width: w, height: h });
+        const m = await p.evaluate(() => ({ doc: document.documentElement.scrollHeight, foot: document.querySelector('.foot').getBoundingClientRect().bottom + scrollY }));
+        assert.equal(m.doc, Math.max(h, Math.round(m.foot)), `${w}×${h}`);
+      }
     });
 
     await t.test('coin pages: proposals, the dev’s call, fees', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/coin.html#example-1');
       assert.equal(await p.textContent('#name'), 'Night Train');
+      // our own price chart, not DexScreener: example data in the preview, four ranges, the price under the pointer
+      const ch = p.locator('#chart');
+      await ch.locator('.pc-line').waitFor();
+      assert.equal(await ch.locator('.pc-ex').textContent(), 'Example data');
+      assert.deepEqual(await ch.locator('.pc-tabs button').allTextContents(), ['1H', '6H', '24H', '7D']);
+      assert.equal(await ch.locator('.pc-tabs [aria-pressed="true"]').textContent(), '24H');
+      assert.equal(await ch.locator('.pc-yl').count(), 4);
+      assert.ok(await p.evaluate(() => {                                 // the prices on the right aren't cut off
+        const svg = document.querySelector('#chart svg'), W = svg.viewBox.baseVal.width;
+        return [...svg.querySelectorAll('.pc-yl')].every(t => { const b = t.getBBox(); return b.width > 0 && b.x + b.width <= W; });
+      }));
+      const box = await ch.locator('.pc-plot').boundingBox();
+      await p.mouse.move(box.x + box.width * .4, box.y + box.height / 2);
+      assert.equal(await ch.locator('.pc-tip').isVisible(), true);
+      assert.match(await ch.locator('.pc-tip').textContent(), /^\$0\.\d+ · \d/);
+      await p.mouse.move(5, 5);
+      assert.equal(await ch.locator('.pc-tip').isVisible(), false);
+      await ch.locator('.pc-tabs button[data-r="7d"]').click();
+      await p.waitForFunction(() => /over 7D/.test(document.querySelector('#chart svg').getAttribute('aria-label')));
+      assert.equal(await ch.locator('.pc-tabs [aria-pressed="true"]').textContent(), '7D');
+      assert.equal(await p.locator('#chart iframe, #dexBtn').count(), 0);
+      assert.doesNotMatch(await p.textContent('#links'), /DexScreener/);
       assert.equal(await p.locator('#change .prop').count(), 2);                 // ready first, then open
       assert.match(await p.textContent('#change .prop.ready .lbl2'), /Waiting for the dev/);
       assert.equal(await p.locator('#change .prop.ready button').count(), 2);    // approve and reject

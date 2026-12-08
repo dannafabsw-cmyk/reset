@@ -10,10 +10,11 @@ import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connec
 import { setFlap, clean } from './flap.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
+import { mountChart, exampleSeries } from './chart.js';
 
 initPage();
 const MINT = qs('m') || qs('mint') || decodeURIComponent(location.hash.slice(1)) || '';
-const C = { coin: null, meta: null, info: {}, pool: null, dex: null, usd: null, props: null, payouts: null };
+const C = { coin: null, meta: null, info: {}, pool: null, dex: null, usd: null, props: null, payouts: null, house: false };
 
 /* ---------- load ---------- */
 async function load() {
@@ -27,10 +28,11 @@ async function load() {
   try {
     const reg = () => api('/api/coins?m=' + encodeURIComponent(MINT)).catch(e => { if (e.status === 404) return { coin: null }; throw e; });
     let j = await reg();
+    C.house = await siteConfig().then(cfg => cfg.houseMint === MINT).catch(() => false);   // $RESET, reset's own coin
     if (!j.coin) {
       const tk = SOL.ticketFor(MINT);
       if (tk && tk.ticket) { if (await finishLaunch(tk)) j = await reg(); }
-      else note('This coin wasn’t launched on reset, so only its on-chain info shows here.');
+      else if (!C.house) note('This coin wasn’t launched on reset, so only its on-chain info shows here.');
     }
     C.coin = j.coin || { mint: MINT, history: [] };
     C.coin.history = j.history || C.coin.history || [];
@@ -83,13 +85,13 @@ function render() {
   $('#statusL').replaceChildren(el('span', { class: 'sq' + (grad ? ' ink' : ' green') }), grad ? 'Graduated' : C.pool || PREVIEW ? 'Bonding' : 'On Solana');
   const renames = Math.max(0, (c.history || []).length - 1);
   $('#meta').textContent = [
-    c.mode ? null : 'Not on reset',
+    c.mode ? null : C.house ? 'reset’s own coin' : 'Not on reset',
     c.createdAt ? `Launched ${ago(c.createdAt)}` : null,
     renames ? `Renamed ${renames}×` : null,
     PREVIEW ? 'Example coin' : null,
   ].filter(Boolean).join(' · ');
 
-  for (const [id, href] of [['#trade', links.jup(MINT)], ['#dexBtn', links.dex(MINT)]]) {
+  for (const [id, href] of [['#trade', links.jup(MINT)]]) {
     const a = $(id);
     if (PREVIEW) { a.href = '#'; a.setAttribute('aria-disabled', 'true'); a.removeAttribute('target'); a.onclick = e => { e.preventDefault(); note('Example coin: trading links work on the real site.'); }; }
     else a.href = href;
@@ -116,10 +118,7 @@ function render() {
   $('#fee').textContent = c.feeBps ? `${c.feeBps / 100}%` : '—';
   $('#modeV').textContent = c.mode ? `Holders · ${usd(c.barUsd || 250)}` : '—';
 
-  // chart (DexScreener, by the coin's address so it follows the coin after graduation)
-  const ch = $('#chart');
-  if (PREVIEW) ch.replaceChildren(el('div', { class: 'ph', text: 'The live chart goes here (from DexScreener) once the coin has trades.' }));
-  else if (c.pool && !ch.querySelector('iframe')) ch.replaceChildren(el('iframe', { title: 'Price chart', loading: 'lazy', src: `https://dexscreener.com/solana/${MINT}?embed=1&theme=dark&trades=0&info=0` }));
+  chart();
 
   renderChange();
   renderClaim();
@@ -128,9 +127,19 @@ function render() {
   renderSide();
 }
 
+/* our own price chart (js/chart.js), mounted once: the server's /api/chart, or example data in the preview */
+let charted = false;
+function chart() {
+  if (charted || (!PREVIEW && !isAddr(MINT))) return;
+  charted = true;
+  mountChart($('#chart'), PREVIEW
+    ? { example: true, load: async r => exampleSeries(r, C.coin.priceUsd || 0.0000314) }
+    : { load: r => api(`/api/chart?m=${encodeURIComponent(MINT)}&r=${r}`) });
+}
+
 /* the source of a vamp, as a link to it (the proof) */
 const sourceLink = src => !src ? null : isAddr(src) && !PREVIEW
-  ? el('a', { class: 'src', href: links.dex(src), target: '_blank', rel: 'noopener', title: src, text: `Vamped from ${short(src)} ↗` })
+  ? el('a', { class: 'src', href: links.token(src), target: '_blank', rel: 'noopener', title: src, text: `Vamped from ${short(src)} ↗` })
   : el('span', { class: 'src', text: 'Vamped from an example coin' });
 
 function renderHistory() {
@@ -156,7 +165,7 @@ function renderSide() {
   const L = c.links || {};
   const norm = u => /^https?:\/\//i.test(u) ? u : 'https://' + u;
   const host = u => { try { return new URL(norm(u)).host.replace(/^www\./, ''); } catch { return ''; } };
-  const list = [['Jupiter', links.jup(MINT)], ['DexScreener', links.dex(MINT)], ['GMGN', links.gmgn(MINT)], ['Solscan', links.token(MINT)],
+  const list = [['Jupiter', links.jup(MINT)], ['GMGN', links.gmgn(MINT)], ['Solscan', links.token(MINT)],
     L.x && ['X', norm(L.x)], L.web && ['Website', norm(L.web)], L.tg && ['Telegram', norm(L.tg)]].filter(Boolean);
   $('#links').replaceChildren(...list.map(([t, u]) => el('a', { href: PREVIEW ? '#' : u, target: PREVIEW ? null : '_blank', rel: 'noopener' },
     el('b', { text: t }), el('span', { class: 'lbl', text: host(u) }))));
@@ -290,7 +299,9 @@ function checkVamp(v) {
 function renderChange() {
   const box = $('#change');
   if (C.coin.mode || PREVIEW) return renderStake(box);
-  box.replaceChildren(el('h2', { id: 'chH', text: 'Changes' }), el('p', { class: 'lede', text: 'This coin wasn’t launched on reset, so it can’t be changed here.' }));
+  box.replaceChildren(el('h2', { id: 'chH', text: C.house ? '$RESET' : 'Changes' }), el('p', { class: 'lede', text: C.house
+    ? 'reset’s own coin. On every coin launched here, 10% of the trading fee buys $RESET on the market and burns it.'
+    : 'This coin wasn’t launched on reset, so it can’t be changed here.' }));
 }
 
 /* holders propose and vouch for vamps; at $250 within 24 hours the dev checks them and approves or rejects */

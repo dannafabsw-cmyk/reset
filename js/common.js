@@ -72,7 +72,6 @@ export const links = {
   account: a => `https://solscan.io/account/${a}`,
   token: m => `https://solscan.io/token/${m}`,
   jup: m => `https://jup.ag/tokens/${m}`,
-  dex: m => `https://dexscreener.com/solana/${m}`,
   gmgn: m => `https://gmgn.ai/sol/token/${m}`,
   // the design preview runs inside a viewer that drops ?query strings, so it links coins by #hash
   coin: m => PREVIEW ? `coin.html#${encodeURIComponent(m)}` : `coin.html?m=${encodeURIComponent(m)}`,
@@ -202,7 +201,7 @@ export async function connect({ quiet = false } = {}) {
   return S.wallet;
 }
 
-/* The $RESET link in the menu opens $RESET's chart once its CA is set in the admin panel. */
+/* The $RESET link in the menu opens $RESET's page here (our own chart) once its CA is set in the admin panel. */
 function houseLinks() {
   const as = $$('a[data-house]');
   if (!as.length) return;
@@ -211,7 +210,7 @@ function houseLinks() {
   if (PREVIEW) return;
   siteConfig().then(cfg => {
     if (!cfg.houseMint) return;
-    for (const a of as) { a.removeEventListener('click', soon); a.href = links.dex(cfg.houseMint); a.target = '_blank'; a.rel = 'noopener'; }
+    for (const a of as) { a.removeEventListener('click', soon); a.href = links.coin(cfg.houseMint); }
   }).catch(() => {});
 }
 
