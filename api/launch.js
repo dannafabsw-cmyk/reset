@@ -1,14 +1,15 @@
 /* POST /api/launch
-   { action: 'prepare', ... }  build the two launch transactions (4% dev cap and block0 tax built in) + a ticket.
-                               reset makes the config's key itself and signs transaction 1 with it, so the config
-                               (fees, block0 tax, curve) can only be the one reset built.
-   { action: 'cosign', ticket, tx }  reset signs transaction 2 as the pool's creator, after the wallet has signed
+   { action: 'prepare', ... }  build the launch: ONE transaction (4% dev cap and block0 tax built in) + a ticket.
+                               It launches on a config reset made itself (api/_lib/configs.js), so the fees, the
+                               block0 tax and the curve can only be the ones reset built.
+   { action: 'cosign', ticket, tx }  reset signs it as the pool's creator, after the wallet has signed
    { action: 'settle', ticket, sig } right after block0: take the block0 tax, hand the dev's fees to the dev's wallet, and
                                       add the coin to the Explore list. reset keeps the rename rights on every coin. */
 import { route, send, readBody, HttpError, signTicket, readTicket, ticketSecret } from './_lib/http.js';
 import { solana, rpc, resetKey, status, gate, isAddress } from './_lib/env.js';
 import { RULES, LIMIT, buildLaunch, checkCosign, readPool, block0Inflow, block0Shares, buildSettle, curveParams, maxDevBuyLamports, startMcapSolFor } from './_lib/core.js';
 import { solUsd } from './_lib/price.js';
+import { sharedConfig } from './_lib/configs.js';
 import { cdnPrefix, readJson, coinPath, saveCoin } from './_lib/store.js';
 import { settings } from './_lib/settings.js';
 
@@ -49,18 +50,16 @@ export default route(async (req, res) => {
       const most = maxDevBuyLamports(L, client(), curveParams(L.d, RULES.feeBps, startMcapSol));
       if (devLamports > most) throw new HttpError(400, `That dev buy is over ${RULES.devMaxPct}% of the supply. The most is ${(most / 1e9).toFixed(3)} SOL.`);
     }
-    const cfg = w3.Keypair.generate();                      // used once, to create the config in transaction 1
+    const config = await sharedConfig(await solana(), startMcapSol);
     const b = await buildLaunch(L, {
-      conn: conn(), client: client(), authority: a.publicKey, treasury: treasury(),
-      payer: new w3.PublicKey(p.payer), mint: new w3.PublicKey(p.mint), config: cfg.publicKey,
+      conn: conn(), client: client(), authority: a.publicKey,
+      payer: new w3.PublicKey(p.payer), mint: new w3.PublicKey(p.mint), config: new w3.PublicKey(config),
       name, symbol, uri, devLamports, startMcapSol,
     });
-    b.tx1.partialSign(cfg);
-    const config = cfg.publicKey.toBase58();
     const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startUsd: RULES.startUsd, startMcapSol, mode, links, devBuySol, devLamports }, secret);
     return send(res, 200, {
       ticket, pool: b.pool.toBase58(), config, expectedTokens: b.expectedTokens.toString(),
-      txs: [{ tx: b64(b.tx1), lastValidBlockHeight: b.lastValidBlockHeight }, { tx: b64(b.tx2), lastValidBlockHeight: b.lastValidBlockHeight, cosign: true }],
+      txs: [{ tx: b64(b.tx), lastValidBlockHeight: b.lastValidBlockHeight, cosign: true }],
     });
   }
 

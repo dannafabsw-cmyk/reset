@@ -270,6 +270,18 @@ function houseLinks() {
   }).catch(() => {});
 }
 
+/* a Copy CA button: copies the coin's address, says "Copied" for a moment. In the preview the coins are made up. */
+export function copyButton(mint, { cls = 'chip cp' } = {}) {
+  const b = el('button', { class: cls, type: 'button', text: 'Copy CA', title: PREVIEW ? 'Example coin' : mint, 'aria-label': `Copy the CA${PREVIEW ? '' : ' ' + mint}` });
+  b.addEventListener('click', async e => {
+    e.preventDefault(); e.stopPropagation();
+    if (PREVIEW || !isAddr(mint)) return note('Example coin: there’s no CA to copy.');
+    try { await navigator.clipboard.writeText(mint); b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy CA'; }, 1500); }
+    catch { note(mint); }
+  });
+  return b;
+}
+
 export function note(text) {
   const n = $('#note');
   if (!n) return;

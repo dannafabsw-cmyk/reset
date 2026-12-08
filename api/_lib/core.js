@@ -131,7 +131,12 @@ export function maxDevBuyLamports(L, client, params) {
    1. the config (signed by the wallet and the new config key, made in the browser)
    2. the coin + pool, with the dev's first buy (signed by the wallet, the new mint key, and reset as pool creator,
       which co-signs last, see checkCosign) */
-export async function buildLaunch(L, { conn, client, authority, treasury, payer, mint, config, name, symbol, uri, devLamports, startMcapSol = RULES.startMcapSol, microLamports = 150_000 }) {
+/* The launch, as ONE transaction for the wallet: create the pool on a config reset made earlier (api/_lib/configs.js)
+   and, if there is one, the dev's first buy. One transaction whose accounts already exist is one Phantom can
+   simulate, so it shows the launch plainly instead of a "could be malicious" warning (two transactions where the
+   second needs the first's config can't be simulated). Needs three signatures: the wallet (it pays), the new mint's
+   key (made in the browser) and reset's, as the pool's creator, added last. */
+export async function buildLaunch(L, { conn, client, authority, payer, mint, config, name, symbol, uri, devLamports, startMcapSol = RULES.startMcapSol, microLamports = 150_000 }) {
   const { w3, BN } = L;
   const params = curveParams(L.d, RULES.feeBps, startMcapSol);
   let firstBuyParam;
@@ -142,29 +147,39 @@ export async function buildLaunch(L, { conn, client, authority, treasury, payer,
     if (expectedTokens > cap) throw Object.assign(new Error(`That dev buy is over ${RULES.devMaxPct}% of the supply.`), { status: 400 });
     firstBuyParam = { buyer: payer, receiver: payer, buyAmount: new BN(String(devLamports)), minimumAmountOut: new BN(String(expectedTokens * 99n / 100n)), referralTokenAccount: null };
   }
-  const out = await client.partner.createConfigAndPoolWithFirstBuy({
-    ...params, config, feeClaimer: authority, leftoverReceiver: treasury, quoteMint: new w3.PublicKey(WSOL), payer,
-    preCreatePoolParam: { baseMint: mint, name, symbol, uri, poolCreator: authority },
-    firstBuyParam,
+  const made = await client.creator.createPoolWithFirstBuy({
+    createPoolParam: { baseMint: mint, config, name, symbol, uri, payer, poolCreator: authority },
+    ...(firstBuyParam ? { firstBuyParam } : {}),
   });
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
-  const finish = (tx, units) => {
-    const t = new w3.Transaction();
-    t.add(w3.ComputeBudgetProgram.setComputeUnitLimit({ units }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }), ...tx.instructions);
-    t.feePayer = payer; t.recentBlockhash = blockhash;
-    return t;
-  };
-  const tx1 = finish(out.createConfigTx, 100_000);
-  const tx2 = finish(out.createPoolWithFirstBuyTx, devLamports > 0 ? 400_000 : 250_000);
+  const tx = new w3.Transaction();
+  tx.add(w3.ComputeBudgetProgram.setComputeUnitLimit({ units: devLamports > 0 ? 400_000 : 250_000 }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }),
+    ...made.instructions.filter(ix => ix.programId.toBase58() !== 'ComputeBudget111111111111111111111111111111'));
+  tx.feePayer = payer; tx.recentBlockhash = blockhash;
   const pool = L.d.deriveDbcPoolAddress(new w3.PublicKey(WSOL), mint, config);
-  return { tx1, tx2, pool, lastValidBlockHeight, expectedTokens };
+  return { tx, pool, lastValidBlockHeight, expectedTokens };
 }
 
-/* reset co-signs transaction 2 last, after the wallet. It signs only if its key is used for one thing: being the
+/* the config transaction reset sends itself (it pays the rent): the fees, the block0 tax and the curve for one
+   starting market cap. Every coin launched at that start uses it. */
+export async function buildConfig(L, { conn, client, authority, treasury, config, startMcapSol, microLamports = 100_000 }) {
+  const { w3 } = L;
+  const t = await client.partner.createConfig({
+    ...curveParams(L.d, RULES.feeBps, startMcapSol), config, feeClaimer: authority, leftoverReceiver: treasury, quoteMint: new w3.PublicKey(WSOL), payer: authority,
+  });
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
+  const tx = new w3.Transaction();
+  tx.add(w3.ComputeBudgetProgram.setComputeUnitLimit({ units: 100_000 }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }),
+    ...t.instructions.filter(ix => ix.programId.toBase58() !== 'ComputeBudget111111111111111111111111111111'));
+  tx.feePayer = authority; tx.recentBlockhash = blockhash;
+  return { tx, lastValidBlockHeight };
+}
+
+/* reset co-signs the launch transaction last, after the wallet. It signs only if its key is used for one thing: being the
    creator in a DBC "initialize pool" instruction for exactly this coin (same config, mint, name, ticker and link).
    Anything else in the transaction (the wallet's own safety instructions, compute budget, the dev's buy) may not
    reference reset's key at all, and reset is never the fee payer, so the signature can't move reset's funds. */
-/* Programs transaction 2 may call. Anything else could buy into the new pool from inside another program, so reset
+/* Programs the launch transaction may call. Anything else could buy into the new pool from inside another program, so reset
    won't co-sign it. Lighthouse is the guard program some wallets (Phantom) add on their own. */
 export const COSIGN_PROGRAMS = new Set([
   DBC_ID,
@@ -179,7 +194,7 @@ export const COSIGN_PROGRAMS = new Set([
 ]);
 const bad = msg => Object.assign(new Error(msg), { status: 400 });
 
-/* Before reset co-signs transaction 2 (as the pool's creator) it checks the wallet sent back what was prepared:
+/* Before reset co-signs the launch transaction (as the pool's creator) it checks the wallet sent back what was prepared:
    paid by the launching wallet, one pool launch for this coin with the prepared name, ticker and info link, at most
    one buy (the dev's), no bigger than the prepared dev buy (which was checked against the 4% cap), only known
    programs, and reset's key used nowhere else. */

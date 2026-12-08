@@ -366,8 +366,8 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .tk-board .lbl { color: var(--mut); display: flex; justify-content: space-between; margin-bottom: 12px; }
 .tk-board .lbl b { color: var(--amber); font-weight: 400; }
 .tk-board .tick { display: flex; align-items: center; gap: 8px; min-height: 42px; }
-.tk-board .dollar { font: 700 30px/1 "Flap", sans-serif; color: var(--amber); }
-.tk-board .flap .t { background: #10232A; }
+.tk-board .tk-sym { font: 700 30px/1.2 "Flap", sans-serif; letter-spacing: .08em; color: var(--flap); }
+.tk-board .tk-sym.ph { color: var(--mut); }
 .tk-id { display: flex; gap: 14px; align-items: center; padding: 16px; }
 .tk-id .img { width: 58px; height: 58px; border-radius: 6px; background: var(--tint) center/cover no-repeat; border: 1px solid var(--line); flex: none; display: grid; place-items: center; color: var(--mut); font: 400 14px var(--mono); }
 .tk-id .img.has { color: transparent; }
@@ -402,6 +402,12 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .search svg { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--mut); }
 .live-n { white-space: nowrap; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.card-w { position: relative; }
+.card-w > .card { height: 100%; }
+.card-w > .cp { position: absolute; bottom: 12px; right: 12px; z-index: 2; height: 28px; padding: 0 10px; font: 400 11.5px/1 var(--mono); letter-spacing: .04em;
+  background: rgba(2,11,14,.72); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.card-w > .cp:hover, .tick .cp:hover { border-color: var(--ink2); }
+.tick .cp { height: 30px; padding: 0 12px; font: 400 12px/1 var(--mono); letter-spacing: .04em; margin-left: 6px; }
 .card { position: relative; display: block; overflow: hidden; min-height: 172px; padding: 16px 18px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); text-decoration: none; transition: border-color .12s, box-shadow .12s; }
 .card:hover { border-color: var(--line2); box-shadow: 0 0 0 1px var(--line2), 0 18px 40px -24px rgba(194,238,240,.35); }
 .card .bleed { position: absolute; right: -40px; top: 50%; width: 176px; height: 176px; transform: translateY(-50%); border-radius: 50%; background: var(--card-s) center/cover no-repeat;
@@ -411,7 +417,7 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .card .c-top b { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .c-top small { font-size: 13px; color: var(--mut); margin-left: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .tile-row { position: relative; display: flex; align-items: center; gap: 5px; margin-top: 12px; }
-.card .tile-row .dollar { font: 700 17px/1 "Flap", sans-serif; color: var(--ink); }
+.card .tile-row .tk-sym { font: 700 17px/1.25 "Flap", sans-serif; letter-spacing: .08em; color: var(--flap); }
 .card .mc { position: relative; display: block; margin-top: 12px; font: 600 28px/1 var(--disp); letter-spacing: -.02em; }
 .card .meta { position: relative; margin-top: 8px; display: grid; gap: 2px; max-width: 62%; }
 .card .meta span { font-size: 13px; color: var(--ink2); }

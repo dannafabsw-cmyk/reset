@@ -275,12 +275,14 @@ export async function signAndSend({ w3, conn, provider, wallet, tx, signers = []
   return sig;
 }
 
-/* The launch: the wallet approves both transactions at once, we add the keys made in this browser (the new coin's
-   mint and its config), reset co-signs the second one last (as the pool's creator), then both go out in order. */
+/* The launch: the wallet signs first, then we add the key made in this browser (the new coin's mint), reset co-signs
+   last (as the pool's creator), and it goes out through our RPC. That order is what Phantom asks of apps that need
+   more than one signature. */
 export async function signLaunch({ w3, conn, provider, txs, signers = [], cosign, onStatus = () => {} }) {
   const list = txs.map(t => w3.Transaction.from(unb64(t.tx)));
-  onStatus(`Approve the ${list.length} launch transactions in your wallet…`);
-  const fromWallet = provider.signAllTransactions ? await provider.signAllTransactions(list) : await Promise.all(list.map(t => provider.signTransaction(t)));
+  onStatus(list.length === 1 ? 'Approve the launch in your wallet…' : `Approve the ${list.length} launch transactions in your wallet…`);
+  // one transaction: signTransaction, the request Phantom can preview in full
+  const fromWallet = list.length === 1 || !provider.signAllTransactions ? await Promise.all(list.map(t => provider.signTransaction(t))) : await provider.signAllTransactions(list);
   const signed = fromWallet.map(t => w3.Transaction.from(t.serialize({ requireAllSignatures: false, verifySignatures: false })));
   for (const s of signed) {
     const mine = signers.filter(k => s.signatures.some(x => x.publicKey.equals(k.publicKey)));
@@ -336,13 +338,13 @@ export async function signText(provider, text) {
   return b64(out && out.signature ? out.signature : out);
 }
 
-export async function uploadInfo({ provider, wallet, api, name, symbol, description, links, image, imageUrl, fetchImpl = fetch }) {
+export async function uploadInfo({ wallet, api, name, symbol, description, links, image, imageUrl, fetchImpl = fetch }) {
   const payload = JSON.stringify({
     wallet: wallet.toBase58(), ts: Date.now(), name, symbol, description: description || '', links: links || {},
     ...(image ? { image: image.base64, imageType: image.mime } : { imageUrl: imageUrl || '' }),
   });
-  const signature = await signText(provider, 'Upload coin info\n' + await sha256hex(payload));
-  const r = await fetchImpl(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ payload, signature }) });
+  // no signature: the launch transaction is what the wallet signs (one request in the wallet, nothing to sign before it)
+  const r = await fetchImpl(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ payload }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Upload failed (${r.status}).`);
   if (!j.uri || byteLen(j.uri) > LIMITS.uri) throw new Error('The upload came back without a usable link.');

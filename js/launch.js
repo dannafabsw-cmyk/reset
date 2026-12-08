@@ -5,7 +5,7 @@
    the coin's page. */
 import CONFIG from './config.js';
 import { $, S, PREVIEW, T, initPage, connect, onWallet, note, friendly, libs, siteConfig, api, fmtSol, links, refreshWallet, settleLaunch, liveStart, navigate } from './common.js';
-import { setFlap, mountFlaps, clean } from './flap.js';
+import { mountFlaps, clean } from './flap.js';
 import * as SOL from './sol.js';
 import { mountSplits } from './split.js';
 
@@ -13,7 +13,6 @@ initPage();
 mountFlaps();
 mountSplits();
 const board = $('#tkFlap');
-board.classList.add('ph');
 
 const F = {
   name: $('#name'), sym: $('#sym'), desc: $('#desc'), pic: $('#pic'), x: $('#x'), web: $('#web'),
@@ -37,7 +36,7 @@ F.sym.addEventListener('input', () => {
   const v = clean(F.sym.value).replace(/ /g, '');
   if (v !== F.sym.value) { const p = F.sym.selectionStart; F.sym.value = v; F.sym.setSelectionRange(p, p); }
   board.classList.toggle('ph', !v);
-  setFlap(board, v || 'TICKER', { min: 6 });
+  board.textContent = '$' + (v || 'TICKER');
   paintGo();
 });
 F.pic.addEventListener('change', () => {
@@ -119,8 +118,8 @@ async function launch() {
     if (!cfg.ready || !cfg.ready.launch) throw new Error(cfg.reason || 'Launching isn’t set up on the server yet.');
     status('Preparing the picture…');
     const image = await SOL.prepImage(F.pic.files[0]);
-    status('Sign the message in your wallet to store the picture and info (no fee)…');
-    const up = await SOL.uploadInfo({ provider: S.provider, wallet: S.wallet, api: CONFIG.api + '/api/meta', name, symbol, description, links: linkSet, image, fetchImpl: T.fetch || fetch });
+    status('Saving the picture and info…');
+    const up = await SOL.uploadInfo({ wallet: S.wallet, api: CONFIG.api + '/api/meta', name, symbol, description, links: linkSet, image, fetchImpl: T.fetch || fetch });
     const mint = S.w3.Keypair.generate();
     status('Building the launch…');
     const prep = await api('/api/launch', {

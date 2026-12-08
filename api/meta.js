@@ -1,5 +1,7 @@
 /* POST /api/meta: stores a coin's picture and info file in this GitHub repo (branch "meta") and returns permanent
-   jsDelivr links pinned to the commit. The page has the wallet sign the exact upload first. */
+   jsDelivr links pinned to the commit. Nothing is signed for it: asking the wallet to sign a message before the launch
+   is the kind of request wallets warn about, and the launch transaction is what proves the wallet. Uploads count
+   against the launch gate and a per-address limit instead. (A signed upload from a page open from before still works.) */
 import crypto from 'crypto';
 import { route, send, readBody, HttpError, signedPayload } from './_lib/http.js';
 import { isAddress, b58decode, gate } from './_lib/env.js';
@@ -11,11 +13,29 @@ const TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', '
 const bytes = s => Buffer.byteLength(String(s || ''), 'utf8');
 const decode = s => { if (!isAddress(s)) throw new HttpError(400, 'That wallet address isn’t valid.'); return b58decode(s); };
 
+/* the upload as sent, without a signature */
+function unsigned(body) {
+  const s = String(body.payload || '');
+  if (!s || s.length > 4_200_000) throw new HttpError(413, 'That upload is too big.');
+  try { return JSON.parse(s); } catch { throw new HttpError(400, 'That upload wasn’t readable.'); }
+}
+/* at most 12 uploads per address in 10 minutes (per server): a launch makes one */
+const seen = new Map();
+const whereFrom = req => String((req.headers && (req.headers['x-real-ip'] || req.headers['x-forwarded-for'])) || 'here').split(',')[0].trim();
+function limit(ip, now = Date.now()) {
+  const list = (seen.get(ip) || []).filter(t => now - t < 10 * 60_000);
+  if (list.length >= 12) throw new HttpError(429, 'Too many uploads from here. Wait a few minutes.');
+  list.push(now); seen.set(ip, list);
+  if (seen.size > 5000) seen.delete(seen.keys().next().value);
+}
+
 export default route(async (req, res) => {
   if (req.method !== 'POST') throw new HttpError(405, 'Use POST.');
   const body = await readBody(req);
-  const p = signedPayload(body, 'Upload coin info', decode);
+  const p = body.signature ? signedPayload(body, 'Upload coin info', decode) : unsigned(body);
+  if (!isAddress(String(p.wallet || ''))) throw new HttpError(400, 'Connect a wallet first.');
   gate(p.wallet, await settings());
+  limit(whereFrom(req));
   const name = String(p.name || '').trim(), symbol = String(p.symbol || '').trim(), description = String(p.description || '').slice(0, 500);
   if (!name || bytes(name) > LIMIT.name) throw new HttpError(400, 'The name needs 1 to 32 characters.');
   if (!symbol || bytes(symbol) > LIMIT.symbol) throw new HttpError(400, 'The ticker needs 1 to 10 characters.');

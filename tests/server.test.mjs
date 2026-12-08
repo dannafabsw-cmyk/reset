@@ -602,3 +602,16 @@ test('stats: daily fees from one snapshot a day', () => {
   assert.equal(volume24({ pairs: [{ chainId: 'solana', baseToken: { address: 'A' }, volume: { h24: 10 } }, { chainId: 'solana', baseToken: { address: 'A' }, volume: { h24: 5 } },
     { chainId: 'solana', baseToken: { address: 'Z' }, volume: { h24: 99 } }] }, ['A', 'B']), 15);
 });
+
+test('signed requests: the wallet can sign the request as readable text, or its hash (pages from before)', () => {
+  const w = crypto.generateKeyPairSync('ed25519');
+  const pub = w.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const wallet = b58encode(pub);
+  const payload = JSON.stringify({ wallet, ts: Date.now(), mint: 'M' }, null, 1);
+  const sign = text => crypto.sign(null, Buffer.from(text), w.privateKey).toString('base64');
+  const decode = s => b58decode(s);
+  assert.equal(signedPayload({ payload, signature: sign('Propose a change\n' + payload), plain: true }, 'Propose a change', decode).mint, 'M');
+  assert.equal(signedPayload({ payload, signature: sign('Propose a change\n' + sha256hex(payload)) }, 'Propose a change', decode).mint, 'M');
+  assert.throws(() => signedPayload({ payload, signature: sign('Propose a change\n' + payload) }, 'Propose a change', decode), /didn’t check out/);
+  assert.throws(() => signedPayload({ payload, signature: sign('Decide on a change\n' + payload), plain: true }, 'Propose a change', decode), /didn’t check out/);
+});

@@ -1,8 +1,7 @@
 /* Explore: every coin launched here, as a board of cards with Trending / New / Final stretch / Graduated tabs.
    The list comes from /api/coins; names, pictures, curve and price are read live from Solana (a rename shows up as
    soon as it lands), and 24h volume for Trending comes from DexScreener. */
-import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtSol, ago, links, note, friendly, stillHere } from './common.js';
-import { setFlap } from './flap.js';
+import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtSol, ago, links, note, friendly, stillHere, copyButton } from './common.js';
 
 initPage();
 const here = stillHere();
@@ -26,20 +25,20 @@ const EMPTY = {
 function card(c) {
   const pct = Math.max(0, Math.min(100, c.curvePct || 0));
   const grad = isGrad(c);
-  const fl = el('span', { class: 'flap xs' });
-  setFlap(fl, c.symbol || '', { min: 3, animate: false });
   const sub = [c.vol24Usd ? `${fmtUsd(c.vol24Usd)} vol 24h` : null, PREVIEW ? 'example' : null].filter(Boolean).join(' · ');
-  return el('a', { class: 'card', href: links.coin(c.mint), 'aria-label': `${c.name || 'Unnamed'}, $${c.symbol || '?'}` },
+  const card = el('a', { class: 'card', href: links.coin(c.mint), 'aria-label': `${c.name || 'Unnamed'}, $${c.symbol || '?'}` },
     el('span', { class: 'bleed', style: bg(c.image) }),
     grad ? el('span', { class: 'grad', text: 'Graduated' }) : null,
     el('span', { class: 'c-top' }, el('span', { class: 'img', style: bg(c.image) }), el('b', { text: c.name || 'Unnamed' })),
-    el('span', { class: 'tile-row' }, el('span', { class: 'dollar', text: '$' }), fl),
+    el('span', { class: 'tile-row' }, el('span', { class: 'tk-sym', text: `$${c.symbol || '?'}` })),
     el('span', { class: 'mc', text: c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol ? fmtSol(c.mcapSol, 0) : '—' }),
     el('span', { class: 'meta' },
       el('span', { text: c.createdAt ? `Launched ${ago(c.createdAt)}` : 'Launched on reset' }),
       sub ? el('span', { text: sub }) : null),
     el('span', { class: 'cbar' }, el('span', { class: 'bar' }, el('i', { style: `width:${pct}%` })), el('span', { class: 'lbl', text: grad ? 'Curve filled' : `${pct.toFixed(0)}% of the curve` })),
   );
+  // Copy CA sits beside the card's link, not inside it (a button can't live in a link)
+  return el('div', { class: 'card-w' }, card, copyButton(c.mint));
 }
 
 function render() {

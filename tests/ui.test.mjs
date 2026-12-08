@@ -107,7 +107,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.type('#sym', 'night-1');
       assert.equal(await p.inputValue('#sym'), 'NIGHT1');
       assert.equal(await p.textContent('#tkName'), 'Night Train');
-      assert.equal(await p.getAttribute('#tkFlap', 'aria-label'), 'NIGHT1');
+      assert.equal(await p.textContent('#tkFlap'), '$NIGHT1');                       // plain text, no tiles
       await p.setInputFiles('#pic', pic);
       assert.match(await p.textContent('#picN'), /pic\.png/);
       await p.fill('#devBuy', '0.8');
@@ -215,7 +215,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
     await t.test('how it works: everything in one page', async () => {
       const p = await open(1280, 900);
       await p.goto(base + '/how.html');
-      assert.equal(await p.textContent('h1'), 'How it works.');
+      assert.equal(await p.textContent('h1'), 'How it works');
       assert.equal(await p.getAttribute('nav a[href="how.html"]', 'aria-current'), 'page');
       for (const id of ['fees', 'fair', 'changes', 'reset-coin']) assert.equal(await p.locator(`#${id}`).count(), 1, id);
       assert.equal(await p.locator('#faq').count(), 0);
@@ -259,6 +259,9 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       const p = await open(1280, 900);
       await p.goto(base + '/explore.html');
       assert.equal(await p.locator('#coins .card').count(), 5);
+      assert.equal(await p.locator('#coins .card-w > .cp').count(), 5);              // Copy CA on every coin
+      await p.click('#coins .card-w >> nth=0 >> .cp');
+      assert.match(new URL(p.url()).pathname, /\/explore\.html$/);                     // copying doesn't open the coin
       await p.click('[data-tab="final"]');
       assert.deepEqual(await p.locator('#coins .card .c-top b').allTextContents(), ['Night Train']);
       await p.click('[data-tab="grad"]');
@@ -282,6 +285,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.textContent('#name'), 'Night Train');
       // the ticker is plain text (no tiles), and there are no Trade or Copy CA buttons
       assert.equal(await p.textContent('#sym'), '$NIGHT');
+      assert.equal(await p.textContent('#copyCa'), 'Copy CA');                      // a small Copy CA beside the ticker
       assert.equal(await p.locator('.coin-head .flap, #trade, #copy').count(), 0);
       assert.equal(await p.textContent('#raisedL'), 'Fees paid');
       assert.match(await p.textContent('#raised'), /SOL$/);

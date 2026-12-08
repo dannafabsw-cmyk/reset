@@ -53,15 +53,17 @@ export function verifyWallet(walletBytes, message, sigB64) {
   if (sig.length !== 64 || !crypto.verify(null, Buffer.from(message, 'utf8'), key, sig)) throw new HttpError(401, 'The wallet signature didn’t check out. Try again.');
 }
 
-/* A signed payload from the page: { payload: JSON string, signature }. Checks the signature over
-   "<prefix>\n<sha256 of payload>" and that it's fresh, then returns the parsed payload. */
+/* A signed payload from the page: { payload: JSON string, signature, plain? }. Checks the signature over
+   "<prefix>\n<payload>" (plain: the wallet shows the request as readable text, which wallets don't warn about) or
+   "<prefix>\n<sha256 of payload>" (pages from before), and that it's fresh, then returns the parsed payload. */
 export function signedPayload(body, prefix, decodeWallet) {
   const payloadStr = String(body.payload || '');
   if (!payloadStr || payloadStr.length > 4_200_000) throw new HttpError(413, 'That request is too big.');
   let p;
   try { p = JSON.parse(payloadStr); } catch { throw new HttpError(400, 'That request wasn’t readable.'); }
   if (Math.abs(Date.now() - Number(p.ts || 0)) > 10 * 60 * 1000) throw new HttpError(401, 'That signed message is too old. Try again.');
-  verifyWallet(decodeWallet(String(p.wallet || '')), prefix + '\n' + sha256hex(payloadStr), body.signature);
+  const plain = body.plain === true && payloadStr.length <= 4000;
+  verifyWallet(decodeWallet(String(p.wallet || '')), prefix + '\n' + (plain ? payloadStr : sha256hex(payloadStr)), body.signature);
   return p;
 }
 

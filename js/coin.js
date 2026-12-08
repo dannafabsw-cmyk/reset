@@ -6,7 +6,7 @@
    show here too.
    If this browser launched the coin and the launch wasn't finished (tab closed right after sending), it's finished
    here. */
-import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtFees, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch, showImage } from './common.js';
+import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtFees, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch, showImage, copyButton } from './common.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
 import { renderBurn } from './burn.js';
@@ -112,6 +112,8 @@ function render() {
   document.title = `reset · $${c.symbol || '…'}`;
   $('#crumbT').textContent = c.symbol ? '$' + c.symbol : 'coin';
   $('#sym').textContent = c.symbol ? '$' + c.symbol : '';
+  const cp = $('#copyCa');
+  if (cp && !cp.dataset.on) { cp.dataset.on = '1'; cp.replaceWith(Object.assign(copyButton(MINT), { id: 'copyCa' })); }
   $('#name').textContent = c.name || (C.named ? 'Unnamed coin' : 'Loading…');
   showImage($('#img'), c.images && c.images.length ? c.images : c.image);
   const grad = isGrad(), out = C.outside, x = C.dex;
@@ -324,10 +326,11 @@ function timeLeft(ms) {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h}h ${m}m left` : `${m}m left`;
 }
+/* the wallet signs the request itself, as readable text (wallets warn about signing a bare hash) */
 async function signed(prefix, obj) {
-  const payload = JSON.stringify({ wallet: S.wallet.toBase58(), ts: Date.now(), ...obj });
-  const signature = await SOL.signText(S.provider, prefix + '\n' + await SOL.sha256hex(payload));
-  return { payload, signature };
+  const payload = JSON.stringify({ wallet: S.wallet.toBase58(), ts: Date.now(), ...obj }, null, 1);
+  const signature = await SOL.signText(S.provider, prefix + '\n' + payload);
+  return { payload, signature, plain: true };
 }
 
 /* the CA of the coin to vamp (loaded to show what it copies) and the reason */
