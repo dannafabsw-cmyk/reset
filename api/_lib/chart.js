@@ -20,13 +20,22 @@ async function getWithStatus(url) {
 
 const GT = 'https://api.geckoterminal.com/api/v2';
 
-/* the chart's ranges, as GeckoTerminal candles: minute candles come in 1, 5 or 15; hour candles in 1, 4 or 12 */
+/* the chart's buttons: how far apart its points are (1m, 5m, 1h, 24h, 7d), as GeckoTerminal candles. Minute candles
+   come in 1, 5 or 15, hour candles in 1, 4 or 12, day candles in 1 only, so 7d is every 7th daily close.
+   '6h' only answers pages still open from before the buttons changed. */
 export const FRAMES = {
-  '1h': { timeframe: 'minute', aggregate: 1, limit: 60 },
+  '1m': { timeframe: 'minute', aggregate: 1, limit: 180 },
+  '5m': { timeframe: 'minute', aggregate: 5, limit: 144 },
+  '1h': { timeframe: 'hour', aggregate: 1, limit: 168 },
+  '24h': { timeframe: 'day', aggregate: 1, limit: 120 },
+  '7d': { timeframe: 'day', aggregate: 1, limit: 364, group: 7 },
   '6h': { timeframe: 'minute', aggregate: 5, limit: 72 },
-  '24h': { timeframe: 'minute', aggregate: 15, limit: 96 },
-  '7d': { timeframe: 'hour', aggregate: 1, limit: 168 },
 };
+/* every n-th point, counted back from the newest, so the line still ends on the latest price */
+export function everyNth(points, n) {
+  if (!n || n < 2 || !points) return points;
+  return points.filter((_, i) => (points.length - 1 - i) % n === 0);
+}
 
 /* DexScreener's token answer → the address of the deepest Solana pool that trades this coin */
 export function bestPool(j, mint) {
@@ -53,8 +62,8 @@ export function toPoints(j) {
 /* A young coin has only a few candles in a range (a 20-minute-old coin has two 15-minute candles in "24h"), so its line
    would be a straight stroke. Then the same stretch is asked for again in finer candles: the coarsest size that still
    gives about 24 points, or 1-minute candles. */
-const SIZES = [{ timeframe: 'minute', aggregate: 1, s: 60 }, { timeframe: 'minute', aggregate: 5, s: 300 }, { timeframe: 'minute', aggregate: 15, s: 900 }, { timeframe: 'hour', aggregate: 1, s: 3600 }];
-const stepOf = f => (f.timeframe === 'hour' ? 3600 : f.timeframe === 'day' ? 86400 : 60) * f.aggregate;
+const SIZES = [{ timeframe: 'minute', aggregate: 1, s: 60 }, { timeframe: 'minute', aggregate: 5, s: 300 }, { timeframe: 'minute', aggregate: 15, s: 900 }, { timeframe: 'hour', aggregate: 1, s: 3600 }, { timeframe: 'day', aggregate: 1, s: 86400 }];
+const stepOf = f => (f.timeframe === 'hour' ? 3600 : f.timeframe === 'day' ? 86400 : 60) * f.aggregate * (f.group || 1);
 export function finerFrame(f, ageS) {
   const finer = SIZES.filter(x => x.s < stepOf(f));
   if (!finer.length) return null;
@@ -82,7 +91,7 @@ async function poolOf(mint, launchedPool, get, now) {
 /* { points, pool, range, at } or { points: [], reason } — never throws. launchedPool: the curve's address, or a
    function that looks it up (only called when DexScreener doesn't list the coin). */
 export async function chartOf(mint, range, { launchedPool = null, get = getJson, getCandles = getWithStatus, now = Date.now } = {}) {
-  const f = FRAMES[range] || FRAMES['24h'];
+  const f = FRAMES[range] || FRAMES['5m'];
   const key = `${mint}:${range}`;
   const c = series.get(key);
   if (c && now() - c.at < KEEP_MS) return c.v;
@@ -91,7 +100,7 @@ export async function chartOf(mint, range, { launchedPool = null, get = getJson,
   let got = null;
   try { got = await getCandles(ohlcvUrl(pool, mint, f)); } catch { /* counts as busy */ }
   const { status = 0, json = null } = got || {};
-  let points = toPoints(json);
+  let points = everyNth(toPoints(json), f.group);
   if (points && points.length && points.length < 12) {
     const fine = finerFrame(f, now() / 1000 - points[0][0] + stepOf(f));
     if (fine) {

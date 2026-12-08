@@ -1,13 +1,12 @@
 /* A coin's page: who it is right now (read live from Solana), its market, how it changes, its fees and its history.
-   Every change is a vamp of a coin on Meteora, with a reason: holders propose it and vouch for it with the coins they
-   hold, and at $250 vouching within 24 hours the dev checks it's valid and approves or rejects it. reset applies approved
+   Every change is a vamp of a coin on Meteora, with a reason and a 3.5 SOL deposit: anyone proposes it, the dev checks
+   it's valid and approves or rejects it within 24 hours, and the deposit goes back either way. reset applies approved
    changes with the rename rights it keeps.
    Fees: the dev claims the coin's trading fees here, and the holders' payouts (sent every hour by reset's payout bot)
    show here too.
    If this browser launched the coin and the launch wasn't finished (tab closed right after sending), it's finished
    here. */
 import { $, S, PREVIEW, T, initPage, el, bg, isAddr, api, libs, onWallet, connect, fmtUsd, fmtSol, fmtPrice, ago, short, links, note, friendly, qs, refreshWallet, siteConfig, settleLaunch } from './common.js';
-import { setFlap, clean } from './flap.js';
 import * as SOL from './sol.js';
 import { DEMO } from './demo.js';
 import { mountChart, exampleSeries } from './chart.js';
@@ -22,7 +21,7 @@ async function load() {
     const d = DEMO.find(c => c.mint === MINT) || DEMO[0];
     C.coin = { ...d };
     C.named = true;
-    C.props = { barUsd: d.barUsd, windowH: d.windowH, dev: d.dev, proposals: d.proposals || [] };
+    C.props = { depositSol: DEP_SOL, windowH: d.windowH, dev: d.dev, proposals: d.proposals || [] };
     return render();
   }
   if (!isAddr(MINT)) { $('#name').textContent = 'No coin picked'; return note('Open a coin from **Explore**.'); }
@@ -110,7 +109,7 @@ function render() {
   const c = C.coin;
   document.title = `reset · $${c.symbol || '…'}`;
   $('#crumbT').textContent = c.symbol ? '$' + c.symbol : 'coin';
-  setFlap($('#flap'), c.symbol || '', { min: 4 });
+  $('#sym').textContent = c.symbol ? '$' + c.symbol : '';
   $('#name').textContent = c.name || (C.named ? 'Unnamed coin' : 'Loading…');
   $('#img').style.cssText = bg(c.image);
   const grad = isGrad(), out = C.outside, x = C.dex;
@@ -126,16 +125,6 @@ function render() {
     renames ? `Renamed ${renames}×` : null,
     PREVIEW ? 'Example coin' : null,
   ].filter(Boolean).join(' · ');
-
-  for (const [id, href] of [['#trade', links.jup(MINT)]]) {
-    const a = $(id);
-    if (PREVIEW) { a.href = '#'; a.setAttribute('aria-disabled', 'true'); a.removeAttribute('target'); a.onclick = e => { e.preventDefault(); note('Example coin: trading links work on the real site.'); }; }
-    else a.href = href;
-  }
-  $('#copy').onclick = async () => {
-    if (PREVIEW) return note('Example coin: there’s no CA to copy.');
-    try { await navigator.clipboard.writeText(MINT); $('#copy').textContent = 'Copied'; setTimeout(() => { $('#copy').textContent = 'Copy CA'; }, 1500); } catch { note(MINT); }
-  };
 
   if (out) renderMarket();
   else renderCurve();
@@ -179,15 +168,17 @@ function renderCurve() {
   if (grad && x && x.mcapUsd > 0) { mcapUsd = x.mcapUsd; priceUsd = x.priceUsd; }
   $('#mcap').textContent = mcapUsd != null ? fmtUsd(mcapUsd) : p ? fmtSol(p.mcapSol, 0) : '—';
   $('#price').textContent = priceUsd ? fmtPrice(priceUsd) : p ? fmtSol(p.priceSol, 10) : '—';
-  const raised = PREVIEW ? c.raisedSol : p ? p.raisedSol : null;
-  $('#raised').textContent = raised != null ? fmtSol(raised, 1) : '—';
+  const paid = PREVIEW ? c.feesSol : p ? p.feesSol : null;
+  $('#raisedL').textContent = 'Fees paid';
+  $('#raised').textContent = paid != null ? fmtSol(paid, paid < 1 ? 3 : 2) : '—';
   const pct = PREVIEW ? c.curvePct : p ? p.curvePct : null;
   $('#curveV').textContent = pct == null ? '—' : grad ? '100%' : `${pct.toFixed(1)}%`;
   $('#curveBar').style.width = `${Math.min(100, grad ? 100 : pct || 0)}%`;
   $('#curveL').textContent = pct == null ? '' : grad ? 'Curve full' : `${pct.toFixed(1)}% of the curve`;
   $('#curveR').textContent = grad ? 'Moved to a Meteora pool' : pct != null ? 'Then it moves to a Meteora pool' : '';
   $('#fee').textContent = c.feeBps ? `${c.feeBps / 100}%` : '—';
-  $('#modeV').textContent = c.mode ? `Holders · ${usd(c.barUsd || 250)}` : '—';
+  $('#modeL').textContent = 'Proposal deposit';
+  $('#modeV').textContent = c.mode ? `${DEP_SOL} SOL` : '—';
 }
 
 /* our own price chart (js/chart.js), mounted once: the server's /api/chart, or example data in the preview */
@@ -207,7 +198,7 @@ const sourceLink = src => !src ? null : isAddr(src) && !PREVIEW
 
 function renderHistory() {
   const h = (C.coin.history || []).slice().reverse();
-  const by = { launch: 'Launched as', dev: 'Vamped by the dev', stake: 'Vamped by holders, approved by the dev' };   // "dev": older records
+  const by = { launch: 'Launched as', dev: 'Vamped by the dev', stake: 'Proposed, approved by the dev' };   // "dev": older records
   $('#hist').replaceChildren(...(h.length ? h.map(x => el('li', {},
     el('span', { class: 'img', style: bg(x.image) }),
     el('span', {},
@@ -221,7 +212,7 @@ function renderHistory() {
 
 function renderSide() {
   const c = C.coin;
-  const rows = PREVIEW ? [['Mint', 'example'], ['Pool', 'example'], ['Renames', 'Holders propose, the dev approves']]
+  const rows = PREVIEW ? [['Mint', 'example'], ['Pool', 'example'], ['Renames', 'Anyone proposes, the dev approves']]
     : [['Mint', MINT], ['Pool', c.pool || (C.outside && C.dex && C.dex.pair)], ['Rename rights', C.meta ? C.meta.updateAuthority.toBase58() : ''], ['Fees go to', (C.pool && C.pool.creator) || c.feeWallet], ['Dev (approves changes)', c.dev]].filter(r => r[1]);
   $('#addr').replaceChildren(...rows.map(([k, v]) => el('div', {}, el('span', { text: k }),
     PREVIEW || !isAddr(v) ? el('b', { text: v }) : el('a', { href: k === 'Mint' ? links.token(v) : links.account(v), target: '_blank', rel: 'noopener', title: v, text: short(v) }))));
@@ -246,7 +237,7 @@ function renderClaim() {
   const isFeeWallet = !PREVIEW && S.wallet && p && p.creator === S.wallet.toBase58();
   const st = statusEl();
   const btn = el('button', { class: 'btn dark block', type: 'button' });
-  btn.textContent = PREVIEW ? 'Claim (off in the preview)' : !S.wallet ? 'Connect the dev’s wallet' : !isFeeWallet ? 'Only the dev can claim' : lamports > 0n ? `Claim ${fmtSol(Number(lamports) / 1e9, 4)}` : 'Nothing to claim yet';
+  btn.textContent = PREVIEW ? 'Claim (off in the preview)' : !S.wallet ? 'Dev? Connect to claim' : !isFeeWallet ? 'Only the dev can claim' : lamports > 0n ? `Claim ${fmtSol(Number(lamports) / 1e9, 4)}` : 'Nothing to claim yet';
   btn.disabled = !PREVIEW && !!S.wallet && (!isFeeWallet || lamports <= 0n);
   btn.addEventListener('click', async () => {
     if (PREVIEW) return say(st, 'This is a design preview. Claiming turns on in the real site.');
@@ -309,7 +300,6 @@ function say(s, text, kind = '', link) {
   s.textContent = text;
   if (link) { s.append(' '); s.append(el('a', { href: link[1], target: '_blank', rel: 'noopener', text: link[0] })); }
 }
-const usd = n => n == null ? '—' : fmtUsd(n).replace(/\.00K$/, 'K');
 function timeLeft(ms) {
   const s = Math.max(0, (ms - Date.now()) / 1000);
   if (s <= 0) return 'closed';
@@ -368,62 +358,87 @@ function renderChange() {
     : 'This coin wasn’t launched on reset, so it can’t be changed here.' }));
 }
 
-/* holders propose and vouch for vamps; at $250 within 24 hours the dev checks them and approves or rejects */
+/* anyone proposes a vamp with a 3.5 SOL deposit; the dev has 24 hours to approve or reject it, and the deposit goes
+   back either way */
+const DEP_SOL = 3.5;
+const depKey = id => `reset:dep:${id}`;
+const remember = (id, v) => { try { if (v) localStorage.setItem(depKey(id), JSON.stringify(v)); else localStorage.removeItem(depKey(id)); } catch { /* private mode */ } };
+const recall = id => { try { return JSON.parse(localStorage.getItem(depKey(id)) || 'null'); } catch { return null; } };
+const DEP_TEXT = { held: 'Deposit held', sending: 'Deposit on its way back', failed: 'Deposit going back', refunded: 'Deposit sent back' };
+
 function renderStake(box) {
   const P = C.props || { proposals: [] };
-  const bar = P.barUsd || C.coin.barUsd || 250, win = P.windowH || C.coin.windowH || 24;
+  const dep = P.depositSol || DEP_SOL, win = P.windowH || C.coin.windowH || 24;
   const dev = P.dev || C.coin.dev;
-  const isDev = !PREVIEW && S.wallet && dev && S.wallet.toBase58() === dev;
+  const me = !PREVIEW && S.wallet ? S.wallet.toBase58() : null;
+  const isDev = !!me && dev === me;
   const all = P.proposals || [];
-  const live = all.filter(p => p.status === 'open' || p.status === 'ready').sort((a, b) => (b.status === 'ready') - (a.status === 'ready'));
-  const closed = all.filter(p => p.status !== 'open' && p.status !== 'ready').slice(0, 4);
+  const live = all.filter(p => p.status === 'open');
+  const mine = all.filter(p => p.status === 'unpaid' && p.by === me);
+  const closed = all.filter(p => !['open', 'unpaid'].includes(p.status)).slice(0, 4);
   const st = statusEl();
 
   const item = p => {
-    const ready = p.status === 'ready';
-    const pct = ready ? 100 : Math.min(100, (p.backedUsd || 0) / bar * 100);
     const acts = el('div', { class: 'acts2' });
-    if (!ready) { const b = el('button', { class: 'btn amber sm', type: 'button', text: 'Vouch' }); b.addEventListener('click', () => vouch(p, b, st)); acts.append(b); }
-    else if (isDev || PREVIEW) {
+    if (isDev || PREVIEW) {
       const yes = el('button', { class: 'btn dark sm', type: 'button', text: 'Approve' });
       const no = el('button', { class: 'btn line sm', type: 'button', text: 'Reject' });
       yes.addEventListener('click', () => decide(p, true, yes, st));
       no.addEventListener('click', () => decide(p, false, no, st));
       acts.append(yes, no);
     } else acts.append(el('span', { class: 'tag', text: 'Dev’s call' }));
-    return el('li', { class: 'prop' + (ready ? ' ready' : '') },
+    return el('li', { class: 'prop' },
       el('span', { class: 'img', style: bg(p.image) }),
       el('div', {},
-        el('div', { class: 'nm' }, el('span', { class: 'kind' + (ready ? ' go' : ''), text: ready ? 'Ready' : 'Vamp' }), `${p.name} · $${p.symbol}`),
+        el('div', { class: 'nm' }, el('span', { class: 'kind', text: 'Vamp' }), `${p.name} · $${p.symbol}`),
         p.reason ? el('div', { class: 'why', text: p.reason }) : null,
         sourceLink(p.source),
-        el('div', { class: 'bar' }, el('i', { style: `width:${pct}%` })),
-        el('div', { class: 'lbl2' }, el('span', { text: ready ? `${usd(p.backedUsd)} vouched` : `${usd(p.backedUsd)} of ${usd(bar)} vouched` }), el('span', { text: ready ? 'Waiting for the dev' : timeLeft(p.endsAt) }))),
+        el('div', { class: 'lbl2' }, el('span', { text: `${dep} SOL deposit held` }), el('span', { text: `${timeLeft(p.endsAt)} for the dev` }))),
       acts);
   };
-  const ended = { applied: 'Went live', rejected: 'The dev said no', expired: `Didn’t reach ${usd(bar)} in time` };
+  const waiting = p => {
+    const b = el('button', { class: 'btn amber sm', type: 'button', text: `Pay ${dep} SOL` });
+    const chk = el('button', { class: 'btn line sm', type: 'button', text: 'I paid, check' });
+    b.addEventListener('click', () => payFor(p, null, b, st));
+    chk.addEventListener('click', () => confirmPaid(p, (recall(p.id) || {}).sig || null, chk, st));
+    return el('li', { class: 'prop' },
+      el('span', { class: 'img', style: bg(p.image) }),
+      el('div', {},
+        el('div', { class: 'nm' }, el('span', { class: 'kind', text: 'Yours' }), `${p.name} · $${p.symbol}`),
+        el('div', { class: 'why', text: `Waiting for your ${dep} SOL deposit. It goes to the dev once it lands, and comes back to you whatever the dev decides.` })),
+      el('div', { class: 'acts2' }, b, chk));
+  };
+  const ended = { applied: 'Went live', rejected: 'The dev said no', expired: 'The dev didn’t decide in time' };
+  const back = p => p.deposit && p.deposit.state && p.deposit.state !== 'unpaid' ? DEP_TEXT[p.deposit.state] : '';
   const closedList = closed.length ? [
     el('h3', { class: 'lbl ink', text: 'Closed' }),
     el('ul', { class: 'hist closed' }, ...closed.map(p => el('li', {},
       el('span', { class: 'img', style: bg(p.image) }),
-      el('span', {}, el('div', { class: 'nm', text: `$${p.symbol} · ${p.name}` }), el('div', { class: 'when', text: ended[p.status] || p.status })),
-      p.sig ? el('a', { href: links.tx(p.sig), target: '_blank', rel: 'noopener', text: 'Tx ↗' }) : el('span')))),
+      el('span', {}, el('div', { class: 'nm', text: `$${p.symbol} · ${p.name}` }), el('div', { class: 'when', text: [ended[p.status] || p.status, back(p)].filter(Boolean).join(' · ') })),
+      p.deposit && p.deposit.refundSig ? el('a', { href: links.tx(p.deposit.refundSig), target: '_blank', rel: 'noopener', text: 'Refund ↗' })
+        : p.sig ? el('a', { href: links.tx(p.sig), target: '_blank', rel: 'noopener', text: 'Tx ↗' }) : el('span')))),
   ] : [];
 
   const v = vampPicker();
-  const go = el('button', { class: 'btn dark block', type: 'button', text: PREVIEW ? 'Propose it (off in the preview)' : 'Propose it' });
+  const go = el('button', { class: 'btn dark block', type: 'button', text: PREVIEW ? 'Propose it (off in the preview)' : `Propose it · ${dep} SOL deposit` });
   go.addEventListener('click', () => propose(v, go));
 
   box.replaceChildren(
     el('h2', { id: 'chH', text: 'Proposals' }),
-    el('p', { class: 'lede', text: `Holders propose vamps of coins on Meteora, with a reason, and vouch for the ones they want by signing with the coins they hold. Once the wallets vouching for one hold ${usd(bar)} of this coin within ${win} hours, the dev checks it’s valid and approves or rejects it. Your coins never leave your wallet.` }),
-    el('div', { class: 'who' }, el('span', { class: 'dot amber' }), el('span', {}, 'Ready at ', el('b', { text: `${usd(bar)} vouched` }), ' · open ', el('b', { text: `${win} hours` }), ' · then the dev approves or rejects', isDev ? ' (that’s you)' : '')),
+    el('p', { class: 'lede', text: `Anyone can propose a vamp of a coin on Meteora, with a reason and a ${dep} SOL deposit. The dev has ${win} hours to check it’s valid and approve or reject it. Approved, rejected or not decided in time, the deposit goes back to the wallet that paid it.` }),
+    el('div', { class: 'who' }, el('span', { class: 'dot amber' }), el('span', {}, el('b', { text: `${dep} SOL deposit` }), ', always sent back · the dev decides within ', el('b', { text: `${win} hours` }), isDev ? ' (that’s you)' : '')),
+    ...(mine.length ? [el('ul', { class: 'props' }, ...mine.map(waiting))] : []),
     el('ul', { class: 'props' }, ...(live.length ? live.map(item) : [el('li', { class: 'empty', style: 'padding:22px 0' }, el('b', { text: 'No open proposals.' }), el('span', { text: 'Propose the next vamp below.' }))])),
     st,
     ...closedList,
     el('h3', { class: 'lbl ink', text: 'Propose a vamp' }),
     v.node, go, v.st,
   );
+}
+
+async function refreshProps() {
+  C.props = await api('/api/proposals?m=' + encodeURIComponent(MINT));
+  renderChange();
 }
 
 async function propose(v, go) {
@@ -436,25 +451,44 @@ async function propose(v, go) {
     say(v.st, 'Sign the proposal in your wallet (no fee). reset checks the coin is on Meteora…');
     const s = await signed('Propose a change', { mint: MINT, source: v.source.mint, reason: v.reason.value.trim() });
     const r = await api('/api/proposals', { action: 'create', ...s });
-    C.props = await api('/api/proposals?m=' + encodeURIComponent(MINT));
-    renderChange();
-    note(r.ready ? '**Proposed.** Enough is already vouching for it, so it’s the dev’s call now.' : '**Proposed.** Holders can vouch for it now.');
+    await payFor(r.proposal, r.pay, go, v.st);
   } catch (e) { console.error(e); say(v.st, friendly(e), 'bad'); }
   finally { go.disabled = false; }
 }
 
-async function vouch(p, btn, st) {
-  if (PREVIEW) return say(st, 'This is a design preview. Vouching turns on in the real site.');
+/* send the deposit, then tell the server where it is */
+async function payFor(p, pay, btn, st) {
   if (!S.wallet) { await connect().catch(e => say(st, friendly(e), 'bad')); if (!S.wallet) return; }
   btn.disabled = true;
   try {
-    say(st, 'Sign in your wallet to vouch for it (no fee, your coins stay put)…');
-    const s = await signed('Vouch for a change', { mint: MINT, id: p.id });
-    const r = await api('/api/proposals', { action: 'back', ...s });
-    C.props = await api('/api/proposals?m=' + encodeURIComponent(MINT));
-    renderChange();
-    note(r.ready ? `**Vouched.** $${p.symbol} reached ${usd(C.props.barUsd)}, so it’s the dev’s call now.` : `**Vouched.** It’s at ${usd(r.backedUsd)} of ${usd(C.props.barUsd)}.`);
-  } catch (e) { console.error(e); say(st, friendly(e), 'bad'); btn.disabled = false; }
+    await libs();
+    const to = pay ? pay.to : C.props && C.props.payTo;
+    if (!to) throw new Error('Couldn’t find reset’s wallet. Reload the page and try again.');
+    const lamports = pay ? pay.lamports : String(Math.round(DEP_SOL * 1e9));
+    const tx = SOL.buildDeposit({ w3: S.w3, wallet: S.wallet, to, lamports, memo: pay ? pay.memo : `reset proposal ${p.id}` });
+    const sig = await SOL.signAndSend({ w3: S.w3, conn: S.conn, provider: S.provider, wallet: S.wallet, tx, units: 20_000,
+      onStatus: (t, sg) => { if (sg) remember(p.id, { mint: MINT, sig: sg }); say(st, t === 'Approve it in your wallet…' ? `Approve the ${DEP_SOL} SOL deposit in your wallet…` : t, '', sg ? ['View transaction', links.tx(sg)] : null); } });
+    await confirmPaid(p, sig, btn, st);
+  } catch (e) {
+    console.error(e);
+    await refreshProps().catch(() => {});
+    say(st, friendly(e), 'bad');
+  } finally { btn.disabled = false; }
+}
+async function confirmPaid(p, sig, btn, st) {
+  btn.disabled = true;
+  try {
+    let last;
+    for (let i = 0; i < 5; i++) {
+      try { await api('/api/proposals', { action: 'paid', mint: MINT, id: p.id, ...(sig ? { sig } : {}) }); last = null; break; }
+      catch (e) { last = e; if (e.status !== 402) break; await new Promise(r => setTimeout(r, 2500)); }
+    }
+    if (last) throw last;
+    remember(p.id, null);
+    await refreshProps();
+    note(`**Proposed.** Your ${DEP_SOL} SOL deposit is in, so it’s the dev’s call now. You get it back either way.`);
+  } catch (e) { console.error(e); say(st, friendly(e), 'bad'); }
+  finally { btn.disabled = false; }
 }
 
 async function decide(p, approve, btn, st) {
@@ -465,10 +499,10 @@ async function decide(p, approve, btn, st) {
     say(st, approve ? 'Sign in your wallet to approve it (no fee). reset applies the vamp…' : 'Sign in your wallet to reject it (no fee)…');
     const s = await signed('Decide on a change', { mint: MINT, id: p.id, approve });
     const r = await api('/api/proposals', { action: 'decide', ...s });
-    if (r.applied) { say(st, `Approved. The coin is now $${p.symbol}. Same CA.`, 'ok', r.sig ? ['View transaction', links.tx(r.sig)] : null); setTimeout(() => load(), 1500); return; }
-    C.props = await api('/api/proposals?m=' + encodeURIComponent(MINT));
-    renderChange();
-    note(`**Rejected** $${p.symbol}.`);
+    const sent = r.refund && r.refund.state === 'refunded' ? ' The deposit went back to whoever proposed it.' : ' The deposit is on its way back to whoever proposed it.';
+    if (r.applied) { say(st, `Approved. The coin is now $${p.symbol}. Same CA.${sent}`, 'ok', r.sig ? ['View transaction', links.tx(r.sig)] : null); setTimeout(() => load(), 1500); return; }
+    await refreshProps();
+    note(`**Rejected** $${p.symbol}.${sent}`);
   } catch (e) { console.error(e); say(st, friendly(e), 'bad'); btn.disabled = false; }
 }
 

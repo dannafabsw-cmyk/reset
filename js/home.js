@@ -1,9 +1,10 @@
 /* Home: the hero board, reset's own coin ($RESET), and the live table. */
-import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtSol, links, note, friendly, ago, navigate } from './common.js';
+import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtSol, links, note, friendly, ago, navigate, stillHere } from './common.js';
 import { setFlap, mountFlaps } from './flap.js';
 import { mountSplits } from './split.js';
 
 initPage();
+const here = stillHere();
 mountFlaps($('main'));
 mountSplits();
 
@@ -60,6 +61,7 @@ function row(c) {
 }
 
 function paint(list) {
+  if (!here() || !$('#live')) return;
   // bonding coins first (newest on top), then graduated ones
   const sorted = list.slice().sort((a, b) => ((a.migrated || a.curvePct >= 100) - (b.migrated || b.curvePct >= 100)) || (b.createdAt || 0) - (a.createdAt || 0));
   $('#live').replaceChildren(...sorted.slice(0, 8).map(row));
@@ -72,6 +74,7 @@ function paint(list) {
     paint(list);
     if (!PREVIEW && list.length) paint(await enrichCoins(list.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 24), { market: false }));
   } catch (e) {
+    if (!here()) return;
     paint([]);
     note(`**Couldn’t load the coins.** ${friendly(e)}`);
   }

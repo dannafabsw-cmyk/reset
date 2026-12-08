@@ -1,10 +1,11 @@
 /* Explore: every coin launched here, as a board of cards with Trending / New / Final stretch / Graduated tabs.
    The list comes from /api/coins; names, pictures, curve and price are read live from Solana (a rename shows up as
    soon as it lands), and 24h volume for Trending comes from DexScreener. */
-import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtSol, ago, links, note, friendly } from './common.js';
+import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtSol, ago, links, note, friendly, stillHere } from './common.js';
 import { setFlap } from './flap.js';
 
 initPage();
+const here = stillHere();
 let all = [], tab = 'trending';
 const FINAL = 60;                                           // "final stretch": 60% or more of the curve filled
 const isGrad = c => !!c.migrated || (c.curvePct || 0) >= 100;
@@ -42,6 +43,7 @@ function card(c) {
 }
 
 function render() {
+  if (!here() || !$('#q')) return;
   const q = $('#q').value.trim().toLowerCase().replace(/^\$/, '');
   const T = TABS[tab];
   const list = all.filter(c => T.pick(c) && (!q || [c.name, c.symbol, c.mint].some(v => String(v || '').toLowerCase().includes(q)))).sort(T.sort);
@@ -65,5 +67,5 @@ for (const b of $$('.tabs [role=tab]')) b.addEventListener('click', () => {
     all = await loadCoins();
     render();
     if (!PREVIEW && all.length) { await enrichCoins(all); render(); }
-  } catch (e) { note(`**Couldn’t load the coins.** ${friendly(e)}`); render(); }
+  } catch (e) { if (here()) { note(`**Couldn’t load the coins.** ${friendly(e)}`); render(); } }
 })();

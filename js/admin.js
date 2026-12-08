@@ -60,6 +60,7 @@ function render(d) {
 
   renderFees(d.fees);
   renderPayouts(d.payouts);
+  renderDeposits(d.deposits);
 
   const coins = d.coins || [];
   $('#coinCount').textContent = coins.length ? `${coins.length} launched · ${coins.filter(c => c.hidden).length} hidden` : '';
@@ -126,6 +127,40 @@ $('#payMode').addEventListener('submit', ev => {
     on: 'Saved. The bot picks this up within 10 minutes, and each coin pays at the end of its hour.',
   }[r.value]);
 });
+
+/* ---------- proposal deposits ---------- */
+const DEP = { held: 'Held', sending: 'Sending back', failed: 'Refund failed', refunded: 'Sent back' };
+const WHY = { approved: 'approved', rejected: 'rejected', expired: 'ran out of time', admin: 'sent back here' };
+function renderDeposits(dp) {
+  const rows = $('#depRows');
+  if (!dp || dp.error) {
+    $('#depTotal').textContent = '';
+    rows.replaceChildren(el('p', { class: 'adm-to', text: dp ? dp.error : 'This shows once Server code and Storage above say Done.' }));
+    return;
+  }
+  $('#depTotal').textContent = dp.count ? `${sol(dp.held)} held for ${dp.count === 1 ? 'one proposal' : `${dp.count} proposals`}` : 'Nothing held';
+  const list = dp.rows || [];
+  rows.replaceChildren(...(list.length ? [el('div', { class: 'adm-fee dep head-row lbl' },
+    el('span', { text: 'Coin' }), el('span', { class: 'pool', text: 'Proposal' }), el('span', { class: 'hold', text: 'Paid by' }), el('span', { text: 'Deposit' }))] : [el('p', { class: 'adm-to', text: 'No proposals have been paid for yet.' })]),
+    ...list.map(r => {
+      const closedYet = r.status !== 'open' || (r.endsAt && Date.now() > r.endsAt);
+      const tx = r.refundSig || r.paySig;
+      const label = `${DEP[r.state] || r.state}${r.state === 'refunded' && WHY[r.why] ? ` (${WHY[r.why]})` : r.state === 'held' && !closedYet ? ' · waiting for the dev' : ''}`;
+      const cell = el('span', { class: 'yours' + (r.state === 'failed' ? ' bad' : '') },
+        tx ? el('a', { href: links.tx(tx), target: '_blank', rel: 'noopener', text: `${sol(r.lamports)} · ${label}` }) : `${sol(r.lamports)} · ${label}`);
+      if (r.error && r.state === 'failed') cell.append(el('span', { class: 'hint bad', style: 'display:block', text: r.error }));
+      if (closedYet && ['held', 'failed', 'sending'].includes(r.state)) {
+        const b = el('button', { class: 'btn sm line', type: 'button', text: r.state === 'sending' ? 'Check' : 'Send back now' });
+        b.addEventListener('click', () => act(b, { action: 'refund', mint: r.mint, id: r.id }, $('#depMsg'), 'Done. Its state is shown above.'));
+        cell.append(' ', b);
+      }
+      return el('div', { class: 'adm-fee dep' },
+        el('a', { href: links.coin(r.mint), target: '_blank', rel: 'noopener' }, el('b', { text: `$${r.symbol || '?'}` })),
+        el('span', { class: 'pool', text: `→ $${r.vamp || '?'}` }),
+        el('a', { class: 'hold', href: links.account(r.by), target: '_blank', rel: 'noopener', text: short(r.by) }),
+        cell);
+    }));
+}
 
 /* ---------- buyback & burn ---------- */
 function renderFees(f) {

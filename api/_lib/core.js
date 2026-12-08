@@ -35,8 +35,9 @@ export const RULES = {
   startUsd: 5000,                   // every coin starts at a $5K market cap, set in SOL at launch from SOL's price
   startMcapSol: Math.round(PUMP_START_SOL * 2 * 100) / 100,   // only a fallback for code that doesn't pass one (55.92 SOL)
   migrationMcapSol: 540,
-  barUsd: 250,                      // Stake coins: a vamp is ready for the dev once backers hold $250 of the coin
-  windowH: 24,                      // ...within 24 hours of being proposed
+  barUsd: 250,                      // no longer used: proposals once needed $250 of holders vouching
+  depositSol: 3.5,                  // a proposal's deposit (api/_lib/deposit.js), sent back whatever the dev decides
+  windowH: 24,                      // the dev's time to decide once the deposit is in
   reasonMax: 140,
   minTaxClaim: 10_000_000,          // don't bother claiming less than 0.01 SOL (the claim itself costs rent)
 };

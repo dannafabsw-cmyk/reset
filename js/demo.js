@@ -23,9 +23,9 @@ export const DEMO = [
       { t: now - 1.2 * H, name: 'Night Train', symbol: 'NIGHT', image: pic('#1E2A78', '#F2A900', 'ring'), by: 'stake', source: 'example', reason: 'Trains are the meta tonight. Buses aren’t.' },
     ],
     proposals: [
-      { id: 'p1', kind: 'vamp', status: 'ready', name: 'Last Train', symbol: 'LAST', image: pic('#0F5132', '#F2EEE2', 'tri'), source: 'example', reason: 'The last-train meta is running. Same holders, new ticket.', backedUsd: 312, endsAt: now + 14.4 * H },
-      { id: 'p2', kind: 'vamp', status: 'open', name: 'Sleeper Car', symbol: 'SLEEP', image: pic('#2B2F3A', '#C8C3B5', 'bars'), source: 'example', reason: 'Slower meta, longer hold. Fits the night theme.', backedUsd: 96, endsAt: now + 21.1 * H },
-      { id: 'p3', kind: 'vamp', status: 'rejected', name: 'Ghost Bus', symbol: 'GHOST', image: pic('#5C5F66', '#F2EEE2', 'half'), source: 'example', reason: 'Back to buses, but spooky.', backedUsd: 260, endsAt: now - 2 * H, decidedAt: now - 2.5 * H },
+      { id: 'p1', kind: 'vamp', status: 'open', deposit: { lamports: '3500000000', state: 'held' }, name: 'Last Train', symbol: 'LAST', image: pic('#0F5132', '#F2EEE2', 'tri'), source: 'example', reason: 'The last-train meta is running. Same holders, new ticket.', endsAt: now + 14.4 * H },
+      { id: 'p2', kind: 'vamp', status: 'open', deposit: { lamports: '3500000000', state: 'held' }, name: 'Sleeper Car', symbol: 'SLEEP', image: pic('#2B2F3A', '#C8C3B5', 'bars'), source: 'example', reason: 'Slower meta, longer hold. Fits the night theme.', endsAt: now + 21.1 * H },
+      { id: 'p3', kind: 'vamp', status: 'rejected', deposit: { lamports: '3500000000', state: 'refunded' }, name: 'Ghost Bus', symbol: 'GHOST', image: pic('#5C5F66', '#F2EEE2', 'half'), source: 'example', reason: 'Back to buses, but spooky.', endsAt: now - 2 * H, decidedAt: now - 2.5 * H },
     ] },
   { mint: 'example-2', name: 'Platform Nine', symbol: 'NINE', image: pic('#F2A900', '#17191E', 'bars'), mode: 'stake', barUsd: 250, windowH: 24, feeBps: 100, curvePct: 18, mcapUsd: 8600, priceUsd: 0.0000086, createdAt: now - 0.7 * H, dev: 'example',
     description: 'Departing soon.', history: [{ t: now - 0.7 * H, name: 'Platform Nine', symbol: 'NINE', image: pic('#F2A900', '#17191E', 'bars'), by: 'launch' }] },
@@ -39,4 +39,4 @@ export const DEMO = [
     description: '', history: [{ t: now - 0.2 * H, name: 'Signal Failure', symbol: 'FAIL', image: pic('#17191E', '#CF3F28', 'tri'), by: 'launch' }], proposals: [] },
   { mint: 'example-5', name: 'Mind the Gap', symbol: 'GAP', image: pic('#E9E4D4', '#1E2A78', 'sq'), mode: 'stake', barUsd: 250, windowH: 24, feeBps: 100, curvePct: 35, mcapUsd: 14800, priceUsd: 0.0000148, createdAt: now - 6 * H, dev: 'example',
     description: '', history: [{ t: now - 6 * H, name: 'Mind the Gap', symbol: 'GAP', image: pic('#E9E4D4', '#1E2A78', 'sq'), by: 'launch' }] },
-].map(c => ({ ...c, thresholdSol: THRESHOLD, raisedSol: Math.round(c.curvePct * THRESHOLD) / 100, migrated: c.curvePct >= 100 }));
+].map(c => ({ ...c, thresholdSol: THRESHOLD, raisedSol: Math.round(c.curvePct * THRESHOLD) / 100, feesSol: Math.round(c.curvePct * THRESHOLD) / 10000, migrated: c.curvePct >= 100 }));

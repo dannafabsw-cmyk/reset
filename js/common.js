@@ -16,6 +16,8 @@ const listeners = new Set();
    anything it asked to have cleaned up */
 let pageListeners = [], pageLeave = [];
 export const onLeave = fn => { pageLeave.push(fn); };
+/* true until another page is swapped in: async work checks it before drawing, so it never draws on the next page */
+export function stillHere() { let on = true; onLeave(() => { on = false; }); return () => on; }
 function leavePage() {
   for (const cb of pageListeners) listeners.delete(cb);
   for (const fn of pageLeave) { try { fn(); } catch (e) { console.error(e); } }

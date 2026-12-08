@@ -20,7 +20,7 @@ export default route(async (req, res) => {
   send(res, 200, {
     ready: st, reason: st.reason,
     authority: k ? k.address : null, treasury: treasuryAddress(),
-    rules: { taxPct: RULES.taxBps / 100, devMaxPct: RULES.devMaxPct, feePct: RULES.feeBps / 100, protocolPct: RULES.protocolPct, creatorPct: RULES.creatorPct, holdersPct: RULES.holdersPct, barUsd: RULES.barUsd, windowH: RULES.windowH },
+    rules: { taxPct: RULES.taxBps / 100, devMaxPct: RULES.devMaxPct, feePct: RULES.feeBps / 100, protocolPct: RULES.protocolPct, creatorPct: RULES.creatorPct, holdersPct: RULES.holdersPct, depositSol: RULES.depositSol, windowH: RULES.windowH },
     curve: { supply: SUPPLY, startUsd: RULES.startUsd },
     maxDevBuySol: maxDev.get(start) ?? null,
     solUsd: sol,

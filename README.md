@@ -9,10 +9,9 @@ A Solana launchpad on Meteora's Dynamic Bonding Curve:
 - After block0 every trade pays 1%. Of that fee: 40% to holders, 30% to the dev (the wallet that launched), 10% buys back and burns $RESET, and 20% to Meteora (exactly: dev 30.4%, burn 9.6%; see "Fees" below).
 - Every coin starts at 55.92 SOL market cap (twice pump.fun's 27.96). It's set in SOL, so the site shows it in dollars at SOL's live price (about $4.5K with SOL at $80). Every coin graduates at 540 SOL.
 - The name, ticker and picture can change later, with the same CA:
-  1. A holder proposes a vamp: the CA of a coin on Meteora, and a reason.
-  2. Holders back it with the coins they hold. Coins never leave their wallets.
-  3. Once backers hold $250 of the coin within 24 hours, the dev checks it and approves or rejects it.
-  4. reset applies approved changes, and the source CA and the reason stay on the coin's page as proof.
+  1. Anyone proposes a vamp: the CA of a coin on Meteora, and a reason.
+  2. The proposer sends a 3.5 SOL deposit to reset's wallet (RESET_KEY). The dev then has 24 hours to approve or reject it, and the deposit goes back to the proposer either way (also if the dev doesn't decide). The admin panel lists every deposit; keep the held amount in reset's wallet.
+  3. reset applies approved changes, and the source CA and the reason stay on the coin's page as proof.
 - reset keeps the rename rights on every coin and applies each change itself. That's what enforces the rules.
 
 ## What's here
@@ -55,7 +54,7 @@ A Solana launchpad on Meteora's Dynamic Bonding Curve:
 5. **Admin panel.** Open the Vercel address and log in with `ADMIN_PASSWORD`. Every line under Setup should say Done. Under Who can launch, pick Only these wallets, add your wallet and save.
 6. **Test launch.** With only your wallet allowed, launch a coin with a small dev buy. Then check:
    - The coin page loads.
-   - A change works: propose a vamp of a coin on Meteora with a reason, back it to $250 from a wallet holding the coin, then approve it from the dev wallet.
+   - A change works: propose a vamp of a coin on Meteora with a reason, pay the 3.5 SOL deposit, then approve it from the dev wallet and check the deposit came back.
    - The Trading fees box can claim.
    - The block0 tax and the hand-over show on Solscan. The settle transaction is on the coin's page, under On-chain and History.
 

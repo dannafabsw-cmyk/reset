@@ -6,7 +6,9 @@ import crypto from 'crypto';
 import { signTicket, readTicket, ticketSecret, verifyWallet, signedPayload, sha256hex, HttpError, route, allowHeaders } from '../api/_lib/http.js';
 import { block0Inflow, block0Shares, buyIntoVault, checkCosign, swapMaxIn, DISC, DBC_ID, decodeMetadata, renameIx, authorityIx, RULES, PUMP_START_SOL, startMcapSolFor, backingUsd, priceSolFromSqrt, cleanReason, onMeteoraDex, ownerShare } from '../api/_lib/core.js';
 import { bestUsd } from '../api/_lib/price.js';
-import { bestPool, toPoints, chartOf, ohlcvUrl, FRAMES, finerFrame } from '../api/_lib/chart.js';
+import { bestPool, toPoints, chartOf, ohlcvUrl, FRAMES, finerFrame, everyNth } from '../api/_lib/chart.js';
+import { checkPayment, payMemo, refundMemo, DEPOSIT_LAMPORTS } from '../api/_lib/deposit.js';
+import { statusOf } from '../api/proposals.js';
 import { tokenInfo, token2022Meta, metaplexMeta, webUrl, fromDex as dexCard, fromInfo, onCurve, findPda, metadataPda, TOKEN_2022 } from '../api/_lib/token.js';
 import { resetKey, isAddress, b58encode, b58decode, status as setup, gate, envSettings } from '../api/_lib/env.js';
 import { merge } from '../api/_lib/settings.js';
@@ -401,9 +403,12 @@ test('the price chart: the deepest Solana pool, closing prices oldest first', ()
   assert.deepEqual(toPoints({ data: { attributes: { ohlcv_list: list } } }), [[100, 0.1], [300, 0.3]]);
   assert.equal(toPoints({ errors: [{ status: '429' }] }), null);
   assert.equal(toPoints(null), null);
-  assert.equal(ohlcvUrl('POOL', M, FRAMES['6h']),
-    `https://api.geckoterminal.com/api/v2/networks/solana/pools/POOL/ohlcv/minute?aggregate=5&limit=72&currency=usd&token=${M}`);
-  assert.deepEqual(Object.keys(FRAMES), ['1h', '6h', '24h', '7d']);
+  assert.equal(ohlcvUrl('POOL', M, FRAMES['5m']),
+    `https://api.geckoterminal.com/api/v2/networks/solana/pools/POOL/ohlcv/minute?aggregate=5&limit=144&currency=usd&token=${M}`);
+  assert.deepEqual(Object.keys(FRAMES), ['1m', '5m', '1h', '24h', '7d', '6h']);
+  // 7d: every 7th daily close, counted back from the newest
+  assert.deepEqual(everyNth([[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9]], 7), [[2, 2], [9, 9]]);
+  assert.deepEqual(everyNth([[1, 1]], undefined), [[1, 1]]);
 });
 
 test('the price chart: kept for 2 minutes, the last answer when the data source is busy, never an error', async () => {
@@ -414,25 +419,25 @@ test('the price chart: kept for 2 minutes, the last answer when the data source 
   let answer = { status: 200, json: { data: { attributes: { ohlcv_list: [[2, 0, 0, 0, 3, 0], [1, 0, 0, 0, 2, 0]] } } } };
   const get = async () => { calls.dex++; return { pairs: [{ chainId: 'solana', pairAddress: 'POOL', baseToken: { address: M }, liquidity: { usd: 5 } }] }; };
   const getCandles = async url => { calls.candles.push(url); return answer; };
-  const a = await chartOf(M, '1h', { get, getCandles, now });
+  const a = await chartOf(M, '1m', { get, getCandles, now });
   assert.deepEqual(a.points, [[1, 2], [2, 3]]);
   assert.equal(a.pool, 'POOL');
-  assert.match(calls.candles[0], /\/pools\/POOL\/ohlcv\/minute\?aggregate=1&limit=60&/);
+  assert.match(calls.candles[0], /\/pools\/POOL\/ohlcv\/minute\?aggregate=1&limit=180&/);
   t += MIN;
-  assert.deepEqual(await chartOf(M, '1h', { get, getCandles, now }), a);           // kept: no second call
+  assert.deepEqual(await chartOf(M, '1m', { get, getCandles, now }), a);           // kept: no second call
   assert.equal(calls.candles.length, 1);
   answer = { status: 429, json: null };
   t += 2 * MIN;
-  assert.deepEqual((await chartOf(M, '1h', { get, getCandles, now })).points, a.points);   // busy: the last answer
+  assert.deepEqual((await chartOf(M, '1m', { get, getCandles, now })).points, a.points);   // busy: the last answer
   assert.equal(calls.candles.length, 2);
   assert.equal(calls.dex, 1);                                                      // the pool is kept for 10 minutes
   t += 2 * 60 * MIN;
-  const busy = await chartOf(M, '1h', { get, getCandles, now });
+  const busy = await chartOf(M, '1m', { get, getCandles, now });
   assert.deepEqual(busy.points, []);
   assert.match(busy.reason, /busy/);
   // a pool GeckoTerminal doesn't follow yet, a fetch that throws, and a coin no one trades: no error, just a reason
   answer = { status: 404, json: null };
-  assert.equal((await chartOf(M, '6h', { get, getCandles, now })).reason, 'No trades yet.');
+  assert.equal((await chartOf(M, '5m', { get, getCandles, now })).reason, 'No trades yet.');
   assert.match((await chartOf(M, '24h', { get, getCandles: async () => { throw new Error('down'); }, now })).reason, /busy/);
   const N = 'ChartMint3333333333333333333333333333333333';
   let asked = 0;
@@ -448,20 +453,21 @@ test('the price chart: a coin too new for DexScreener is read on the curve reset
     getCandles: async url => { urls.push(url); return { status: 200, json: { data: { attributes: { ohlcv_list: [[1, 0, 0, 0, 1e-6, 0]] } } } }; } });
   assert.equal(v.pool, 'CURVE');
   assert.deepEqual(v.points, [[1, 1e-6]]);
-  assert.match(urls[0], /\/pools\/CURVE\/ohlcv\/hour\?aggregate=1&limit=168&currency=usd&token=ChartMint4/);
+  assert.match(urls[0], /\/pools\/CURVE\/ohlcv\/day\?aggregate=1&limit=364&currency=usd&token=ChartMint4/);
 });
 
 test('the price chart: a young coin is asked for again in finer candles', async () => {
-  assert.equal(finerFrame(FRAMES['1h'], 600), null);                                   // 1-minute candles are the finest
+  assert.equal(finerFrame(FRAMES['1m'], 600), null);                                   // 1-minute candles are the finest
   assert.deepEqual(finerFrame(FRAMES['24h'], 20 * 60), { timeframe: 'minute', aggregate: 1, limit: 22 });
-  assert.deepEqual(finerFrame(FRAMES['7d'], 5 * 3600), { timeframe: 'minute', aggregate: 5, limit: 62 });
+  assert.deepEqual(finerFrame(FRAMES['1h'], 5 * 3600), { timeframe: 'minute', aggregate: 5, limit: 62 });
   assert.deepEqual(finerFrame(FRAMES['7d'], 10 * 3600), { timeframe: 'minute', aggregate: 15, limit: 42 });
+  assert.deepEqual(finerFrame(FRAMES['7d'], 3 * 86400), { timeframe: 'hour', aggregate: 1, limit: 74 });
   const M = 'ChartMint5555555555555555555555555555555555';
   const t0 = 1_800_000_000, urls = [];
   const coarse = [[t0 - 900, 0, 0, 0, 1e-4, 0], [t0, 0, 0, 0, 1.2e-4, 0]];
   const fine = Array.from({ length: 20 }, (_, k) => [t0 - 1140 + k * 60, 0, 0, 0, 1e-4 + k * 1e-6, 0]);
-  const v = await chartOf(M, '24h', { now: () => t0 * 1000 + 30_000, get: async () => ({ pairs: [{ chainId: 'solana', pairAddress: 'P', baseToken: { address: M } }] }),
-    getCandles: async url => { urls.push(url); return { status: 200, json: { data: { attributes: { ohlcv_list: /minute\?aggregate=15/.test(url) ? coarse : fine } } } }; } });
+  const v = await chartOf(M, '1h', { now: () => t0 * 1000 + 30_000, get: async () => ({ pairs: [{ chainId: 'solana', pairAddress: 'P', baseToken: { address: M } }] }),
+    getCandles: async url => { urls.push(url); return { status: 200, json: { data: { attributes: { ohlcv_list: /hour\?aggregate=1/.test(url) ? coarse : fine } } } }; } });
   assert.equal(v.points.length, 20);
   assert.match(urls[1], /\/ohlcv\/minute\?aggregate=1&limit=\d+&/);
 });
@@ -528,4 +534,35 @@ test('a coin reset didn’t launch: its metadata on Solana wins, DexScreener fil
   assert.equal(v2.name, 'Old Coin');
   assert.equal(v2.symbol, 'OLD');
   assert.deepEqual(dexCard(dex, M).links, { x: 'https://x.com/Ballhogpf', tg: null, web: null });
+});
+
+/* ---------- proposals: the 3.5 SOL deposit ---------- */
+test('a proposal deposit counts only when the proposer paid 3.5 SOL into reset’s wallet with its memo', () => {
+  const from = 'Proposer1111111111111111111111111111111111', to = 'ResetWallet11111111111111111111111111111111';
+  const want = { from, to, lamports: DEPOSIT_LAMPORTS.toString(), id: 'abc123' };
+  const tx = (over = {}) => ({
+    transaction: { message: { accountKeys: over.keys || [from, to, '11111111111111111111111111111111'] } },
+    meta: { err: over.err || null, preBalances: [10e9, 1e9, 1], postBalances: [10e9 - 3.5e9 - 5000, 1e9 + (over.paid ?? 3.5e9), 1],
+      logMessages: over.logs || ['Program log: Memo (len 21): "reset proposal abc123"'] },
+  });
+  assert.equal(DEPOSIT_LAMPORTS, 3_500_000_000n);
+  assert.equal(payMemo('abc123'), 'reset proposal abc123');
+  assert.equal(refundMemo('abc123'), 'reset refund abc123');
+  assert.equal(checkPayment(tx(), want), '');
+  assert.match(checkPayment(tx({ paid: 3.4e9 }), want), /paid 3.4 SOL, not 3.5/);
+  assert.match(checkPayment(tx({ keys: [to, from] }), want), /wasn’t sent from the wallet that proposed/);
+  assert.match(checkPayment(tx({ keys: [from, 'Someone'] }), want), /didn’t pay reset’s wallet/);
+  assert.match(checkPayment(tx({ logs: ['Program log: Memo (len 21): "reset proposal zzz999"'] }), want), /memo/);
+  assert.match(checkPayment(tx({ err: { InstructionError: [0, 'x'] } }), want), /failed/);
+  assert.match(checkPayment(null, want), /isn’t confirmed/);
+});
+
+test('a proposal: unpaid for 20 minutes it’s dropped; paid, the dev has until it ends', () => {
+  const t = 1_000_000;
+  assert.equal(statusOf({ status: 'unpaid', createdAt: t, endsAt: t + 1 }, t + 19 * 60_000), 'unpaid');
+  assert.equal(statusOf({ status: 'unpaid', createdAt: t, endsAt: t + 1 }, t + 21 * 60_000), 'dropped');
+  assert.equal(statusOf({ status: 'open', endsAt: t + 10 }, t), 'open');
+  assert.equal(statusOf({ status: 'open', endsAt: t + 10 }, t + 11), 'expired');
+  assert.equal(statusOf({ status: 'ready', endsAt: t + 10 }, t), 'open');            // from when holders vouched
+  assert.equal(statusOf({ status: 'passed' }, t), 'applied');
 });

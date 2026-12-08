@@ -1,21 +1,43 @@
-/* Our own price chart (no DexScreener): the coin's dollar price as a line, over the last hour, 6 hours, day or week,
-   from /api/chart. Hover or touch the line to read the price at any moment. In the design preview it draws example
+/* Our own price chart (no DexScreener): the coin's dollar price as a line, with a point every minute, 5 minutes, hour,
+   day or week, from /api/chart. Hover or touch the line to read the price at any moment. In the design preview it draws example
    data, and says so. */
 import { el, fmtPrice } from './common.js';
 
-export const RANGES = [['1h', '1H'], ['6h', '6H'], ['24h', '24H'], ['7d', '7D']];
+export const RANGES = [['1m', '1m'], ['5m', '5m'], ['1h', '1h'], ['24h', '24h'], ['7d', '7d']];
 const NS = 'http://www.w3.org/2000/svg';
 const svgEl = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 const PAD = { top: 16, bottom: 28, left: 0 };
 const CH = 6.7;                                             // one character of the 11px mono labels
 
+const secs = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const dayClock = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+/* the time format that fits how much time the line covers: seconds for a few minutes, dates for days */
+const tickFmt = span => span < 600 ? secs : span < 20 * 3600 ? clock : span < 3 * 86400 ? dayClock : day;
+const tipFmt = span => span < 600 ? secs : span < 20 * 3600 ? clock : dayClock;
+/* how long the line covers, in words: "over 12h" */
+function overSpan(s) {
+  if (s < 3600) return `over ${Math.max(1, Math.round(s / 60))}m`;
+  if (s < 2 * 86400) return `over ${Math.round(s / 3600)}h`;
+  return `over ${Math.round(s / 86400)}d`;
+}
+/* a price with enough significant digits that every label on the axis differs */
+function priceLabels(vals) {
+  for (let sig = 3; sig <= 9; sig++) {
+    const labs = vals.map(v => {
+      if (v >= 1) return '$' + v.toFixed(Math.max(2, sig - 2));
+      const s = v.toPrecision(sig);
+      return '$' + (s.includes('e') ? Number(s).toFixed(14).replace(/0+$/, '') : s);
+    });
+    if (new Set(labs).size === labs.length) return labs;
+  }
+  return vals.map(fmtPrice);
+}
 const pct = v => `${v >= 0 ? '+' : '−'}${Math.abs(v) < 10 ? Math.abs(v).toFixed(2) : Math.abs(v).toFixed(1)}%`;
 
 /* load(range) → Promise<{ points: [[unixSeconds, price], …], reason? }> */
-export function mountChart(root, { load, range = '24h', example = false }) {
+export function mountChart(root, { load, range = '5m', example = false }) {
   let cur = range, data = null, ask = 0;
   const price = el('b', { class: 'pc-price', text: '—' });
   const chg = el('span', { class: 'pc-chg' });
@@ -58,7 +80,8 @@ export function mountChart(root, { load, range = '24h', example = false }) {
     const v = (at[1] / first - 1) * 100;
     chg.textContent = pct(v);
     chg.className = 'pc-chg ' + (v >= 0 ? 'up' : 'down');
-    when.textContent = i == null ? RANGES.find(r => r[0] === cur)[1] : (cur === '7d' ? dayClock : clock).format(at[0] * 1000);
+    const span = data[data.length - 1][0] - data[0][0];
+    when.textContent = i == null ? overSpan(span) : tipFmt(span).format(at[0] * 1000);
   }
 
   let geo = null;
@@ -72,12 +95,12 @@ export function mountChart(root, { load, range = '24h', example = false }) {
     if (hi === lo) { hi *= 1.05; lo *= .95; }
     const padV = (hi - lo) * .1; lo = Math.max(0, lo - padV); hi += padV;
     // four prices on the right: the margin fits the longest, so tiny prices are never cut off
-    const ticks = [0, 1, 2, 3].map(k => lo + (hi - lo) * (k + .5) / 4), labs = ticks.map(fmtPrice);
+    const ticks = [0, 1, 2, 3].map(k => lo + (hi - lo) * (k + .5) / 4), labs = priceLabels(ticks);
     const R = Math.ceil(Math.max(...labs.map(l => l.length)) * CH) + 20;
     const x = t => PAD.left + (W - PAD.left - R) * (t1 === t0 ? 1 : (t - t0) / (t1 - t0));
     const y = v => PAD.top + (H - PAD.top - PAD.bottom) * (1 - (v - lo) / (hi - lo));
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img',
-      'aria-label': `Price over ${RANGES.find(r => r[0] === cur)[1]}: from ${fmtPrice(data[0][1])} to ${fmtPrice(data[data.length - 1][1])}` });
+      'aria-label': `Price ${overSpan(t1 - t0)}, a point every ${RANGES.find(r => r[0] === cur)[1]}: from ${fmtPrice(data[0][1])} to ${fmtPrice(data[data.length - 1][1])}` });
     const defs = svgEl('defs');
     const g = svgEl('linearGradient', { id: 'pcFill', x1: 0, y1: 0, x2: 0, y2: 1 });
     g.append(svgEl('stop', { offset: 0, 'stop-color': '#7FE0DA', 'stop-opacity': '.26' }), svgEl('stop', { offset: 1, 'stop-color': '#7FE0DA', 'stop-opacity': '0' }));
@@ -88,11 +111,16 @@ export function mountChart(root, { load, range = '24h', example = false }) {
       svg.append(svgEl('line', { class: 'pc-grid', x1: PAD.left, x2: W - R + 6, y1: yy, y2: yy }));
       const t = svgEl('text', { class: 'pc-yl', x: W - R + 12, y: yy + 4 }); t.textContent = labs[k]; svg.append(t);
     });
-    const nx = Math.max(2, Math.min(4, Math.floor((W - R) / 80)));     // fewer times on a narrow screen, so they never touch
+    // times along the bottom: as many as fit without touching, and never the same time twice
+    const tf = tickFmt(t1 - t0), wide = tf.format(t1 * 1000).length * CH + 28;
+    const nx = Math.max(2, Math.min(4, Math.floor((W - R) / wide)));
+    let prev = '';
     for (let k = 0; k < nx; k++) {
-      const t = t0 + (t1 - t0) * (k + .5) / nx, xx = x(t);
+      const t = t0 + (t1 - t0) * (k + .5) / nx, xx = x(t), txt = tf.format(t * 1000);
+      if (txt === prev) continue;
+      prev = txt;
       const lab = svgEl('text', { class: 'pc-xl', x: xx, y: H - 8, 'text-anchor': 'middle' });
-      lab.textContent = (cur === '7d' ? day : clock).format(t * 1000); svg.append(lab);
+      lab.textContent = txt; svg.append(lab);
     }
     const pts = data.map(p => [x(p[0]), y(p[1])]);
     const line = 'M' + pts.map(p => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L');
@@ -123,7 +151,7 @@ export function mountChart(root, { load, range = '24h', example = false }) {
     geo.dot.setAttribute('cx', cx); geo.dot.setAttribute('cy', cy);
     head(i);
     tip.hidden = false;
-    tip.textContent = `${fmtPrice(data[i][1])} · ${(cur === '7d' ? dayClock : clock).format(data[i][0] * 1000)}`;
+    tip.textContent = `${fmtPrice(data[i][1])} · ${tipFmt(data[data.length - 1][0] - data[0][0]).format(data[i][0] * 1000)}`;
     const w = tip.offsetWidth;
     tip.style.left = `${Math.min(Math.max(0, cx - w / 2), geo.W - geo.R - w)}px`;
     tip.style.top = `${Math.max(0, cy - 44)}px`;
@@ -147,9 +175,9 @@ export function mountChart(root, { load, range = '24h', example = false }) {
 
 /* example data for the design preview: a made-up walk, the same every time for the same range */
 export function exampleSeries(range, start = 0.0000314) {
-  const n = { '1h': 60, '6h': 72, '24h': 96, '7d': 168 }[range] || 96;
-  const step = { '1h': 60, '6h': 300, '24h': 900, '7d': 3600 }[range] || 900;
-  let seed = { '1h': 3, '6h': 5, '24h': 7, '7d': 11 }[range] || 7;
+  const n = { '1m': 180, '5m': 144, '1h': 168, '24h': 60, '7d': 30 }[range] || 144;
+  const step = { '1m': 60, '5m': 300, '1h': 3600, '24h': 86400, '7d': 604800 }[range] || 300;
+  let seed = { '1m': 3, '5m': 5, '1h': 7, '24h': 11, '7d': 13 }[range] || 5;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const now = Math.floor(Date.now() / 1000 / step) * step;
   let v = start * 0.62;

@@ -110,7 +110,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.textContent('#payDev'), '0.8 SOL');
       await p.fill('#devBuy', 'abc');
       assert.match(await p.textContent('#devHint'), /in SOL/);
-      assert.match(await p.textContent('#tkMode'), /Holders propose, you approve/);
+      assert.match(await p.textContent('#tkMode'), /Anyone proposes, you approve/);
       assert.equal(await p.textContent('#kvFee'), '1%');
       assert.equal(await p.textContent('#kvOpen'), '$5K');
       // the form only asks for what the dev fills in: the coin, links, dev buy. The fixed rules live on How it works.
@@ -187,7 +187,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.waitForFunction(() => document.querySelector('#name') && document.querySelector('#name').textContent !== 'Loading…');
       assert.match(new URL(p.url()).pathname, /\/coin\.html$/);
       assert.equal(await p.evaluate(() => window.__stay), 1);
-      assert.equal(await p.locator('#chart .pc-tabs button').count(), 4);
+      assert.equal(await p.locator('#chart .pc-tabs button').count(), 5);
       await p.goBack();
       await p.waitForFunction(() => location.pathname.endsWith('/explore.html') && document.querySelectorAll('#coins .card').length === 5);
       await p.goForward();
@@ -213,13 +213,15 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.goto(base + '/how.html');
       assert.equal(await p.textContent('h1'), 'How it works.');
       assert.equal(await p.getAttribute('nav a[href="how.html"]', 'aria-current'), 'page');
-      for (const id of ['fees', 'fair', 'changes', 'reset-coin', 'faq']) assert.equal(await p.locator(`#${id}`).count(), 1, id);
+      for (const id of ['fees', 'fair', 'changes', 'reset-coin']) assert.equal(await p.locator(`#${id}`).count(), 1, id);
+      assert.equal(await p.locator('#faq').count(), 0);
       assert.equal(await p.textContent('#fees .big'), 'Holders and the dev both win.');
       assert.deepEqual(await p.locator('#fees tbody .sh').allTextContents(), ['40%', '30%', '10%', '20%']);
       assert.match(await p.textContent('#fair'), /\$5K/);
       assert.doesNotMatch(await p.textContent('main'), /SOL market cap|540 SOL/);
       assert.equal(await p.locator('#changes .spec-row').count(), 4);
-      assert.match(await p.textContent('#changes'), /\$250 of the coin within 24 hours/);
+      assert.match(await p.textContent('#changes'), /3\.5 SOL deposit/);
+      assert.doesNotMatch(await p.textContent('#changes'), /\$250|vouch/i);
       // every page links here
       for (const page of ['index.html', 'launch.html', 'explore.html']) {
         await p.goto(base + '/' + page);
@@ -252,12 +254,21 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       const p = await open(1280, 900);
       await p.goto(base + '/coin.html#example-1');
       assert.equal(await p.textContent('#name'), 'Night Train');
-      // our own price chart, not DexScreener: example data in the preview, four ranges, the price under the pointer
+      // the ticker is plain text (no tiles), and there are no Trade or Copy CA buttons
+      assert.equal(await p.textContent('#sym'), '$NIGHT');
+      assert.equal(await p.locator('.coin-head .flap, #trade, #copy').count(), 0);
+      assert.equal(await p.textContent('#raisedL'), 'Fees paid');
+      assert.match(await p.textContent('#raised'), /SOL$/);
+      // our own price chart, not DexScreener: example data in the preview, a point every 1m 5m 1h 24h 7d, the price under the pointer
       const ch = p.locator('#chart');
       await ch.locator('.pc-line').waitFor();
       assert.equal(await ch.locator('.pc-ex').textContent(), 'Example data');
-      assert.deepEqual(await ch.locator('.pc-tabs button').allTextContents(), ['1H', '6H', '24H', '7D']);
-      assert.equal(await ch.locator('.pc-tabs [aria-pressed="true"]').textContent(), '24H');
+      assert.deepEqual(await ch.locator('.pc-tabs button').allTextContents(), ['1m', '5m', '1h', '24h', '7d']);
+      assert.equal(await ch.locator('.pc-tabs [aria-pressed="true"]').textContent(), '5m');
+      assert.ok(await p.evaluate(() => {                                 // no price or time shows twice on an axis
+        const t = c => [...document.querySelectorAll('#chart ' + c)].map(x => x.textContent);
+        return new Set(t('.pc-yl')).size === t('.pc-yl').length && new Set(t('.pc-xl')).size === t('.pc-xl').length;
+      }));
       assert.equal(await ch.locator('.pc-yl').count(), 4);
       assert.ok(await p.evaluate(() => {                                 // the prices on the right aren't cut off
         const svg = document.querySelector('#chart svg'), W = svg.viewBox.baseVal.width;
@@ -270,17 +281,19 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.mouse.move(5, 5);
       assert.equal(await ch.locator('.pc-tip').isVisible(), false);
       await ch.locator('.pc-tabs button[data-r="7d"]').click();
-      await p.waitForFunction(() => /over 7D/.test(document.querySelector('#chart svg').getAttribute('aria-label')));
-      assert.equal(await ch.locator('.pc-tabs [aria-pressed="true"]').textContent(), '7D');
+      await p.waitForFunction(() => /a point every 7d/.test(document.querySelector('#chart svg').getAttribute('aria-label')));
+      assert.equal(await ch.locator('.pc-tabs [aria-pressed="true"]').textContent(), '7d');
       assert.equal(await p.locator('#chart iframe, #dexBtn').count(), 0);
       assert.doesNotMatch(await p.textContent('#links'), /DexScreener/);
-      assert.equal(await p.locator('#change .prop').count(), 2);                 // ready first, then open
-      assert.match(await p.textContent('#change .prop.ready .lbl2'), /Waiting for the dev/);
-      assert.equal(await p.locator('#change .prop.ready button').count(), 2);    // approve and reject
-      assert.match(await p.textContent('#change .prop:not(.ready) .lbl2'), /\$96 of \$250 vouched/);
-      assert.match(await p.textContent('#change .hist.closed'), /The dev said no/);
-      assert.equal(await p.textContent('#modeV'), 'Holders · $250');
-      assert.match(await p.textContent('#hist'), /Vamped by holders, approved by the dev/);
+      assert.equal(await p.locator('#change .prop').count(), 2);                 // both open, each with its deposit held
+      assert.match(await p.textContent('#change .prop .lbl2 >> nth=0'), /3\.5 SOL deposit held.*for the dev/);
+      assert.equal(await p.locator('#change .prop >> nth=0').locator('button').count(), 2);   // approve and reject
+      assert.doesNotMatch(await p.textContent('#change'), /vouch|\$250/i);
+      assert.match(await p.textContent('#change .lede'), /3\.5 SOL deposit/);
+      assert.match(await p.textContent('#change .hist.closed'), /The dev said no · Deposit sent back/);
+      assert.match(await p.textContent('#change .who'), /3\.5 SOL deposit, always sent back/);
+      assert.deepEqual([await p.textContent('#modeL'), await p.textContent('#modeV')], ['Proposal deposit', '3.5 SOL']);
+      assert.match(await p.textContent('#hist'), /Proposed, approved by the dev/);
       assert.equal(await p.isVisible('#claim'), true);
       assert.match(await p.textContent('#pay'), /Paid to holders.*Example coin/s);
       await p.goto(base + '/coin.html#example-3'); await p.reload();
@@ -343,7 +356,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.goto(base + '/coin.html?m=' + M);
       await p.waitForFunction(() => document.querySelector('#name').textContent === 'BALLHOG');
       await p.waitForFunction(() => document.querySelector('#mcap').textContent !== '—');
-      assert.equal(await p.getAttribute('#flap', 'aria-label'), 'BALLHOG');
+      assert.equal(await p.textContent('#sym'), '$ballhog');
       assert.equal(await p.textContent('#crumbT'), '$ballhog');
       assert.equal(await p.textContent('#statusL'), 'On PumpSwap');                    // the deepest pool
       assert.match(await p.textContent('#meta'), /^reset’s own coin · Launched 20m ago$/);

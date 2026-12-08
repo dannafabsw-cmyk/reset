@@ -1,4 +1,4 @@
-/* GET /api/chart?m=<mint>&r=1h|6h|24h|7d   a coin's price over time, for the line chart on its page (api/_lib/chart.js).
+/* GET /api/chart?m=<mint>&r=1m|5m|1h|24h|7d   a coin's price over time, for the line chart on its page (api/_lib/chart.js).
    Kept at Vercel's edge for 2 minutes, so a busy coin page costs the chart's data source one call per range. */
 import { route, send, query, HttpError } from './_lib/http.js';
 import { isAddress } from './_lib/env.js';
@@ -23,9 +23,9 @@ async function launchedPool(mint) {
 
 export default route(async (req, res) => {
   if (req.method !== 'GET') throw new HttpError(405, 'Use GET.');
-  const m = query(req, 'm'), r = query(req, 'r') || '24h';
+  const m = query(req, 'm'), r = query(req, 'r') || '5m';
   if (!isAddress(m)) throw new HttpError(400, 'That isn’t a coin address.');
-  if (!FRAMES[r]) throw new HttpError(400, 'Pick 1h, 6h, 24h or 7d.');
+  if (!FRAMES[r]) throw new HttpError(400, 'Pick 1m, 5m, 1h, 24h or 7d.');
   const v = await chartOf(m, r, { launchedPool: () => launchedPool(m) });
   send(res, 200, v, v.points.length ? 'public, s-maxage=120, stale-while-revalidate=600' : 'public, s-maxage=30');
 });

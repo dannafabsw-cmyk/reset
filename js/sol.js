@@ -109,6 +109,14 @@ export function renameIx(w3, { metadata, authority, current, name, symbol, uri }
   });
 }
 
+/* the 3.5 SOL deposit for a proposal: a plain transfer to reset's wallet, with a memo naming the proposal */
+const MEMO_ID = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
+export function buildDeposit({ w3, wallet, to, lamports, memo }) {
+  return new w3.Transaction().add(
+    w3.SystemProgram.transfer({ fromPubkey: wallet, toPubkey: new w3.PublicKey(to), lamports: BigInt(lamports) }),
+    new w3.TransactionInstruction({ programId: new w3.PublicKey(MEMO_ID), keys: [], data: te.encode(memo) }));
+}
+
 export async function buildRename({ w3, conn, wallet, mint, name, symbol, uri }) {
   const cur = await readCoin(w3, conn, mint);
   if (!cur) throw new Error('No coin info found at that address.');
@@ -123,6 +131,17 @@ export function priceFromSqrt(sqrtPrice, baseDec = 6, quoteDec = 9) {
   const q = BigInt(sqrtPrice.toString());
   const whole = Number(q >> 64n) + Number(q & ((1n << 64n) - 1n)) / 2 ** 64;
   return whole * whole * 10 ** (baseDec - quoteDec);        // SOL per coin
+}
+
+/* every trading fee the pool has taken so far (Meteora's share and the rest), in SOL: the pool keeps running totals.
+   Fees taken in the coin itself are counted at today's price. null if the pool doesn't say. */
+export function feesPaid(m, priceSol) {
+  if (!m) return null;
+  const n = k => m[k] != null ? Number(m[k].toString()) : 0;
+  if (m.totalTradingQuoteFee == null && m.totalProtocolQuoteFee == null) return null;
+  const quote = (n('totalTradingQuoteFee') + n('totalProtocolQuoteFee')) / 1e9;
+  const base = (n('totalTradingBaseFee') + n('totalProtocolBaseFee')) / 10 ** 6;
+  return quote + base * (priceSol || 0);
 }
 
 export async function readPools(d, conn, pools) {
@@ -143,6 +162,7 @@ export async function readPools(d, conn, pools) {
         curvePct: migrated ? 100 : Math.min(100, thr ? raised / thr * 100 : 0),
         migrated, priceSol, mcapSol: priceSol * SUPPLY, creator: ps.creator ? ps.creator.toBase58() : '',
         creatorQuoteFee: BigInt(ps.creatorQuoteFee ? ps.creatorQuoteFee.toString() : '0'),   // unclaimed trading fees, in lamports
+        feesSol: feesPaid(ps.metrics, priceSol),
       });
     } catch { /* a pool we can't read yet just shows dashes */ }
   }));

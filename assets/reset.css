@@ -136,7 +136,7 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .pill nav a[aria-current="page"] { color: var(--ink); }
 .ico-btn { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; border: 1px solid var(--line2); background: var(--tint); color: var(--ink); text-decoration: none; margin-left: 8px; flex: none; }
 .ico-btn:hover { border-color: var(--ink2); }
-.ico-btn b { font: 600 15px/1 var(--sans); }
+.ico-btn b { font: 400 19px/1 "Segoe UI Symbol", "Apple Symbols", "Noto Sans Math", "STIX Two Math", "Cambria Math", var(--sans); }
 .ico-btn img { display: block; width: 17px; height: 17px; object-fit: contain; }
 .ico-btn img + b { display: none; }
 .wallet { height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line2); background: var(--tint); color: var(--ink); font: 400 13px/1 var(--mono); letter-spacing: .02em; cursor: pointer; white-space: nowrap; margin-left: 6px; }
@@ -178,9 +178,9 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .house { display: inline-flex; align-items: center; gap: 12px; margin-top: 22px; padding: 7px; border-radius: 12px; background: var(--card); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line2); max-width: 100%; }
 .house .coin-ico { width: 38px; height: 38px; border-radius: 8px; background: var(--tile) url(icon.svg) center/72% no-repeat; flex: none; overflow: hidden; }
 .house .coin-ico.has { background-size: cover, 72%; }
-.house-tk { display: inline-flex; align-items: baseline; gap: 3px; min-width: 0; overflow: hidden; padding-right: 2px; }
-.house-tk .dollar { font: 700 22px/1 "Flap", sans-serif; color: var(--flap); }
-.house-tk b { font: 700 22px/1 "Flap", sans-serif; letter-spacing: .14em; color: var(--flap); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.house-tk { display: inline-flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; padding: 2px 2px 3px 0; }
+.house-tk .dollar { font: 700 22px/1.3 "Flap", sans-serif; color: var(--flap); }
+.house-tk b { font: 700 22px/1.3 "Flap", sans-serif; letter-spacing: .14em; color: var(--flap); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .house .chip { margin-left: 4px; border-radius: 8px; font: 400 12px/1 var(--mono); letter-spacing: .04em; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line2); background: var(--tint); font-weight: 500; font-size: 13px; text-decoration: none; cursor: pointer; color: var(--ink); }
 .chip:hover { border-color: var(--ink2); background: var(--tint2); }
@@ -419,11 +419,11 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .card .grad { position: absolute; right: 12px; top: 12px; z-index: 1; padding: 3px 9px; border-radius: 999px; background: var(--ink); color: var(--on-light); font: 400 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 
 /* ---------- coin page (Metapad) ---------- */
-.coin-head { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 36px; align-items: end; padding: 44px 0 26px; }
+.coin-head { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 36px; align-items: end; padding: 44px 0 34px; }
 .coin-head .status-line { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 18px; }
 .coin-head h1 { margin: 14px 0 0; font: 600 clamp(44px, 6.6vw, 92px)/.95 var(--disp); letter-spacing: -.045em; word-break: break-word; }
 .coin-head .tick { display: flex; align-items: center; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
-.coin-head .tick .dollar { font: 700 42px/1 "Flap", sans-serif; color: var(--ink); }
+.coin-head .tick .sym { font: 700 34px/1.2 "Flap", sans-serif; letter-spacing: .1em; color: var(--flap); }
 .coin-head .bigimg { width: 210px; height: 210px; border-radius: 8px; background: var(--card-s) center/cover no-repeat; border: 1px solid var(--line); }
 .acts { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 30px; }
 .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1.5px solid var(--rule); border-bottom: 1px solid var(--line); }
