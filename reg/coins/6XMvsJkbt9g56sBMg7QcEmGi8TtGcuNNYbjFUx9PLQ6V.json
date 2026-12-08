@@ -1,0 +1,37 @@
+{
+ "mint": "6XMvsJkbt9g56sBMg7QcEmGi8TtGcuNNYbjFUx9PLQ6V",
+ "pool": "E9c5drRsfUytndw2xjuBwxe1idkfD1FGeMxucTbcKF5j",
+ "config": "8DhgHffvZvfiLhcVxEoKyobWNi71NcNrCZKYQvodHj36",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 84,
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1796704762548,
+ "dev": "ALe8NAmXrvDZRR93UPx52UxpH3GcbuGrtkAJCwhXznXT",
+ "feeWallet": "ALe8NAmXrvDZRR93UPx52UxpH3GcbuGrtkAJCwhXznXT",
+ "name": "bloom",
+ "symbol": "BLOOM",
+ "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@69f056fbec75e329c3a31896af9b0b04de8cace4/coins/1796704759915-392196.json",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@da516af0e5e065fd1fa1e889a38726aaeccefe92/coins/1796704759915-392196.png",
+ "links": {
+  "x": "x.com/bloom",
+  "web": "bloom.com"
+ },
+ "launchSig": "3VPatUrhB2HgxtjW3kCHs53fnoKqLPhzFTgaMXmojcHps9Zet7PChMFE5w6W5tFCahrBDNMJ6WFLw9JJyJCribfG",
+ "history": [
+  {
+   "t": 1796704762548,
+   "name": "bloom",
+   "symbol": "BLOOM",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@69f056fbec75e329c3a31896af9b0b04de8cace4/coins/1796704759915-392196.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@da516af0e5e065fd1fa1e889a38726aaeccefe92/coins/1796704759915-392196.png",
+   "by": "launch",
+   "sig": "3VPatUrhB2HgxtjW3kCHs53fnoKqLPhzFTgaMXmojcHps9Zet7PChMFE5w6W5tFCahrBDNMJ6WFLw9JJyJCribfG"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "3a3DnnjJCbcQTT6JxTEU2wAUkgVatnJKMbE4rvwoWreXtGDjfkoRuLVqBxmxCPcDboBcTSmEp4cCndrtdwjHCZYB"
+}
