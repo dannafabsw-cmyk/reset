@@ -59,7 +59,8 @@ async function load() {
       SOL.readCoin(S.w3, S.conn, MINT),
       C.coin.pool ? SOL.readPools(S.d, S.conn, [C.coin.pool], quotesOf([C.coin])) : Promise.resolve(new Map()),
       q ? quotePrices([C.coin]).then(m => m.get(q.mint) || null) : SOL.solUsd(f),
-    ]);
+      q ? SOL.solUsd(f) : null,
+    ]).then(([a, b, c, d]) => { C.solUsd = q ? d : c; return [a, b, c]; });
     C.meta = meta; C.pool = pools.get(C.coin.pool) || null; C.usd = usd;   // C.usd: dollars per pairing token
     if (meta) { C.coin.name = meta.name; C.coin.symbol = meta.symbol; C.coin.uri = meta.uri; C.info = await SOL.fetchInfo(meta.uri, f); }
     if (typeof C.info.image === 'string') C.coin.image = C.info.image;
@@ -193,9 +194,11 @@ function renderCurve() {
   const inSol = p && p.unit === 'SOL';                        // no dollar price yet: SOL amounts only, never raw token units
   $('#mcap').textContent = mcapUsd != null ? fmtUsd(mcapUsd) : inSol ? fmtAmt(p.mcapSol, 'SOL', 0) : '—';
   $('#price').textContent = priceUsd ? fmtPrice(priceUsd) : inSol ? fmtAmt(p.priceSol, 'SOL', 10) : '—';
-  const paid = PREVIEW ? c.feesSol : p ? p.feesSol : null;
+  // fees paid, always in SOL: a paired coin's are counted in its pairing token, so they're turned into SOL at today's prices
+  const raw = PREVIEW ? c.feesSol : p ? p.feesSol : null;
+  const paid = raw == null || PREVIEW || !p || p.unit === 'SOL' ? raw : C.usd && C.solUsd ? raw * C.usd / C.solUsd : null;
   $('#raisedL').textContent = 'Fees paid';
-  $('#raised').textContent = paid != null ? fmtFees(paid, p ? p.unit : 'SOL') : '—';
+  $('#raised').textContent = paid != null ? fmtFees(paid) : '—';
   const pct = PREVIEW ? c.curvePct : p ? p.curvePct : null;
   $('#curveV').textContent = pct == null ? '—' : grad ? '100%' : `${pct.toFixed(1)}%`;
   $('#curveBar').style.width = `${Math.min(100, grad ? 100 : pct || 0)}%`;

@@ -226,7 +226,9 @@ export async function enrichCoins(list, { market = true } = {}) {
     if (typeof info.image === 'string') c.image = info.image;
     const p = pools.get(c.pool);
     const u = c.quote && c.quote.mint ? qUsd.get(c.quote.mint) : usd;   // the pairing token's dollar price
-    if (p) Object.assign(c, { unit: p.unit, curvePct: p.curvePct, raisedSol: p.raisedSol, feesSol: p.feesSol, thresholdSol: p.thresholdSol, migrated: p.migrated, mcapSol: p.mcapSol, mcapUsd: u ? p.mcapSol * u : null });
+    // fees paid, always in SOL: a paired coin's (counted in its pairing token) at today's prices, or none without them
+    const feesSol = !p || p.feesSol == null ? null : !c.quote ? p.feesSol : u && usd ? p.feesSol * u / usd : null;
+    if (p) Object.assign(c, { unit: p.unit, curvePct: p.curvePct, raisedSol: p.raisedSol, feesSol, thresholdSol: p.thresholdSol, migrated: p.migrated, mcapSol: p.mcapSol, mcapUsd: u ? p.mcapSol * u : null });
     const x = dex.get(c.mint);
     if (x) {
       c.vol24Usd = x.vol24Usd;

@@ -55,7 +55,7 @@ function row(c) {
       el('span', {}, el('b', { text: c.name || 'Unnamed' }), el('small', { text: `$${c.symbol || '?'}${PREVIEW ? ' · example' : ''}` })))),
     el('td', { class: 'hide-s' }, el('span', { class: 'st' }, grad ? 'Graduated' : 'Bonding')),
     el('td', {}, el('span', { class: 'num', text: mcap })),
-    el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.feesSol != null ? fmtFees(c.feesSol, c.unit || 'SOL') : '—' })),
+    el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.feesSol != null ? fmtFees(c.feesSol) : '—' })),
     el('td', { class: 'hide-s' }, el('span', { class: 'line-bar' }, el('span', { class: 'track' }, el('i', { style: `width:${pct}%` })), el('span', { class: 'mono13', text: `${pct.toFixed(0)}%` }))),
     el('td', { class: 'hide-m' }, el('span', { class: 'mono13', text: c.feeBps ? `${c.feeBps / 100}%` : '—' })),
     el('td', {}, el('a', { class: 'view', href, text: 'View' })),
