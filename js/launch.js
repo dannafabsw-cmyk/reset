@@ -4,7 +4,7 @@
    "settles" the coin right after block0 (takes the block0 tax, hands the fees and rename rights to the dev) →
    the coin's page. */
 import CONFIG from './config.js';
-import { $, S, PREVIEW, T, el, initPage, connect, onWallet, note, friendly, libs, siteConfig, api, fmtAmt, fmtTokUsd, showImage, links, refreshWallet, settleLaunch, liveStart, navigate } from './common.js';
+import { $, S, PREVIEW, T, el, fmtUsd, initPage, connect, onWallet, note, friendly, libs, siteConfig, api, fmtAmt, fmtTokUsd, showImage, links, refreshWallet, settleLaunch, liveStart, navigate } from './common.js';
 import { mountFlaps, clean } from './flap.js';
 import * as SOL from './sol.js';
 import { mountSplits } from './split.js';
@@ -70,13 +70,14 @@ function setMaxDev(v) {
 }
 
 /* ---------- the pairing token: SOL, or anything Meteora's curve can pair with (stocks, stablecoins, other coins) ---------- */
-const SOL_MINT = 'So11111111111111111111111111111111111111112', USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const isAddr = t => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(t);
-let pairBusy = false, tab = 'popular', lists = {}, searchSeq = 0;
+let pairBusy = false, tab = 'all', lists = {}, searchSeq = 0;
+let solToken = { mint: 'So11111111111111111111111111111111111111112', symbol: 'SOL', name: 'Solana', image: null };
 const P = { btn: $('#pairBtn'), panel: $('#pairPanel'), q: $('#pairQ'), list: $('#pairList'), hint: $('#pairHint') };
 const PAIR_HINT = P.hint.textContent;
 function icon(node, t) {
-  node.textContent = t.mint === SOL_MINT ? '◎' : (t.symbol || '?').slice(0, 1);
+  node.textContent = (t.symbol || '?').slice(0, 1);       // until (or unless) its logo loads
   node.classList.toggle('has', !!t.image);
   showImage(node, t.image ? [t.image] : []);
 }
@@ -88,16 +89,25 @@ P.btn.addEventListener('click', () => openPanel(P.panel.hidden));
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !P.panel.hidden) { openPanel(false); P.btn.focus(); } });
 for (const b of P.panel.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { P.q.value = ''; showTab(b.dataset.tab); });
 
+const CHECK = 'M4.5 8.2 7 10.6l4.6-5.2';                     // a tick in a circle: Jupiter has verified it
 function rows(tokens, empty) {
   P.list.replaceChildren();
   if (!tokens.length) { P.list.append(el('li', { class: 'empty' }, empty)); return; }
   for (const t of tokens) {
     const pi = el('span', { class: 'pi', 'aria-hidden': 'true' });
     icon(pi, t);
-    const cur = (pair ? pair.mint : SOL_MINT) === t.mint;
+    const cur = (pair ? pair.mint : SOL_MINT) === t.mint, pasted = t.name === 'Use this address';
+    const name = el('b', {}, t.name || t.symbol || t.mint.slice(0, 4));
+    if (t.verified) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('class', 'vf'); svg.setAttribute('aria-label', 'Verified');
+      const c = document.createElementNS(svg.namespaceURI, 'circle'); c.setAttribute('cx', 8); c.setAttribute('cy', 8); c.setAttribute('r', 7.5);
+      const pth = document.createElementNS(svg.namespaceURI, 'path'); pth.setAttribute('d', CHECK);
+      svg.append(c, pth); name.append(svg);
+    }
     const b = el('button', { type: 'button', role: 'option', 'aria-selected': String(cur) },
-      pi, el('span', { class: 'pn' }, el('b', {}, t.symbol || t.mint.slice(0, 4)), el('small', {}, t.name || t.mint)),
-      el('span', { class: 'pu' }, fmtTokUsd(t.usd)));
+      pi, el('span', { class: 'pn' }, name, el('small', {}, pasted ? 'Paste: check this address' : t.symbol)),
+      el('span', { class: 'pm' }, el('b', {}, t.mcap > 0 ? fmtUsd(t.mcap) : pasted ? '' : fmtTokUsd(t.usd)), t.liquidity > 0 ? el('small', {}, `Liquidity · ${fmtUsd(t.liquidity)}`) : null));
     b.addEventListener('click', () => choose(t));
     P.list.append(el('li', {}, b));
   }
@@ -106,9 +116,16 @@ async function load(key, path, pick = j => j.tokens) {
   if (!lists[key]) lists[key] = api(path).then(pick).catch(e => { delete lists[key]; throw e; });
   return lists[key];
 }
-function counts(all) {
-  const n = { stocks: all.filter(t => t.stock).length, approved: all.length };
-  for (const b of P.panel.querySelectorAll('[data-tab]')) if (b.dataset.tab in n) b.textContent = `${b.dataset.tab === 'stocks' ? 'Stocks' : 'All approved'} · ${n[b.dataset.tab]}`;
+/* SOL's logo comes with the pair list (Jupiter's), so the button shows the real one, not a stand-in */
+function solLogo(j) {
+  const t = j && (j.tokens || []).find(x => x.mint === SOL_MINT);
+  if (!t || !t.image) return;
+  solToken = { ...solToken, image: t.image };
+  if (!pair) icon($('#pairImg'), solToken);
+}
+function source(j) {
+  const p = j && j.pump;
+  $('#pairSrc').textContent = p && p.listed ? `Includes pump.fun’s custom pairs, read live, so new ones show up here too: ${p.here} of its ${p.listed} pair on Meteora and have a price right now.` : '';
 }
 async function showTab(name) {
   tab = name;
@@ -116,14 +133,11 @@ async function showTab(name) {
   const seq = ++searchSeq;
   P.list.replaceChildren(el('li', { class: 'empty' }, 'Loading…'));
   try {
-    // Stocks and All approved: the tokens Meteora has approved for bonding curves, read from Solana (stocks are the
-    // tokenized-stock ones). Plain tokens like USDC need no approval, so search finds those.
-    const tokens = name === 'popular'
-      ? (await Promise.all([SOL_MINT, USDC_MINT].map(m => load('t:' + m, '/api/token?q=' + m, j => j.tokens.filter(t => t.mint === m))))).flat()
-      : (await load('approved', '/api/token?list=approved')).filter(t => name !== 'stocks' || t.stock);
-    if (name !== 'popular') counts(await load('approved', '/api/token?list=approved'));
-    if (seq === searchSeq) rows(tokens, name === 'stocks' ? 'Meteora hasn’t approved any tokenized stocks for bonding curves yet. Search for one to check it.' : 'Nothing here right now.');
-  } catch (e) { if (seq === searchSeq) rows([], PREVIEW ? 'Search turns on in the real site.' : 'Couldn’t load the list. Try again.'); }
+    const j = await load('pairs', '/api/token?list=pairs', x => x);
+    if (seq !== searchSeq) return;
+    source(j); solLogo(j);
+    rows(j.tokens.filter(t => name === 'all' || t.kind === name), 'Nothing here right now.');
+  } catch (e) { if (seq === searchSeq) rows([], PREVIEW ? 'The list turns on in the real site.' : 'Couldn’t load the list. Try again.'); }
 }
 let qTimer = 0;
 P.q.addEventListener('input', () => {
@@ -137,14 +151,14 @@ P.q.addEventListener('input', () => {
       let tokens = (await api('/api/token?q=' + encodeURIComponent(text))).tokens;
       // a pasted address Jupiter doesn't know can still be checked on-chain
       if (isAddr(text) && !tokens.some(t => t.mint === text)) tokens = [{ mint: text, symbol: text.slice(0, 4) + '…', name: 'Use this address', image: null }, ...tokens];
-      if (seq === searchSeq) rows(tokens, 'No tokens match that.');
+      if (seq === searchSeq) rows(tokens, 'No tokens with a price match that.');
     } catch { if (seq === searchSeq) rows([], PREVIEW ? 'Search turns on in the real site.' : 'Search didn’t work. Try again.'); }
   }, 250);
 });
 
 function applyPair(t) {
   pair = t && t.mint !== SOL_MINT ? t : null;
-  const shown = pair || { mint: SOL_MINT, symbol: 'SOL', name: 'Solana', image: null };
+  const shown = pair || solToken;
   $('#pairSym').textContent = shown.symbol;
   $('#pairName').textContent = shown.name || '';
   $('#pairUsd').textContent = fmtTokUsd(pair ? pair.usd : S.cfg && S.cfg.solUsd);
@@ -273,4 +287,5 @@ if (!PREVIEW) {
     if (!cfg.ready || !cfg.ready.launch) note(`**Launching is off.** ${cfg.reason || 'The server isn’t set up yet.'}`);
   }).catch(e => note(`**Launching is off.** ${e.status ? friendly(e) : 'Couldn’t reach this site’s server (/api). It needs to be deployed on Vercel.'}`));
   libs().catch(() => {});
+  load('pairs', '/api/token?list=pairs', x => x).then(solLogo).catch(() => {});
 }

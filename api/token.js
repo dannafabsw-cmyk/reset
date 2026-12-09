@@ -2,21 +2,46 @@
      ?m=<mint>        a coin's name, ticker, picture, description and links, for the page of a coin reset didn't launch
                       (reset's own launches come from /api/coins). Read from Solana and DexScreener (api/_lib/token.js).
      ?q=<text>        pairing tokens to launch against: Jupiter's token search (by name, ticker or address).
-     ?list=approved   every token Meteora has approved as a pairing asset (its token badges, read from Solana), with
-                      names and prices from Jupiter. Plain tokens like USDC need no approval and aren't listed.
-     ?list=stocks     the approved ones that are tokenized stocks.
+     ?list=pairs      what a coin can pair with, like pump.fun's custom pairs: every pair pump.fun lists (read from its
+                      program on Solana, so a pair pump.fun adds shows up here too) and every token Meteora has
+                      approved, plus the big plain tokens, each as a stock, crypto or meme, with market cap,
+                      liquidity and price from Jupiter. Only tokens a curve can be set in: ones that pair on Meteora,
+                      with a price and a name.
      ?pair=<mint>     can a coin pair with this token? Its details, dollar price, the curve in it (start, graduation and
                       what fills it, the same dollar amounts as a SOL coin's) and the biggest dev buy, or why it can't.
    All public, no keys. Answers are kept at Vercel's edge for a little while. */
 import { route, send, query, HttpError } from './_lib/http.js';
-import { isAddress, solana } from './_lib/env.js';
+import { isAddress, solana, rpc as rpcDefault, b58encode } from './_lib/env.js';
 import { tokenInfo } from './_lib/token.js';
 import { getJson, solUsd, tokenUsd } from './_lib/price.js';
-import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints } from './_lib/quote.js';
+import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints, TOKEN_PROGRAM, TOKEN_2022 } from './_lib/quote.js';
 import { pumpGraduationSol } from './_lib/pump.js';
 import { RULES, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
 
 const JUP = 'https://lite-api.jup.ag/tokens/v2/search?query=';
+const JUP_VERIFIED = 'https://lite-api.jup.ag/tokens/v2/tag?query=verified';
+
+/* pump.fun's custom pairs: its program's quote-control account (the PDA of "quote-control") lists every quote mint it
+   allows, each with its starting reserves. Anchor/Borsh: discriminator, admin, reserves_admin, 32 reserved bytes, then a
+   vector of { mint, initial_virtual_quote_reserves: u64 }. */
+export const PUMP_QUOTE_CONTROL = '6z6GDdfb2AjR9ZhJmAUQ5cipJCVxQvLJhB2H8mCwTFBP';
+export const QC_DISC = Buffer.from([56, 244, 35, 238, 193, 213, 162, 201]);
+export function decodeQuoteControl(buf) {
+  const at = 8 + 32 + 32 + 32;
+  if (!buf || buf.length < at + 4 || !Buffer.from(buf.subarray(0, 8)).equals(QC_DISC)) return null;
+  const n = buf.readUInt32LE(at);
+  if (n > 10_000 || at + 4 + n * 40 > buf.length) return null;
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(b58encode(buf.subarray(at + 4 + i * 40, at + 36 + i * 40)));
+  return out;
+}
+export async function pumpQuoteMints(rpc = rpcDefault) {
+  const r = await rpc('getAccountInfo', [PUMP_QUOTE_CONTROL, { encoding: 'base64', commitment: 'confirmed' }]);
+  const v = r && r.value;
+  const list = v && decodeQuoteControl(Buffer.from(v.data[0], 'base64'));
+  if (!list) throw new Error('pump.fun’s pair list wasn’t readable.');
+  return list;
+}
 
 /* a Jupiter search result → what the picker shows */
 export function jupToken(t) {
@@ -24,8 +49,8 @@ export function jupToken(t) {
   return {
     mint: t.id, symbol: t.symbol || '', name: t.name || '', image: t.icon || null, decimals: Number(t.decimals),
     program: t.tokenProgram || null, usd: Number(t.usdPrice) > 0 ? Number(t.usdPrice) : null,
-    verified: !!t.isVerified, stock: ['stocks', 'xstocks', 'equities'].some(x => tags.includes(x)) || /xStock|tokeni[sz]ed (stock|equit)|ondo tokeni[sz]ed/i.test(t.name || ''),
-    liquidity: Number(t.liquidity) || 0,
+    verified: !!t.isVerified, stock: ['stocks', 'xstocks', 'equities'].some(x => tags.includes(x)) || /xStock|tokeni[sz]ed (stock|equit)|ondo tokeni[sz]ed|backpack securities/i.test(t.name || ''),
+    liquidity: Number(t.liquidity) || 0, mcap: Number(t.mcap) || 0, tags,
   };
 }
 
@@ -35,19 +60,45 @@ export async function search(q, get = getJson) {
   return j.map(jupToken).filter(t => t.mint);
 }
 
-/* every approved pairing token, named and priced by Jupiter (100 mints per search); unknown to Jupiter: the mint alone.
-   Stocks first, then by liquidity. Kept for 10 minutes. */
-let approvedKept = { at: 0, v: null };
-export async function approved({ mints = badgedMints, get = getJson, now = Date.now() } = {}) {
-  if (approvedKept.v && now - approvedKept.at < 10 * 60_000) return approvedKept.v;
-  const list = await mints();
-  const found = new Map();
-  for (let i = 0; i < list.length; i += 100) {
-    for (const t of await search(list.slice(i, i + 100).join(','), get).catch(() => [])) found.set(t.mint, t);
+/* stock, crypto or meme, as pump.fun sorts its pairs */
+export function kindOf(t) {
+  if (t.stock) return 'stock';
+  if (['major', 'stable', 'lst'].some(x => t.tags.includes(x)) || /bitcoin|ether(eum)?|wrapped|\b(btc|eth|gold|silver)\b/i.test(`${t.name} ${t.symbol}`)) return 'crypto';
+  return 'meme';                                            // everything else: pump.fun and bonk coins, and the like
+}
+
+/* What a coin can pair with. A token shows only if a curve can be set in it: Meteora lets it pair (a plain SPL token, a
+   pump.fun coin, whose only extension is metadata, or one Meteora has approved with a badge), it has a price (no price,
+   no $5K start) and a real name (not just an address). pump.fun's pairs are all checked the same way, and `pump` says
+   how many of its pairs that leaves. Kept for 10 minutes. */
+let pairsKept = { at: 0, v: null };
+const MEMES = 150;                                          // the biggest memes; search finds the rest
+export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get = getJson, now = Date.now() } = {}) {
+  if (pairsKept.v && now - pairsKept.at < 10 * 60_000) return pairsKept.v;
+  const [bl, pl, verified] = await Promise.all([badges().catch(() => []), pump().catch(() => []), get(JUP_VERIFIED)]);
+  const badged = new Set(bl), pumpSet = new Set(pl);
+  const known = new Map((Array.isArray(verified) ? verified : []).map(jupToken).map(t => [t.mint, t]));
+  const missing = pl.filter(m => !known.has(m));            // pump.fun pairs Jupiter hasn't verified: look them up
+  for (let i = 0; i < missing.length; i += 20) for (const t of await search(missing.slice(i, i + 20).join(','), get).catch(() => [])) known.set(t.mint, t);
+  const pairsOnMeteora = t => t.program === TOKEN_PROGRAM || badged.has(t.mint) || (t.program === TOKEN_2022 && /pump$/.test(t.mint));
+  const usable = t => t.usd > 0 && t.symbol && t.name && !t.name.startsWith(t.mint.slice(0, 4)) && pairsOnMeteora(t);
+  const out = [];
+  for (const t of known.values()) {
+    if (!usable(t)) continue;
+    const listed = pumpSet.has(t.mint) || badged.has(t.mint);
+    const kind = kindOf(t);
+    // the verified plain tokens only count as crypto or memes (stocks need pump.fun's listing or Meteora's badge)
+    if (!listed && kind === 'stock') continue;
+    if (!listed && !t.verified) continue;
+    out.push({ ...t, kind, pump: pumpSet.has(t.mint) });
   }
-  const v = list.map(m => found.get(m) || { mint: m, symbol: m.slice(0, 4) + '…', name: '', image: null, decimals: null, program: null, usd: null, verified: false, stock: false, liquidity: 0 })
-    .sort((a, b) => (b.stock - a.stock) || (b.liquidity - a.liquidity));
-  approvedKept = { at: now, v };
+  out.sort((a, b) => b.mcap - a.mcap);
+  let memes = 0;
+  const v = {
+    tokens: out.filter(t => t.kind !== 'meme' || t.pump || ++memes <= MEMES).map(({ tags, ...t }) => t),
+    pump: { listed: pl.length, here: out.filter(t => t.pump).length },
+  };
+  pairsKept = { at: now, v };
   return v;
 }
 
@@ -73,14 +124,13 @@ export async function pairCheck(mint, deps = {}) {
 export default route(async (req, res) => {
   if (req.method !== 'GET') throw new HttpError(405, 'Use GET.');
   const q = query(req, 'q'), list = query(req, 'list'), pair = query(req, 'pair');
-  if (list === 'approved' || list === 'stocks') {
-    const all = await approved();
-    return send(res, 200, { tokens: list === 'stocks' ? all.filter(t => t.stock) : all, total: all.length }, 'public, s-maxage=900, stale-while-revalidate=86400');
-  }
+  if (list === 'pairs') return send(res, 200, await pairs(), 'public, s-maxage=900, stale-while-revalidate=86400');
   if (q != null) {
     const text = String(q).trim().slice(0, 64);
     if (!text) return send(res, 200, { tokens: [] });
-    return send(res, 200, { tokens: (await search(text)).slice(0, 20) }, 'public, s-maxage=120');
+    // only tokens a curve could be set in: with a price and a real name (a pasted address is checked on its own)
+    const found = (await search(text)).filter(t => t.mint === text || (t.usd > 0 && t.name && t.symbol));
+    return send(res, 200, { tokens: found.slice(0, 20).map(t => ({ ...t, kind: kindOf(t), tags: undefined })) }, 'public, s-maxage=120');
   }
   if (pair != null) {
     if (!isAddress(pair)) throw new HttpError(400, 'That isn’t a token address.');

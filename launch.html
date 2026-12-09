@@ -78,7 +78,7 @@
       <section class="step" aria-labelledby="s3">
         <div class="step-h"><h2 class="lbl ink" id="s3">03 — Pair with</h2><span class="lbl">SOL unless you pick</span></div>
         <button class="pair-cur" id="pairBtn" type="button" aria-expanded="false" aria-controls="pairPanel">
-          <span class="pi" id="pairImg" aria-hidden="true">◎</span>
+          <span class="pi" id="pairImg" aria-hidden="true">S</span>
           <span class="pn"><b id="pairSym">SOL</b><small id="pairName">Solana</small></span>
           <span class="pu" id="pairUsd"></span>
           <span class="pc">Change</span>
@@ -86,11 +86,13 @@
         <div class="pair-panel" id="pairPanel" hidden>
           <input class="input" id="pairQ" placeholder="Search markets, or paste a token address" spellcheck="false" aria-label="Search pairing tokens">
           <div class="pair-tabs" role="tablist">
-            <button type="button" role="tab" data-tab="popular" aria-selected="true">Popular</button>
-            <button type="button" role="tab" data-tab="stocks" aria-selected="false">Stocks</button>
-            <button type="button" role="tab" data-tab="approved" aria-selected="false">All approved</button>
+            <button type="button" role="tab" data-tab="all" aria-selected="true">All</button>
+            <button type="button" role="tab" data-tab="stock" aria-selected="false">Stocks</button>
+            <button type="button" role="tab" data-tab="crypto" aria-selected="false">Crypto</button>
+            <button type="button" role="tab" data-tab="meme" aria-selected="false">Memes</button>
           </div>
           <ul class="pair-list" id="pairList" role="listbox" aria-label="Pairing tokens"></ul>
+          <p class="pair-src" id="pairSrc"></p>
         </div>
         <p class="hint" id="pairHint">The coin trades against this on its curve. It still opens at $5K and graduates where pump.fun’s coins do. Fees and holder payouts come in this token.</p>
       </section>
