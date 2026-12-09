@@ -755,3 +755,12 @@ test('price: a token Jupiter’s price service leaves out is priced from its tok
   globalThis.fetch = async url => ({ ok: true, json: async () => (String(url).includes('/price/v3') ? {} : String(url).includes('tokens/v2/search') ? [{ id: M, usdPrice: 455.1 }] : { pairs: [] }) });
   try { assert.equal(await tokenUsd(M), 455.1); } finally { globalThis.fetch = real; }
 });
+
+test('admin: taking a coin’s holders’ share leaves Yours as it was and the bot nothing to pay from', () => {
+  // the PUMP test coin: 1,642.0317 PUMP in reset's side, no block0 tax, nothing claimed yet (6 decimals)
+  const before = ownerShare({ partnerNow: 1_642_031_700n, totalTrading: 2_648_438_226n, partnerClaimed: 0n, holdersPaid: 0n });
+  const took = before.reserved;
+  const after = ownerShare({ partnerNow: 1_642_031_700n - took, totalTrading: 2_648_438_226n, partnerClaimed: took, holdersPaid: took });
+  assert.equal(after.reserved, 0n);                                   // the bot sees nothing left for holders
+  assert.equal(after.yours, before.yours);                            // your share is untouched
+});

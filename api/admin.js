@@ -103,6 +103,44 @@ async function feesFor(S, coins) {
 /* SOL: at least MIN_CLAIM lamports. Another pairing token: anything at all (its own units can't be compared to SOL's) */
 const worthClaiming = r => BigInt(r.yours || 0) >= (r.quote ? 1n : BigInt(MIN_CLAIM));
 
+/* The holders' share of one coin, claimed into your wallet instead of paid out: for test coins, or coins whose holders
+   you don't mean to pay. Only while payouts are off (the bot claims that share itself when they're on). It's written
+   into the record as the holders' money taken, so the bot never counts it as still in the pool, and your own share
+   (Yours) stays what it was. */
+async function claimHolders(mint) {
+  const S = await solana(), a = S.authority();
+  if (!a) throw new HttpError(503, 'Add RESET_KEY in Vercel first.');
+  if ((await settings()).payouts === 'on') throw new HttpError(409, 'Payouts are on, so the bot is paying this share to holders. Turn payouts off first.');
+  const now = Date.now();
+  await update(CLAIMS, cur => {
+    const c = cur || {};
+    if (c.lock && now - c.lock.at < LOCK_MS) throw new HttpError(409, 'A claim is already running. Try again in a minute.');
+    return { ...c, lock: { at: now } };
+  }, 'Admin: holders’ share claim started');
+  try {
+    const { data: idx } = await readJson(INDEX);
+    const coin = ((idx && idx.coins) || []).find(c => c.mint === mint);
+    if (!coin || !coin.pool) throw new HttpError(404, 'That coin isn’t one of reset’s.');
+    const fees = await feesFor(S, [coin]);
+    const r = fees.coins[0];
+    if (!r || r.error) throw new HttpError(502, (r && r.error) || 'Couldn’t read that coin’s pool.');
+    const amount = BigInt(r.forHolders || 0);
+    if (amount <= 0n) throw new HttpError(400, 'There’s no holders’ share in that pool right now.');
+    const to = new S.L.w3.PublicKey(fees.to);
+    const { tx, lastValidBlockHeight } = await buildPartnerClaim(S.L, { conn: S.conn(), client: S.client(), authority: a.publicKey, treasury: to, pool: new S.L.w3.PublicKey(r.pool), baseMint: new S.L.w3.PublicKey(r.baseMint), lamports: amount, quote: r.quote || null });
+    tx.sign(a);
+    const sig = await S.sendAndConfirm(tx, lastValidBlockHeight);
+    await update(CLAIMS, cur => {
+      const c = cur || {}, coins = { ...(c.coins || {}) }, m = coins[r.mint] || {};
+      coins[r.mint] = { ...m, partnerClaimed: (BigInt(m.partnerClaimed || 0) + amount).toString(), holders: (BigInt(m.holders || 0) + amount).toString(), holderSigs: [sig, ...(m.holderSigs || [])].slice(0, 200) };
+      return { ...c, coins, log: [{ t: Date.now(), kind: 'holdersToYou', mint: r.mint, symbol: r.symbol, lamports: amount.toString(), sig, to: fees.to, ...(r.quote ? { quote: r.quote } : {}) }, ...(c.log || [])].slice(0, 200) };
+    }, `Admin: claimed $${r.symbol}'s holders' share (${amount}) to the owner`);
+    return { mint: r.mint, symbol: r.symbol, lamports: amount.toString(), sig, ...(r.quote ? { quote: r.quote } : {}) };
+  } finally {
+    await update(CLAIMS, cur => ({ ...(cur || {}), lock: { at: 0 } }), 'Admin: claim finished').catch(() => {});
+  }
+}
+
 /* one claim run: up to CLAIMS_PER_RUN coins, each its own transaction, each written to the record as soon as it lands */
 async function claimAll() {
   const S = await solana(), a = S.authority();
@@ -331,6 +369,10 @@ export default route(async (req, res) => {
     if (!closed(statusOf(p))) throw new HttpError(409, 'That proposal is still waiting for the dev. Its deposit goes back once it closes.');
     const d = await refund(S, coin, p, p.deposit.why || 'admin', { waitMs: 20_000 });
     return send(res, 200, { ...(await overview()), refunded: d ? d.state : null });
+  } else if (b.action === 'claimHolders') {
+    if (!isAddress(String(b.mint || ''))) throw new HttpError(400, 'That coin address isn’t valid.');
+    const r = await claimHolders(String(b.mint));
+    return send(res, 200, { ...(await overview()), claimedHolders: r });
   } else if (b.action === 'claim') {
     const r = await claimAll();
     return send(res, 200, { ...(await overview()), claimed: r.done, claimError: r.error });

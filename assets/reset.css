@@ -706,3 +706,4 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
 .pair-list .pm small { font: 400 11.5px var(--mono); color: var(--mut); white-space: nowrap; }
 .pair-src { margin: 8px 2px 2px; font: 400 11.5px/1.5 var(--mono); color: var(--mut); }
 .pair-src:empty { display: none; }
+.adm-fee .hold .hb { display: block; margin: 6px 0 0 auto; }

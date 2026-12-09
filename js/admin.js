@@ -215,15 +215,35 @@ function renderFees(f) {
     ...f.coins.map(r => el('div', { class: 'adm-fee' },
       el('b', { text: `$${r.symbol || '?'}` }),
       el('span', { class: 'pool', text: r.error ? '—' : amt(r.inPool, r.quote) }),
-      el('span', { class: 'hold', text: r.error ? '—' : amt(r.forHolders, r.quote) }),
+      el('span', { class: 'hold' }, r.error ? '—' : amt(r.forHolders, r.quote), !r.error && BigInt(r.forHolders || 0) > 0n ? holdersBtn(r) : null),
       el('span', { class: 'yours', text: r.error || amt(r.yours, r.quote) }))));
   btn.disabled = !f.claimable;
   const now = f.coins.reduce((a, r) => (!r.quote && BigInt(r.yours || 0) >= BigInt(f.min) ? a + BigInt(r.yours) : a), 0n);   // what this press takes, in SOL
   const others = f.coins.filter(r => r.quote && BigInt(r.yours || 0) > 0n).length;            // plus coins paired with other tokens
   btn.textContent = !f.claimable ? 'Nothing to claim yet' : now > 0n ? `Claim ${sol(now.toString())}${others ? ` + ${others} other token${others === 1 ? '' : 's'}` : ''}` : `Claim from ${others} coin${others === 1 ? '' : 's'}`;
   $('#claimLog').replaceChildren(...(f.log || []).map(x => el('li', {},
-    `${new Date(x.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · $${x.symbol} · ${amt(x.lamports, x.quote)} · `,
+    `${new Date(x.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · $${x.symbol} · ${amt(x.lamports, x.quote)}${x.kind === 'holdersToYou' ? ' (holders’ share)' : ''} · `,
     el('a', { href: links.tx(x.sig), target: '_blank', rel: 'noopener', text: 'transaction' }))));
+}
+
+/* one coin's holders' share, claimed to your wallet (test coins): a second click confirms */
+function holdersBtn(r) {
+  const b = el('button', { class: 'btn sm hb', type: 'button', text: 'Claim to me' });
+  let armed = false;
+  b.addEventListener('click', async () => {
+    const msg = $('#claimMsg');
+    if (!armed) { armed = true; b.textContent = 'Sure? Click again'; say(msg, `This takes $${r.symbol}’s holders’ share (${amt(r.forHolders, r.quote)}) into your wallet, so those holders won’t get it.`); return; }
+    b.disabled = true; b.textContent = 'Claiming…';
+    try {
+      const d = await call({ action: 'claimHolders', mint: r.mint });
+      render(d);
+      say(msg, `Claimed $${r.symbol}’s holders’ share: ${amt(d.claimedHolders.lamports, d.claimedHolders.quote)}.`);
+    } catch (e) {
+      if (e.status === 401) return showLogin(true, e.message);
+      say(msg, e.message, true); b.disabled = false; armed = false; b.textContent = 'Claim to me';
+    }
+  });
+  return b;
 }
 
 $('#claimBtn').addEventListener('click', async () => {
