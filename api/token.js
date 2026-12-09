@@ -2,12 +2,9 @@
      ?m=<mint>        a coin's name, ticker, picture, description and links, for the page of a coin reset didn't launch
                       (reset's own launches come from /api/coins). Read from Solana and DexScreener (api/_lib/token.js).
      ?q=<text>        pairing tokens to launch against: Jupiter's token search (by name, ticker or address).
-     ?list=pairs      what a coin can pair with, like pump.fun's custom pairs: every pair pump.fun lists (read from its
-                      program on Solana, so a pair pump.fun adds shows up here too) and every token Meteora has
-                      approved, plus the big plain tokens, each as a stock, crypto or meme, with market cap,
-                      liquidity and price from Jupiter. Only tokens a curve can be set in and that are safe to trade
-                      through: they pair on Meteora, have a price and a name, a pool of their own on Solana, and
-                      (stocks) a price near the real share price.
+     ?list=pairs      what a coin can pair with: SOL, USDC, pump.fun's custom pairs (read live from its program on
+                      Solana) and Float's (a saved list), each as a stock, crypto or meme, with market cap, liquidity
+                      and price from Jupiter, and only those that work on a Meteora curve. Any other token: paste it.
      ?pair=<mint>     can a coin pair with this token? Its details, dollar price, the curve in it (start, graduation and
                       what fills it, the same dollar amounts as a SOL coin's) and the biggest dev buy, or why it can't.
    All public, no keys. Answers are kept at Vercel's edge for a little while. */
@@ -15,12 +12,14 @@ import { route, send, query, HttpError } from './_lib/http.js';
 import { isAddress, solana, rpc as rpcDefault, b58encode } from './_lib/env.js';
 import { tokenInfo } from './_lib/token.js';
 import { getJson, solUsd, tokenUsd } from './_lib/price.js';
-import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints, TOKEN_PROGRAM, TOKEN_2022, unhealthy, stockPrices, assertHealthy, poolless } from './_lib/quote.js';
+import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints, TOKEN_PROGRAM, TOKEN_2022, unhealthy, stockPrices, assertHealthy, extensionVerdict } from './_lib/quote.js';
+import { FLOAT_PAIRS } from './_lib/floatpairs.js';
 import { pumpGraduationSol } from './_lib/pump.js';
 import { RULES, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
 
 const JUP = 'https://lite-api.jup.ag/tokens/v2/search?query=';
 const JUP_VERIFIED = 'https://lite-api.jup.ag/tokens/v2/tag?query=verified';
+const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 
 /* pump.fun's custom pairs: its program's quote-control account (the PDA of "quote-control") lists every quote mint it
    allows, each with its starting reserves. Anchor/Borsh: discriminator, admin, reserves_admin, 32 reserved bytes, then a
@@ -68,42 +67,58 @@ export function kindOf(t) {
   return 'meme';                                            // everything else: pump.fun and bonk coins, and the like
 }
 
-/* What a coin can pair with. A token shows only if a curve can be set in it: Meteora lets it pair (a plain SPL token, a
-   pump.fun coin, whose only extension is metadata, or one Meteora has approved with a badge), it has a price (no price,
-   no $5K start) and a real name (not just an address). pump.fun's pairs are all checked the same way, and `pump` says
-   how many of its pairs that leaves. Kept for 10 minutes. */
+/* Token 2022 mints' extensions, read from Solana (100 per call): Map mint → its extension list */
+export async function mintExtensions(mints, call = rpcDefault) {
+  const out = new Map();
+  for (let i = 0; i < mints.length; i += 100) {
+    const r = await call('getMultipleAccounts', [mints.slice(i, i + 100), { encoding: 'jsonParsed', commitment: 'confirmed' }]).catch(() => null);
+    ((r && r.value) || []).forEach((a, k) => {
+      const info = a && a.data && a.data.parsed && a.data.parsed.info;
+      if (info) out.set(mints[i + k], info.extensions || []);
+    });
+  }
+  return out;
+}
+
+/* What a coin can pair with: SOL and USDC, every pair pump.fun lists (read live from its program on Solana, so a pair
+   it adds shows up here too) and every pair Float lists (api/_lib/floatpairs.js). Nothing else: any other token works
+   by pasting its address. Each shows only if a curve can be set in it and people can trade it: it pairs on Meteora
+   (a plain SPL token, a Token 2022 token with only metadata, or one Meteora approved with a badge), it has a price, a
+   name and some liquidity (any amount), and a stock's price is near its real share price. Kept for 10 minutes. */
 let pairsKept = { at: 0, v: null };
-const MEMES = 150;                                          // the biggest memes; search finds the rest
-export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get = getJson, now = Date.now() } = {}) {
+const STOCK_GROUPS = new Set(['xstock', 'sunrise', 'prestock']);
+export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get = getJson, exts = mintExtensions, now = Date.now() } = {}) {
   if (pairsKept.v && now - pairsKept.at < 10 * 60_000) return pairsKept.v;
+  const floatGroup = new Map();
+  for (const [g, list] of Object.entries(FLOAT_PAIRS)) for (const m of list) if (!floatGroup.has(m)) floatGroup.set(m, g);
   const [bl, pl, verified] = await Promise.all([badges().catch(() => []), pump().catch(() => []), get(JUP_VERIFIED)]);
   const badged = new Set(bl), pumpSet = new Set(pl);
-  const known = new Map((Array.isArray(verified) ? verified : []).map(jupToken).map(t => [t.mint, t]));
-  const missing = pl.filter(m => !known.has(m));            // pump.fun pairs Jupiter hasn't verified: look them up
-  for (let i = 0; i < missing.length; i += 20) for (const t of await search(missing.slice(i, i + 20).join(','), get).catch(() => [])) known.set(t.mint, t);
-  const pairsOnMeteora = t => t.program === TOKEN_PROGRAM || badged.has(t.mint) || (t.program === TOKEN_2022 && /pump$/.test(t.mint));
-  // a price, a name, and some liquidity somewhere (any amount: Jupiter lists none for a token with no pool, like BBx)
+  const wanted = [...new Set([SOL_QUOTE.mint, USDC, ...pl, ...floatGroup.keys()])];
+  const all = new Map((Array.isArray(verified) ? verified : []).map(jupToken).map(t => [t.mint, t]));
+  const known = new Map(wanted.filter(m => all.has(m)).map(m => [m, all.get(m)]));
+  const missing = wanted.filter(m => !known.has(m));        // not verified by Jupiter: look them up, 20 at a time
+  for (let i = 0; i < missing.length; i += 20) for (const t of await search(missing.slice(i, i + 20).join(','), get).catch(() => [])) if (wanted.includes(t.mint)) known.set(t.mint, t);
+  // Token 2022 tokens Meteora hasn't badged pair only if their extensions are metadata alone
+  const t22 = [...known.values()].filter(t => t.program === TOKEN_2022 && !badged.has(t.mint)).map(t => t.mint);
+  const ext = await exts(t22).catch(() => new Map());
+  const pairsOnMeteora = t => t.program === TOKEN_PROGRAM || badged.has(t.mint) || (t.program === TOKEN_2022 && ext.has(t.mint) && extensionVerdict(ext.get(t.mint)) === '');
   const usable = t => t.usd > 0 && t.liquidity > 0 && t.symbol && t.name && !t.name.startsWith(t.mint.slice(0, 4)) && pairsOnMeteora(t);
   const out = [];
   for (const t of known.values()) {
     if (!usable(t)) continue;
-    const listed = pumpSet.has(t.mint) || badged.has(t.mint);
-    const kind = kindOf(t);
-    // the verified plain tokens only count as crypto or memes (stocks need pump.fun's listing or Meteora's badge)
-    if (!listed && kind === 'stock') continue;
-    if (!listed && !t.verified) continue;
-    out.push({ ...t, kind, pump: pumpSet.has(t.mint) });
+    const g = floatGroup.get(t.mint);
+    // Float's stock groups (xStock, Sunrise, PreStock) are stocks unless the token is plainly crypto (Sunrise also
+    // brings over coins like LINK); its Custom group is memes; its other groups crypto; pump.fun's, by Jupiter's tags
+    const kind = t.stock ? 'stock' : STOCK_GROUPS.has(g) ? (kindOf(t) === 'crypto' ? 'crypto' : 'stock') : g === 'custom' ? 'meme' : g ? 'crypto' : kindOf(t);
+    out.push({ ...t, kind, pump: pumpSet.has(t.mint), float: floatGroup.has(t.mint) });
   }
-  // only tokens people can trade: a pool of their own (checked for the stocks and the tokens only pump.fun or Meteora
-  // list; Jupiter's verified big tokens all trade), and for stocks a price near the real share price
-  const check = out.filter(t => t.kind === 'stock' || !t.verified).map(t => t.mint);
-  const [real, none] = await Promise.all([stockPrices(out.filter(t => t.kind === 'stock').map(t => t.mint), get), poolless(check, get)]);
-  const safe = out.filter(t => !unhealthy(t, real.get(t.mint), !none.has(t.mint)));
+  const real = await stockPrices(out.filter(t => t.kind === 'stock').map(t => t.mint), get);
+  const safe = out.filter(t => !unhealthy(t, real.get(t.mint), true));
   safe.sort((a, b) => b.mcap - a.mcap);
-  let memes = 0;
   const v = {
-    tokens: safe.filter(t => t.kind !== 'meme' || t.pump || ++memes <= MEMES).map(({ tags, ...t }) => t),
+    tokens: safe.map(({ tags, ...t }) => t),
     pump: { listed: pl.length, here: safe.filter(t => t.pump).length },
+    float: { listed: floatGroup.size, here: safe.filter(t => t.float).length },
   };
   pairsKept = { at: now, v };
   return v;
@@ -147,7 +162,7 @@ export default route(async (req, res) => {
     if (!isAddress(pair)) throw new HttpError(400, 'That isn’t a token address.');
     try { return send(res, 200, await pairCheck(pair), 'public, s-maxage=60'); }
     catch (e) {
-      if (e.status === 400) return send(res, 200, { ok: false, mint: pair, reason: e.message }, 'public, s-maxage=60');
+      if (e.status === 400) return send(res, 200, { ok: false, mint: pair, reason: e.message }, 'no-store');
       throw e;
     }
   }

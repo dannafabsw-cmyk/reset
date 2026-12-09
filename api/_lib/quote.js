@@ -94,7 +94,7 @@ export function round3(x) {
    400/503) if there's no price or the price leaves no room for a curve. SOL itself passes straight through. */
 export function curveIn(quote, { startSol, endSol, solUsd, quoteUsd }) {
   if (isSol(quote)) return { start: startSol, end: endSol, usd: solUsd };
-  if (!(quoteUsd > 0)) throw bad(`${quote.symbol} has no market price right now: no one’s trading it on Solana (Jupiter and DexScreener have no price for it), so the $5K start can’t be worked out in it. Pick a token that shows a price.`);
+  if (!(quoteUsd > 0)) throw Object.assign(new Error(`Couldn’t get ${quote.symbol}’s price from Jupiter or DexScreener just now, and the $5K start is worked out from it. Try again in a moment.`), { status: 503 });
   const start = round3(startSol * solUsd / quoteUsd), end = round3(endSol * solUsd / quoteUsd);
   if (!(start > 0 && end > start * 1.5)) throw bad(`${quote.symbol}’s price doesn’t leave room for a curve.`);
   return { start, end, usd: quoteUsd };

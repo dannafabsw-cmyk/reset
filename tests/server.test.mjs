@@ -695,7 +695,7 @@ test('pairing: the curve keeps its dollar start and graduation in the pairing to
   assert.deepEqual([sol.start, sol.end, sol.usd], [33.3, 411, 150]);
   const t = curveIn({ mint: 'X', symbol: 'TSLAx' }, { startSol: 33.3, endSol: 411, solUsd: 150, quoteUsd: 361.58 });
   assert.deepEqual([t.start, t.end], [13.8, 171]);                       // $5K and pump.fun's graduation, in TSLAx
-  assert.throws(() => curveIn({ mint: 'X', symbol: 'TSLAx' }, { startSol: 33.3, endSol: 411, solUsd: 150, quoteUsd: null }), /TSLAx has no market price right now/);
+  assert.throws(() => curveIn({ mint: 'X', symbol: 'TSLAx' }, { startSol: 33.3, endSol: 411, solUsd: 150, quoteUsd: null }), /Couldn’t get TSLAx’s price from Jupiter or DexScreener just now/);
 });
 
 test('pairing: Meteora’s approved tokens are read from its token badges, named by Jupiter, stocks first', async () => {
@@ -719,28 +719,6 @@ test('pairing: pump.fun’s pair list is read from its quote-control account', (
   assert.deepEqual(decodeQuoteControl(acct), [m1.toBase58(), m2.toBase58()]);
   assert.equal(decodeQuoteControl(Buffer.concat([Buffer.alloc(8), acct.subarray(8)])), null);   // not that account
   assert.equal(decodeQuoteControl(acct.subarray(0, 150)), null);                                  // cut short
-});
-
-test('pairing: the list follows pump.fun and Meteora, keeps only tokens a curve can be set in, sorted like pump.fun', async () => {
-  const T = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', T22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
-  const j = (id, symbol, name, o = {}) => ({ id, symbol, name, icon: null, decimals: 8, tokenProgram: T22, usdPrice: 10, mcap: 1e6, liquidity: 1e5, isVerified: true, tags: [], ...o });
-  const verified = [
-    j('SOLM', 'SOL', 'Wrapped SOL', { tokenProgram: T, mcap: 35e9, tags: ['major'] }),
-    j('TSLAM', 'TSLAx', 'Tesla xStock', { mcap: 82e6, tags: ['stocks'] }),              // pump.fun lists it, Meteora approved it
-    j('NVDAM', 'NVDAx', 'NVIDIA xStock', { mcap: 73e6, tags: ['stocks'] }),             // pump.fun lists it, Meteora hasn't approved it
-    j('ENELM', 'ENELx', 'Enel xStock', { usdPrice: null, tags: ['stocks'] }),           // approved, but no price
-    j('BONKM', 'BONK', 'Bonk', { tokenProgram: T, mcap: 2e9 }),
-    j('Pumpy1pump', 'PMP', 'A pump coin', { mcap: 3e6 }),
-    j('OTHERx', 'OTH', 'Some xStock', { mcap: 9e6, tags: ['stocks'] }),                // a stock nobody lists
-  ];
-  const get = async url => (url.includes('tag?query=verified') ? verified
-    : url.includes('dexscreener') ? { pairs: [{ chainId: 'solana', baseToken: { address: url.split('/').pop() }, quoteToken: { address: 'So11111111111111111111111111111111111111112' } }] }
-    : url.includes('/price/v3') ? {} : [j('ONDOM', 'AAPLon', 'Apple (Ondo Tokenized)', { mcap: 5e6, isVerified: false })]);
-  const v = await pairs({ badges: async () => ['TSLAM', 'ENELM', 'ONDOM', 'XsJustAnAddress11111111111111111111111111'], pump: async () => ['TSLAM', 'NVDAM', 'ONDOM'], get, now: 2 });
-  assert.deepEqual(v.tokens.map(t => [t.symbol, t.kind]), [['SOL', 'crypto'], ['BONK', 'meme'], ['TSLAx', 'stock'], ['AAPLon', 'stock'], ['PMP', 'meme']]);
-  assert.deepEqual(v.pump, { listed: 3, here: 2 });                     // NVDAx: pump.fun has it, Meteora doesn't yet
-  assert.equal(v.tokens.find(t => t.symbol === 'TSLAx').pump, true);
-  assert.equal(kindOf({ stock: false, tags: [], name: 'Wrapped BTC', symbol: 'WBTC', mint: 'x' }), 'crypto');
 });
 
 test('stats: fees in another pairing token count in SOL at today’s price; no price leaves the coin out', async () => {
@@ -782,18 +760,6 @@ test('pairing: a token needs a pool of its own — GILDx only sat in its own lau
   assert.equal(await assertHealthy({ mint: SOLM, symbol: 'SOL' }, { get }), undefined);
 });
 
-test('pairing: the list drops tokens with no pool and stocks priced far from their real share price', async () => {
-  const T22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
-  const j = (id, symbol, o) => ({ id, symbol, name: symbol + ' xStock', decimals: 8, tokenProgram: T22, usdPrice: 100, mcap: 1e7, liquidity: 1e6, isVerified: true, tags: ['stocks'], ...o });
-  const verified = [j('GOOD', 'TSLAx', {}), j('THIN', 'GILDx', { liquidity: 6.57 })   /* no pool of its own */, j('OFF', 'ABCx', { usdPrice: 5000 })];
-  const pool = m => ({ pairs: [{ chainId: 'solana', baseToken: { address: m }, quoteToken: { address: 'So11111111111111111111111111111111111111112' } }] });
-  const get = async url => (url.includes('tag?query=verified') ? verified : url.includes('/price/v3') ? { GOOD: { stockData: { price: 101 } }, OFF: { stockData: { price: 100 } } }
-    : url.includes('dexscreener') ? (/(GOOD|OFF)$/.test(url) ? pool(url.split('/').pop()) : { pairs: [] }) : []);
-  const v = await pairs({ badges: async () => ['GOOD', 'THIN', 'OFF'], pump: async () => ['GOOD', 'THIN'], get, now: 3 + 11 * 60_000 });
-  assert.deepEqual(v.tokens.map(t => t.symbol), ['TSLAx']);
-  assert.deepEqual(v.pump, { listed: 2, here: 1 });
-});
-
 test('pairing: a failed pool lookup never blocks a token (FLOAT), but a definite "no pool" still does (GILDx)', async () => {
   const { poolStatus, assertHealthy } = await import('../api/_lib/quote.js');
   const FLOAT = 'Bv1a7cEj5aRnJQhMw4kRQqAFesMSd5LwcDnUzq52BMmr', GILD = 'XsmAFboVqfDwGPgXfd7oCunvYAYSzzkuKE2BDRzwjGy', SOLM = 'So11111111111111111111111111111111111111112';
@@ -821,11 +787,36 @@ test('pairing: real EURC has its pools; GeckoTerminal alone can never say "no po
   assert.match(unhealthy({ symbol: 'EURC', mint: 'HNgmdjQLmz9ntmxzugVy5rbz17ycUKVnbvCWJ4ae3UZd', usd: 0.0000041 }, null, false), /^EURC \(HNgm…3UZd\) has no pool on Solana/);
 });
 
-test('pairing: BBx (no pool, no liquidity on Jupiter) is out of the list, and refused even when DexScreener doesn’t answer', async () => {
-  const { assertHealthy } = await import('../api/_lib/quote.js');
-  const T22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', BB = 'XsBPCyiRanUFCw5zd3m9EUGWMZZRhtpavZ5SWPdTWM6';
-  const verified = [{ id: BB, symbol: 'BBx', name: 'BlackBerry xStock', decimals: 8, tokenProgram: T22, usdPrice: 11, mcap: 13.36e6, isVerified: true, tags: ['stocks'] }];
-  const v = await pairs({ badges: async () => [BB], pump: async () => [BB], get: async url => (url.includes('tag?query=verified') ? verified : null), now: 4 + 22 * 60_000 });
-  assert.deepEqual(v.tokens, []);
-  await assert.rejects(assertHealthy({ mint: BB, symbol: 'BBx' }, { get: async url => (url.includes('tokens/v2/search') ? verified : url.includes('/price/v3') ? {} : null) }), /BBx \(XsBP…TWM6\) has no pool/);
+
+test('pairing: the list is pump.fun’s pairs and Float’s, and only those that work on a Meteora curve', async () => {
+  const { FLOAT_PAIRS } = await import('../api/_lib/floatpairs.js');
+  const T = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', T22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+  const SOLM = 'So11111111111111111111111111111111111111112', FARTCOIN = '9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump';
+  const XS = FLOAT_PAIRS.xstock[0], SUN = FLOAT_PAIRS.sunrise[0], MEME = FLOAT_PAIRS.custom[0];
+  assert.ok(FLOAT_PAIRS.crypto.includes(SOLM) && FLOAT_PAIRS.crypto.includes(FARTCOIN));
+  const j = (id, symbol, name, o = {}) => ({ id, symbol, name, decimals: 6, tokenProgram: T, usdPrice: 1, mcap: 1e6, liquidity: 1e4, isVerified: true, tags: [], ...o });
+  const verified = [
+    j(SOLM, 'SOL', 'Wrapped SOL', { mcap: 35e9, tags: ['major'] }),
+    j(FARTCOIN, 'FARTCOIN', 'Fartcoin', { mcap: 9e8 }),
+    j(XS, 'ABCx', 'Abc xStock', { tokenProgram: T22, mcap: 5e7, tags: ['stocks'] }),            // Meteora badged
+    j(SUN, 'TKO', 'TKO Group Holdings', { tokenProgram: T22, mcap: 4e7 }),                    // metadata only: pairs freely
+    j(MEME, 'MEME', 'A meme', { mcap: 3e6, liquidity: 0 }),                                    // no liquidity: out
+    j('BONKmint11111111111111111111111111111111111', 'BONK', 'Bonk', { mcap: 2e9 }),          // nobody lists it: out
+    j('PUMPPAIR111111111111111111111111111111111', 'GOLDx', 'Gold xStock', { tokenProgram: T22, mcap: 6e7, tags: ['stocks'] }),   // pump.fun's, not badged, extensions: out
+  ];
+  const exts = async mints => new Map(mints.map(m => [m, m === SUN ? [{ extension: 'tokenMetadata' }] : [{ extension: 'permanentDelegate' }]]));
+  const get = async url => (url.includes('tag?query=verified') ? verified : url.includes('/price/v3') ? {} : []);
+  const v = await pairs({ badges: async () => [XS], pump: async () => ['PUMPPAIR111111111111111111111111111111111', XS], get, exts, now: 5 + 40 * 60_000 });
+  assert.deepEqual(v.tokens.map(t => [t.symbol, t.kind]), [['SOL', 'crypto'], ['FARTCOIN', 'crypto'], ['ABCx', 'stock'], ['TKO', 'stock']]);
+  assert.deepEqual(v.pump, { listed: 2, here: 1 });
+  assert.equal(v.float.listed, Object.values(FLOAT_PAIRS).reduce((n, l) => n + l.length, 0));
+  assert.equal(v.float.here, 4);
+});
+
+test('price: an empty lookup is tried once more, so a busy API doesn’t read as "no price"', async () => {
+  const real = globalThis.fetch;
+  const M = 'RetryMint1111111111111111111111111111111111';
+  let calls = 0;
+  globalThis.fetch = async url => { calls++; return calls <= 3 ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => (String(url).includes('/price/v3') ? { [M]: { usdPrice: 2.5 } } : {}) }; };
+  try { assert.equal(await tokenUsd(M), 2.5); } finally { globalThis.fetch = real; }
 });

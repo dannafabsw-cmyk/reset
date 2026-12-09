@@ -41,7 +41,10 @@ export function solUsd() {
    null if there's no price right now. */
 export function tokenUsd(mint) {
   if (!mint || mint === WSOL) return solUsd();
-  return cached('token:' + mint, 60_000, async () => {
+  // a lookup that comes back empty is tried once more after a moment: a busy API isn't "no price"
+  return cached('token:' + mint, 60_000, async () => (await tokenUsdOnce(mint)) ?? (await new Promise(r => setTimeout(r, 700)), await tokenUsdOnce(mint)));
+}
+async function tokenUsdOnce(mint) {
     const j = await getJson(`https://lite-api.jup.ag/price/v3?ids=${mint}`);
     if (j && j[mint] && Number(j[mint].usdPrice) > 0) return Number(j[mint].usdPrice);
     // Jupiter's token list prices some tokens its price service leaves out (thinly traded stocks): the same price the
@@ -50,7 +53,6 @@ export function tokenUsd(mint) {
     const t = Array.isArray(s) && s.find(x => x && x.id === mint);
     if (t && Number(t.usdPrice) > 0) return Number(t.usdPrice);
     return bestUsd(await getJson(`https://api.dexscreener.com/latest/dex/tokens/${mint}`), mint);
-  });
 }
 
 /* client: a DBC client. quote: the coin's pairing token ({ mint, decimals }), SOL when absent. Returns dollars per

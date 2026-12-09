@@ -144,7 +144,11 @@ function source(j) {
     const n = b.dataset.tab === 'all' ? all.length : all.filter(t => t.kind === b.dataset.tab).length;
     b.textContent = `${TAB_NAMES[b.dataset.tab]} · ${n.toLocaleString('en-US')}`;
   }
-  $('#pairSrc').textContent = `${all.length.toLocaleString('en-US')} pairs in all.` + (p && p.listed ? ` Includes pump.fun’s custom pairs, read live, so new ones show up here too: ${p.here} of its ${p.listed} pair on Meteora and have a price right now.` : '');
+  const f = j && j.float;
+  $('#pairSrc').textContent = `${all.length.toLocaleString('en-US')} pairs: pump.fun’s custom pairs`
+    + (p && p.listed ? ` (${p.here} of its ${p.listed} work here right now, and new ones show up on their own)` : '')
+    + ` and Float’s` + (f && f.listed ? ` (${f.here} of its ${f.listed})` : '')
+    + `. Any other token: paste its address.`;
 }
 async function showTab(name) {
   tab = name;
