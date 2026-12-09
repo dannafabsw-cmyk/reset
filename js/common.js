@@ -125,6 +125,17 @@ export const links = {
   // the design preview runs inside a viewer that drops ?query strings, so it links coins by #hash
   coin: m => PREVIEW ? `coin.html#${encodeURIComponent(m)}` : `coin.html?m=${encodeURIComponent(m)}`,
 };
+/* Load something for a page without ever showing an error banner: a failure is logged and tried again a few times,
+   a little later each time. Real problems with the server show in the admin panel's setup checks, not to visitors. */
+export function quietly(fn, { tries = 4, wait = 6000, here = () => true } = {}) {
+  let n = 0;
+  const go = () => Promise.resolve().then(fn).catch(e => {
+    console.error(e);
+    if (++n < tries && here()) setTimeout(go, wait * n);
+  });
+  return go();
+}
+
 export function friendly(e) {
   const m = String(e && (e.message || e) || '');
   if (e && (e.code === 4001 || /reject|cancel|declin|denied/i.test(m))) return 'You cancelled it in your wallet. Nothing was sent.';
@@ -235,10 +246,16 @@ export function quotesOf(list) {
 export async function quotePrices(list) {
   const mints = [...new Set(list.filter(c => c.quote && c.quote.mint).map(c => c.quote.mint))];
   const out = new Map();
-  await Promise.all(mints.map(m => api('/api/token?q=' + m).then(j => {
-    const t = (j.tokens || []).find(x => x.mint === m);
-    if (t && t.usd > 0) out.set(m, t.usd);
-  }).catch(() => {})));
+  // one call for all of them; whatever comes back without a price is asked for once more, a moment later
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const want = mints.filter(m => !out.has(m));
+    if (!want.length) break;
+    if (attempt) await new Promise(r => setTimeout(r, 1500));
+    for (let i = 0; i < want.length; i += 20) {
+      const j = await call('/api/token?price=' + want.slice(i, i + 20).join(',')).catch(() => null);
+      for (const [m, v] of Object.entries((j && j.prices) || {})) if (v > 0) out.set(m, v);
+    }
+  }
   return out;
 }
 

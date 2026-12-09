@@ -1,5 +1,5 @@
 /* Home: the hero board, reset's own coin ($RESET), and the live table. */
-import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtAmt, fmtFees, links, note, friendly, ago, navigate, stillHere, showImage } from './common.js';
+import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtAmt, fmtFees, links, ago, navigate, stillHere, showImage, note, quietly } from './common.js';
 import { setFlap, mountFlaps } from './flap.js';
 import { mountSplits } from './split.js';
 
@@ -48,7 +48,7 @@ function row(c) {
   const href = links.coin(c.mint);
   const pct = Math.max(0, Math.min(100, c.curvePct || 0));
   const grad = c.migrated || pct >= 100;
-  const mcap = c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol ? fmtAmt(c.mcapSol, c.unit || 'SOL', 0) : '—';
+  const mcap = c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol && !c.quote ? fmtAmt(c.mcapSol, 'SOL', 0) : '—';
   return el('tr', { class: 'row', onclick: e => { if (!e.target.closest('a')) navigate(href); } },
     el('td', {}, el('a', { class: 'tok', href },
       el('span', { class: 'img', style: bg(c.image) }),
@@ -71,14 +71,9 @@ function paint(list) {
   $('#liveEmpty').hidden = list.length > 0;
 }
 
-(async () => {
-  try {
-    const list = await loadCoins();
-    // the market caps are read live, so the top coin is picked once they're in
-    paint(PREVIEW || !list.length ? list : await enrichCoins(list.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 60)));
-  } catch (e) {
-    if (!here()) return;
-    paint([]);
-    note(`**Couldn’t load the coins.** ${friendly(e)}`);
-  }
-})();
+quietly(async () => {
+  if (!here()) return;
+  const list = await loadCoins();
+  // the market caps are read live, so the top coin is picked once they're in
+  paint(PREVIEW || !list.length ? list : await enrichCoins(list.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 60)));
+}, { here });

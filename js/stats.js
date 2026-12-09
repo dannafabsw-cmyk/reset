@@ -1,7 +1,7 @@
 /* Stats: where reset's trading fees go, from /api/stats (api/_lib/stats.js says where each number comes from).
    Amounts are in SOL, with dollars at today's SOL price under them. Daily fees are drawn as bars, from the day the
    first snapshot was taken. In the design preview everything is example data, and says so. */
-import { $, PREVIEW, initPage, el, api, fmtUsd, fmtFees, note, friendly, stillHere } from './common.js';
+import { $, PREVIEW, initPage, el, api, fmtUsd, fmtFees, stillHere, quietly } from './common.js';
 import { renderBurn } from './burn.js';
 
 initPage();
@@ -108,9 +108,8 @@ function example() {
   };
 }
 
-(async () => {
-  try {
-    D = PREVIEW ? example() : await api('/api/stats');
-    render();
-  } catch (e) { if (here()) note(`**Couldn’t load the stats.** ${friendly(e)}`); }
-})();
+quietly(async () => {
+  if (!here()) return;
+  D = PREVIEW ? example() : await api('/api/stats');
+  render();
+}, { here });

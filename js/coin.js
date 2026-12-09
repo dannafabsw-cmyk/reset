@@ -18,6 +18,7 @@ const MINT = qs('m') || qs('mint') || decodeURIComponent(location.hash.slice(1))
 const C = { coin: null, meta: null, info: {}, pool: null, dex: null, usd: null, props: null, payouts: null, house: false, outside: false, named: false };
 
 /* ---------- load ---------- */
+let loadTries = 0;
 async function load() {
   if (PREVIEW) {
     const d = DEMO.find(c => c.mint === MINT) || DEMO[0];
@@ -66,7 +67,7 @@ async function load() {
     if (C.coin.mode === 'stake') C.props = await api('/api/proposals?m=' + encodeURIComponent(MINT)).catch(() => ({ proposals: [] }));
     await market;
     render();
-  } catch (e) { console.error(e); if (here()) note(`**Couldn’t load this coin.** ${friendly(e)}`); }
+  } catch (e) { console.error(e); if (here() && ++loadTries < 4) setTimeout(load, 6000 * loadTries); }   // tried again quietly
 }
 
 /* who a coin reset didn't launch is: the server's answer wins for the name and ticker (it reads them on Solana), and
@@ -101,7 +102,8 @@ async function finishLaunch(tk) {
   } catch (e) {
     const stale = e.status === 425 && Date.now() - (tk.t || 0) > 3600e3;
     if (e.status === 400 || stale) SOL.dropTicket(MINT);
-    note(e.status === 425 ? '**This launch isn’t on-chain.** If the page closed before your wallet approved it, nothing was sent.' : `**Couldn’t finish this launch yet.** ${friendly(e)} Reload the page to try again.`);
+    console.error(e);
+    note('');                                                // no banner: it's tried again the next time the page opens
     return false;
   }
 }
@@ -188,8 +190,9 @@ function renderCurve() {
   let mcapUsd = PREVIEW ? c.mcapUsd : p && C.usd ? p.mcapSol * C.usd : null;
   let priceUsd = PREVIEW ? c.priceUsd : p && C.usd ? p.priceSol * C.usd : null;
   if (grad && x && x.mcapUsd > 0) { mcapUsd = x.mcapUsd; priceUsd = x.priceUsd; }
-  $('#mcap').textContent = mcapUsd != null ? fmtUsd(mcapUsd) : p ? fmtAmt(p.mcapSol, p.unit, 0) : '—';
-  $('#price').textContent = priceUsd ? fmtPrice(priceUsd) : p ? fmtAmt(p.priceSol, p.unit, 10) : '—';
+  const inSol = p && p.unit === 'SOL';                        // no dollar price yet: SOL amounts only, never raw token units
+  $('#mcap').textContent = mcapUsd != null ? fmtUsd(mcapUsd) : inSol ? fmtAmt(p.mcapSol, 'SOL', 0) : '—';
+  $('#price').textContent = priceUsd ? fmtPrice(priceUsd) : inSol ? fmtAmt(p.priceSol, 'SOL', 10) : '—';
   const paid = PREVIEW ? c.feesSol : p ? p.feesSol : null;
   $('#raisedL').textContent = 'Fees paid';
   $('#raised').textContent = paid != null ? fmtFees(paid, p ? p.unit : 'SOL') : '—';

@@ -1,7 +1,7 @@
 /* Explore: every coin launched here, as a board of cards with Trending / New / Final stretch / Graduated tabs.
    The list comes from /api/coins; names, pictures, curve and price are read live from Solana (a rename shows up as
    soon as it lands), and 24h volume for Trending comes from DexScreener. */
-import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtAmt, ago, links, note, friendly, stillHere } from './common.js';
+import { $, $$, PREVIEW, initPage, el, bg, loadCoins, enrichCoins, fmtUsd, fmtAmt, ago, links, stillHere, quietly } from './common.js';
 
 initPage();
 const here = stillHere();
@@ -9,7 +9,7 @@ let all = [], tab = 'trending';
 const FINAL = 60;                                           // "final stretch": 60% or more of the curve filled
 const isGrad = c => !!c.migrated || (c.curvePct || 0) >= 100;
 const pairOf = c => (c.quote && c.quote.symbol) || 'SOL';   // what the coin trades against
-const size = c => c.mcapUsd || c.mcapSol || 0;
+const size = c => c.mcapUsd || (!c.quote && c.mcapSol ? c.mcapSol * 1e-9 : 0);   // dollars; a SOL amount only breaks ties
 const TABS = {
   trending: { pick: () => true, sort: (a, b) => (b.vol24Usd || 0) - (a.vol24Usd || 0) || size(b) - size(a) },
   new: { pick: () => true, sort: (a, b) => (b.createdAt || 0) - (a.createdAt || 0) },
@@ -32,7 +32,7 @@ function card(c) {
     grad ? el('span', { class: 'grad', text: 'Graduated' }) : null,
     el('span', { class: 'c-top' }, el('span', { class: 'img', style: bg(c.image) }), el('b', { text: c.name || 'Unnamed' })),
     el('span', { class: 'tile-row' }, el('span', { class: 'tk-sym', text: `$${c.symbol || '?'}` })),
-    el('span', { class: 'mc', text: c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol ? fmtAmt(c.mcapSol, c.unit || 'SOL', 0) : '—' }),
+    el('span', { class: 'mc', text: c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol && !c.quote ? fmtAmt(c.mcapSol, 'SOL', 0) : '—' }),
     el('span', { class: 'meta' },
       el('span', { text: c.createdAt ? `Launched ${ago(c.createdAt)}` : 'Launched on reset' }),
       sub ? el('span', { text: sub }) : null),
@@ -73,10 +73,9 @@ for (const b of $$('.tabs [role=tab]')) b.addEventListener('click', () => {
   render();
 });
 
-(async () => {
-  try {
-    all = await loadCoins();
-    pairMenu(); render();
-    if (!PREVIEW && all.length) { await enrichCoins(all); render(); }
-  } catch (e) { if (here()) { note(`**Couldn’t load the coins.** ${friendly(e)}`); render(); } }
-})();
+quietly(async () => {
+  if (!here()) return;
+  all = await loadCoins();
+  pairMenu(); render();
+  if (!PREVIEW && all.length) { await enrichCoins(all); render(); }
+}, { here });

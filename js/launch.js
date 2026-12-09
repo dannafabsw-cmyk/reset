@@ -25,6 +25,7 @@ const fmtU = (n, d) => fmtAmt(n, 'SOL', d);
 /* a token pair's dev buy: the SOL typed, swapped into the token just before the launch; about this much of it */
 const inToken = sol => (pair && pair.usd > 0 && S.cfg && S.cfg.solUsd ? sol * S.cfg.solUsd / pair.usd : null);
 const DEV_PCT = 4;
+const PAUSED = 'Launching isn’t available right now. Try again in a little while.';
 const parseNum = s => { const t = String(s).trim().replace(',', '.'); return /^\d*\.?\d+$/.test(t) ? Number(t) : NaN; };
 
 /* ---------- counters + live ticket ---------- */
@@ -264,8 +265,8 @@ async function launch() {
   let live = null;                                          // the mint, once the launch transactions have landed
   let swapped = '';                                         // a token pair's dev buy, once swapped
   try {
-    const cfg = await siteConfig();
-    if (!cfg.ready || !cfg.ready.launch) throw new Error(cfg.reason || 'Launching isn’t set up on the server yet.');
+    const cfg = await siteConfig().catch(() => { throw Object.assign(new Error(PAUSED), { paused: true }); });
+    if (!cfg.ready || !cfg.ready.launch) throw Object.assign(new Error(PAUSED), { paused: true });
     status('Preparing the picture…');
     const image = await SOL.prepImage(F.pic.files[0]);
     status('Saving the picture and info…');
@@ -310,7 +311,11 @@ async function launch() {
   } catch (e) {
     console.error(e);
     if (live) status(`Your coin is live, but finishing it up didn’t work yet (${friendly(e)}). Its page tries again when you open it.`, 'bad', ['Open its page', links.coin(live)]);
-    else { const m = friendly(e); status(m + (swapped ? ` The ${swapped} from your swap is in your wallet.` : ''), 'bad'); }
+    else {
+      // the server's own problems (not set up, down, 5xx) never show their details here: the admin panel has them
+      const m = e.paused || !e.status && /reach the server/.test(friendly(e)) || e.status >= 500 ? PAUSED : friendly(e);
+      status(m + (swapped ? ` The ${swapped} from your swap is in your wallet.` : ''), 'bad');
+    }
   } finally { busy = false; paintGo(); }
 }
 $('#go').addEventListener('click', launch);
@@ -320,8 +325,7 @@ if (!PREVIEW) {
   siteConfig().then(cfg => {
     if (cfg.maxDevBuySol > 0) { solMaxDev = cfg.maxDevBuySol; if (!pair) setMaxDev(solMaxDev); }
     if (cfg.solUsd) { setSolPrice(cfg.solUsd); if (!pair) $('#pairUsd').textContent = fmtTokUsd(cfg.solUsd); }
-    if (!cfg.ready || !cfg.ready.launch) note(`**Launching is off.** ${cfg.reason || 'The server isn’t set up yet.'}`);
-  }).catch(e => note(`**Launching is off.** ${e.status ? friendly(e) : 'Couldn’t reach this site’s server (/api). It needs to be deployed on Vercel.'}`));
+  }).catch(e => console.error(e));                         // launching off or the server unreachable: the admin panel's setup checks say why
   libs().catch(() => {});
   load('pairs', '/api/token?list=pairs', x => x).then(solLogo).catch(() => {});
 }

@@ -1,6 +1,6 @@
 /* Buybacks: every $RESET buyback the owner logged in the admin panel, each read from its transactions on Solana
    (api/_lib/buyback.js), newest first, with the burn bar on top. The design preview shows examples, and says so. */
-import { $, PREVIEW, initPage, el, api, ago, short, links, note, friendly, stillHere } from './common.js';
+import { $, PREVIEW, initPage, el, api, ago, short, links, stillHere, quietly } from './common.js';
 import { renderBurn } from './burn.js';
 
 initPage();
@@ -30,7 +30,4 @@ function render(d) {
   )));
 }
 
-(async () => {
-  try { render(PREVIEW ? example() : await api('/api/stats?part=buybacks')); }
-  catch (e) { if (here()) note(`**Couldn’t load the buybacks.** ${friendly(e)}`); }
-})();
+quietly(async () => { if (here()) render(PREVIEW ? example() : await api('/api/stats?part=buybacks')); }, { here });

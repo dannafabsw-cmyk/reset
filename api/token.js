@@ -5,6 +5,7 @@
      ?list=pairs      what a coin can pair with: SOL, USDC, pump.fun's custom pairs (read live from its program on
                       Solana) and Float's (a saved list), each as a stock, crypto or meme, with market cap, liquidity
                       and price from Jupiter, and only those that work on a Meteora curve. Any other token: paste it.
+     ?price=<mints>   dollar prices of up to 20 pairing tokens (Jupiter, then DexScreener), for the coin cards
      ?pair=<mint>     can a coin pair with this token? Its details, dollar price, the curve in it (start, graduation and
                       what fills it, the same dollar amounts as a SOL coin's) and the biggest dev buy, or why it can't.
    All public, no keys. Answers are kept at Vercel's edge for a little while. */
@@ -148,7 +149,13 @@ export async function pairCheck(mint, deps = {}) {
 
 export default route(async (req, res) => {
   if (req.method !== 'GET') throw new HttpError(405, 'Use GET.');
-  const q = query(req, 'q'), list = query(req, 'list'), pair = query(req, 'pair');
+  const q = query(req, 'q'), list = query(req, 'list'), pair = query(req, 'pair'), price = query(req, 'price');
+  if (price != null) {                                     // dollar prices of pairing tokens, for the coin cards and pages
+    const mints = [...new Set(String(price).split(',').filter(isAddress))].slice(0, 20);
+    const prices = Object.fromEntries(await Promise.all(mints.map(async m => [m, (await tokenUsd(m).catch(() => null)) || null])));
+    const all = mints.every(m => prices[m] > 0);
+    return send(res, 200, { prices }, all ? 'public, s-maxage=30' : 'no-store');   // a missing price is never kept
+  }
   if (list === 'pairs') return send(res, 200, await pairs(), 'public, s-maxage=900, stale-while-revalidate=86400');
   if (q != null) {
     const text = String(q).trim().slice(0, 64);
@@ -156,7 +163,8 @@ export default route(async (req, res) => {
     // only tokens a curve could be set in: with a price and a real name (a pasted address is checked on its own)
     const found = (await search(text)).filter(t => t.mint === text || (t.usd > 0 && t.name && t.symbol));   // picking one checks its pool
     found.sort((a, b) => (b.mint === text) - (a.mint === text) || b.verified - a.verified || b.liquidity - a.liquidity);   // the real one above copycats
-    return send(res, 200, { tokens: found.slice(0, 20).map(t => ({ ...t, kind: kindOf(t), tags: undefined })) }, 'public, s-maxage=120');
+    // an empty answer (Jupiter busy) is never kept at the edge, so the next visitor asks again
+    return send(res, 200, { tokens: found.slice(0, 20).map(t => ({ ...t, kind: kindOf(t), tags: undefined })) }, found.length ? 'public, s-maxage=120' : 'no-store');
   }
   if (pair != null) {
     if (!isAddress(pair)) throw new HttpError(400, 'That isn’t a token address.');
