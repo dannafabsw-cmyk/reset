@@ -1,0 +1,42 @@
+{
+ "mint": "6E3zwcVaggajCHaKdWUDEFNYLe2png2nNTbm4gLpn1mV",
+ "pool": "AdCSfzzrJp6d1uGVJLu3EX6fwCZTKmNRxPpMNkvH97tz",
+ "config": "BxtydtyAHLa5b3yB1xnxNBfuF7zXFKBHvurTH7zUhPDC",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 37.4,
+ "quote": {
+  "mint": "SPCXxcqXj6e5dJDVNovHN8744zkbhM2bYudU45BimGb",
+  "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "decimals": 6,
+  "symbol": "SPCX",
+  "name": "SpaceX - Backpack Securities",
+  "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://backpack.exchange/api/stock-logo/SPCX"
+ },
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1796788300747,
+ "dev": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+ "feeWallet": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+ "name": "black",
+ "symbol": "BLACK",
+ "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@0db281c2dfd8b7761d00c25242d32bce53dc4568/coins/1796788293898-975da9.json",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@1abe3d992ceef97de87ffb5d14505a13eab42a49/coins/1796788293898-975da9.jpg",
+ "links": {},
+ "launchSig": "4jbwe7Sfg1QgfNK3Nm1R4KSqEBSJ7qVVSDJ5Ptf24wSXQ32j3xh8f9vmJ9oqfPZsUeKzwpXrZ74bRN8DAbL6GAhf",
+ "history": [
+  {
+   "t": 1796788300747,
+   "name": "black",
+   "symbol": "BLACK",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@0db281c2dfd8b7761d00c25242d32bce53dc4568/coins/1796788293898-975da9.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@1abe3d992ceef97de87ffb5d14505a13eab42a49/coins/1796788293898-975da9.jpg",
+   "by": "launch",
+   "sig": "4jbwe7Sfg1QgfNK3Nm1R4KSqEBSJ7qVVSDJ5Ptf24wSXQ32j3xh8f9vmJ9oqfPZsUeKzwpXrZ74bRN8DAbL6GAhf"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "3WB81x2mhVEXi2hGQyKPMnZ5jhD48WnkTHFrgwH3LuqY9aK3XvgX5sCNxHo4WccFRmc8s3H6zitWXcu7NDNxSJ8F"
+}
