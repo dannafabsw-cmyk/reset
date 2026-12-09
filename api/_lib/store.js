@@ -4,7 +4,8 @@
    - reg/coins/<mint>.json                    one coin's record and rename history
    - reg/props/<mint>.json                    a Stake coin's proposals
    - reg/claims.json                          claims from reset's side of each pool: the owner's and the bot's
-   - reg/payouts.json                         what the holder payout bot has paid, per coin */
+   - reg/payouts.json                         what the holder payout bot has paid, per coin
+   - backups/<date>/reg/                      the registry as it was before each reset from the admin panel */
 import { HttpError } from './http.js';
 
 const BRANCH = 'meta';
@@ -81,6 +82,38 @@ export async function update(path, fn, message) {
     if (res.ok) return next;
     if (res.status !== 409 && res.status !== 422) throw new HttpError(503, `Couldn’t save to GitHub (${res.status}).`);
     await new Promise(r => setTimeout(r, 300 + Math.random() * 700));
+  }
+  throw new HttpError(503, 'GitHub was busy. Try again.');
+}
+
+/* Clears the registry in one commit, for starting over while testing: every file under reg/ except `keep` is copied
+   to backups/<stamp>/reg/ (the same files, nothing uploaded again) and taken out of reg/. Pictures under coins/ stay.
+   Returns { removed, backup }. */
+export async function clearRegistry({ keep = [], stamp, message = 'Admin: registry cleared' }) {
+  await ensureBranch();
+  const r = repo();
+  const must = (res, what) => { if (!res.ok) throw new HttpError(503, `Couldn’t ${what} on GitHub (${res.status}).`); return res.j; };
+  for (let i = 0; i < 4; i++) {
+    const head = must(await gh(`/repos/${r}/git/ref/heads/${BRANCH}`), 'read the meta branch').object.sha;
+    const base = must(await gh(`/repos/${r}/git/commits/${head}`), 'read the meta branch').tree.sha;
+    const root = must(await gh(`/repos/${r}/git/trees/${base}`), 'read the meta branch');
+    const reg = (root.tree || []).find(e => e.path === 'reg' && e.type === 'tree');
+    if (!reg) return { removed: 0, backup: null };
+    const t = must(await gh(`/repos/${r}/git/trees/${reg.sha}?recursive=1`), 'list reg/');
+    if (t.truncated) throw new HttpError(503, 'reg/ has too many files to clear in one go.');
+    const files = (t.tree || []).filter(e => e.type === 'blob' && !keep.includes(`reg/${e.path}`));
+    if (!files.length) return { removed: 0, backup: null };
+    const backup = `backups/${stamp}`;
+    const tree = [
+      ...files.map(e => ({ path: `${backup}/reg/${e.path}`, mode: e.mode, type: 'blob', sha: e.sha })),
+      ...files.map(e => ({ path: `reg/${e.path}`, mode: e.mode, type: 'blob', sha: null })),
+    ];
+    const nt = must(await gh(`/repos/${r}/git/trees`, { method: 'POST', body: JSON.stringify({ base_tree: base, tree }) }), 'write the cleared registry');
+    const nc = must(await gh(`/repos/${r}/git/commits`, { method: 'POST', body: JSON.stringify({ message, tree: nt.sha, parents: [head] }) }), 'write the cleared registry');
+    const up = await gh(`/repos/${r}/git/refs/heads/${BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: nc.sha, force: false }) });
+    if (up.ok) return { removed: files.length, backup };
+    if (up.status !== 422 && up.status !== 409) throw new HttpError(503, `Couldn’t save the cleared registry to GitHub (${up.status}).`);
+    await new Promise(ok => setTimeout(ok, 400 + Math.random() * 800));   // something else saved in between: start again
   }
   throw new HttpError(503, 'GitHub was busy. Try again.');
 }

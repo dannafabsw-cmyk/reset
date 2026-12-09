@@ -54,7 +54,13 @@ export async function openStore(dir) {
   return {
     all: () => [...coins.values()],
     get: mint => coins.get(mint),
-    add: meta => { const c = freshCoin(meta); coins.set(c.mint, c); return c; },
+    add: meta => { const c = freshCoin(meta); c.seenAt = Date.now(); coins.set(c.mint, c); return c; },   // seenAt: older records have none
+    /* forget a coin (after a reset from the admin panel), keeping its last record as <mint>.json.dropped */
+    async drop(mint) {
+      const file = path.join(coinsDir, `${mint}.json`);
+      coins.delete(mint);
+      await fs.rename(file, `${file}.dropped`).catch(() => {});
+    },
     async save(c) {
       const file = path.join(coinsDir, `${c.mint}.json`), tmp = `${file}.${process.pid}.tmp`;
       await fs.writeFile(tmp, serialize(c));

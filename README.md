@@ -46,6 +46,8 @@ A Solana launchpad on Meteora's Dynamic Bonding Curve:
 | `OPEN` | optional | `1` lets anyone launch. The admin panel can set this instead. |
 | `RPC_URL` | recommended | A Helius (or similar) mainnet RPC link. Without it, the free publicnode RPC is used. It also lets reset spot brand-new Meteora coins for vamps before DexScreener lists them. |
 | `RESET_TREASURY` | recommended | Your own wallet. The block0 tax and your buyback & burn claims go here. Without it they stay in the `RESET_KEY` wallet. |
+| `RPC_URL_2` … `RPC_URL_9` | optional | Spare Helius links. When one runs out of credits or is rate limited, calls move to the next by themselves. Set the same ones on Railway. The admin panel shows each one's state, by its last 4 characters only. |
+| `PROPOSALS_KEY` | optional | A wallet's private key, used only to hold proposal deposits and send them back. Without it, the `RESET_KEY` wallet does. The deposit amount is set in the admin panel. |
 | `HOUSE_MINT` | optional | $RESET's CA once it's live. Until then the site shows "CA soon". The admin panel can set this instead. |
 | `GITHUB_REPO` | optional | `owner/name`. Vercel fills this in itself when the repo is linked. |
 | `SESSION_SECRET` | optional | Any random text. Changing it (or `ADMIN_PASSWORD`) logs the admin panel out everywhere. |
@@ -70,6 +72,8 @@ Open the Vercel address (`https://hopeonsol.vercel.app`): it goes straight into 
 - **Who can launch.** Everyone, or only the wallets you list. Once you save here, `OPEN` and `ALLOWED_WALLETS` in Vercel no longer apply.
 - **$RESET.** Paste its CA once it's live, and it shows on the home page with Copy CA and Chart. Once you save here, `HOUSE_MINT` in Vercel no longer applies.
 - **Coins.** Every coin launched on reset. Hide takes one off Explore and the home page, and Show again puts it back. A hidden coin's own page still opens from its link.
+
+**Start over** (bottom of the panel) clears every coin, proposal, claim record, payout report, buyback, stat and launch config, after you type RESET and click twice. A copy goes to `backups/<date>/` on the `meta` branch; settings stay. Nothing on Solana moves, so claim what's in the pools and send back held deposits first. When you switch to new wallets, reset first, then change the keys in Vercel and Railway and redeploy both.
 
 Saved settings live in `reg/settings.json` on the `meta` branch and show on the site within about 15 seconds. The panel never shows a private key. The only money it moves itself is your buyback & burn claim, and that only ever goes to `RESET_TREASURY` (or stays in reset's wallet), which is set in Vercel, not in the panel. The Holder payouts switch only tells the bot on Railway what to do: the payout wallet's key is in Railway, never in Vercel or the panel.
 
@@ -131,6 +135,7 @@ The holders' 40% goes out in wrapped SOL (wSOL), every hour, by itself. A small 
 | `RESET_KEY` | The same as in Vercel. reset's wallet signs each claim and pays its network fee (about 0.00002 SOL per coin per hour), so keep it topped up. |
 | `PAYOUT_KEY` | The payout wallet's private key, exported from Phantom. It has to be a different wallet from `RESET_KEY`. |
 | `RPC_URL` | Your Helius link. The free RPCs refuse the holder lookups. |
+| `RPC_URL_2` … `RPC_URL_9` | Optional spare Helius links, the same as in Vercel. |
 | `GITHUB_TOKEN` | The same token as in Vercel. |
 | `GITHUB_REPO` | `viplegend56-glitch/hopeonsol` |
 | `DATA_DIR` | `/data` |

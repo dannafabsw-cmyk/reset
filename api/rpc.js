@@ -1,7 +1,7 @@
 /* POST /api/rpc: passes the page's Solana requests to an RPC server, so an RPC key (if you use one) stays in Vercel.
    RPC_URL is optional; without it this uses the free publicnode endpoint. Only the calls the pages need are allowed. */
 import { route, readBody, HttpError } from './_lib/http.js';
-import { RPC_URL } from './_lib/env.js';
+import { rpcFetch } from './_lib/env.js';
 
 const ALLOWED = new Set([
   'getAccountInfo', 'getMultipleAccounts', 'getLatestBlockhash', 'getBalance', 'getMinimumBalanceForRentExemption',
@@ -21,7 +21,7 @@ export default route(async (req, res) => {
     return res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32601, message: 'That call isn’t allowed here.' } }));
   }
   try {
-    const r = await fetch(RPC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await rpcFetch(JSON.stringify(body));         // the first RPC link that works (spares in RPC_URL_2 … 9)
     res.statusCode = r.status;
     res.end(await r.text());
   } catch {

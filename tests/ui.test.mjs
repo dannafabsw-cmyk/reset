@@ -572,11 +572,20 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
         const p = await browser.newPage({ viewport: { width: w, height: h } });   // the 401s below are expected, so no console check
         const crashes = [];
         p.on('pageerror', e => crashes.push(String(e)));
-        let authed = false, saved = null, pay = 'test';
+        let authed = false, saved = null, pay = 'test', dep = 3.5, dev = '', reset = 0, resets = 0;
         const view = () => ({
           checks: [{ id: 'code', title: 'Server code', state: 'ok', text: 'The Solana and Meteora code loads.' }, { id: 'launch', title: 'Launching', state: saved ? 'ok' : 'bad', text: saved ? 'Only one wallet can launch.' : 'Closed. Choose who can launch below.' }],
-          settings: { open: false, allowed: saved || [], houseMint: '', from: { open: saved ? 'panel' : 'vercel', allowed: saved ? 'panel' : 'vercel', houseMint: 'vercel' } },
-          coins: [{ mint: A, symbol: 'TEST', name: 'Test coin', createdAt: Date.now(), dev: A, hidden: false }], server: { node: 'v22.0.0' },
+          settings: { open: false, allowed: saved || [], houseMint: '', depositSol: dep, houseDev: dev, resetAt: reset, from: { open: saved ? 'panel' : 'vercel', allowed: saved ? 'panel' : 'vercel', houseMint: 'vercel' } },
+          coins: reset ? [] : [{ mint: A, symbol: 'TEST', name: 'Test coin', createdAt: Date.now(), dev: A, hidden: false }], server: { node: 'v22.0.0' },
+          wallets: [
+            { id: 'launch', title: 'Launch wallet', env: 'RESET_KEY', where: 'Vercel and Railway', address: A, sol: 0.0421, text: 'Co-signs every launch.' },
+            { id: 'fees', title: 'Your 10%', env: 'RESET_TREASURY', where: 'Vercel and Railway (address only)', address: A, sol: 1.5, text: 'Where your share goes.' },
+            { id: 'holders', title: 'Holder payouts', env: 'PAYOUT_KEY', where: 'Railway', address: null, sol: null, text: 'Shows once the bot on Railway reports.' },
+            { id: 'proposals', title: 'Proposals', env: 'PROPOSALS_KEY', where: 'Vercel', address: A, sol: 0.2, text: 'Holds proposal deposits.' },
+            { id: 'deployer', title: '$RESET deployer', env: '', where: 'set below (address only)', address: dev || null, sol: dev ? 0 : null, text: 'The wallet that launches $RESET.' },
+          ],
+          rpcs: [{ name: 'RPC_URL', link: 'mainnet.helius-rpc.com …wxyz', state: 'ok', text: 'Answers (120 ms).' }, { name: 'RPC_URL_2', link: 'mainnet.helius-rpc.com …abcd', state: 'bad', text: 'Out of credits or rate limited.' },
+            ...[3, 4, 5, 6, 7, 8, 9].map(n => ({ name: `RPC_URL_${n}`, state: 'unset' }))],
           fees: { to: A, toWallet: true, min: 100000, total: '3887713', claimable: 1, log: [],
             coins: [{ mint: A, symbol: 'TEST', inPool: '20086515', forHolders: '16198802', yours: '3887713', claimed: '0' }] },
           payouts: { mode: pay, report: { at: Date.now() - 5 * 60_000, mode: 'test', wallet: A, walletLamports: '15000000', books: '0', error: '', lastRoundAt: 0,
@@ -589,6 +598,9 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
           if (body.action === 'login') { if (body.password !== 'right') return json(401, { error: 'That password isn’t right.' }); authed = true; }
           if (body.action === 'launches') saved = String(body.allowed).split(/\s+/).filter(Boolean);
           if (body.action === 'payouts') pay = body.mode;
+          if (body.action === 'deposit') dep = body.sol;
+          if (body.action === 'houseDev') dev = body.address;
+          if (body.action === 'resetAll') { if (body.confirm !== 'RESET') return json(400, { error: 'Type RESET to confirm.' }); resets++; reset = Date.now(); return json(200, { ...view(), reset: { removed: 7, backup: 'backups/T' } }); }
           return json(200, view());
         });
         await p.goto(base + '/admin.html');
@@ -619,6 +631,36 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
         assert.equal(await p.isChecked('input[name=pay][value=on]'), true);
         assert.equal(await p.textContent('#payRows .adm-fee:not(.head-row) .yours'), 'First payout within the hour');
         assert.match(await p.textContent('#feeTo'), /Claims go to your wallet/);
+
+        // wallets by job, RPC links (never more than their last 4 characters), the deposit and the deployer
+        assert.equal(await p.locator('#wallets li').count(), 5);
+        assert.match(await p.textContent('#wallets'), /PROPOSALS_KEY/);
+        assert.equal(await p.textContent('#rpcCount'), '1 of 2 working');
+        assert.equal(await p.locator('#rpcs li').count(), 3);              // two links and one line for the empty slots
+        assert.match(await p.textContent('#rpcs'), /RPC_URL_3 … RPC_URL_9/);
+        assert.equal(await p.inputValue('#depSol'), '3.5');
+        await p.fill('#depSol', '0.01'); await p.click('#depForm .btn');
+        await p.waitForFunction(() => /^Saved\./.test(document.querySelector('#depSet').textContent));
+        assert.equal(dep, 0.01);
+        await p.fill('#houseDev', A); await p.click('#devForm .btn');
+        await p.waitForFunction(() => document.querySelector('#devMsg').textContent === 'Saved.');
+        assert.equal(dev, A);
+
+        // start over: the button waits for RESET to be typed, then asks for a second click
+        assert.equal(await p.isDisabled('#resetBtn'), true);
+        assert.match(await p.textContent('#resetTodo'), /Claim your share/);
+        await p.fill('#resetWord', 'reset');
+        assert.equal(await p.isDisabled('#resetBtn'), true);
+        await p.fill('#resetWord', 'RESET');
+        await p.click('#resetBtn');
+        assert.equal(resets, 0);
+        assert.equal(await p.textContent('#resetBtn'), 'Click again to reset');
+        if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/admin-${w}.png`, fullPage: true });
+        await p.click('#resetBtn');
+        await p.waitForFunction(() => /^Done\./.test(document.querySelector('#resetMsg').textContent));
+        assert.equal(resets, 1);
+        assert.equal(await p.inputValue('#resetWord'), '');
+        assert.equal(await p.locator('.adm-coin:not(.head-row)').count(), 0);
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `admin is too wide at ${w}px`);
         assert.deepEqual(crashes, []);
         await p.close();

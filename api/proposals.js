@@ -9,11 +9,12 @@
    is dropped. */
 import crypto from 'crypto';
 import { route, send, readBody, query, HttpError, signedPayload } from './_lib/http.js';
-import { solana, resetKey, isAddress, b58decode } from './_lib/env.js';
+import { solana, resetKey, depositKey, isAddress, b58decode } from './_lib/env.js';
 import { RULES, cleanReason } from './_lib/core.js';
 import { readJson, update, coinPath, propsPath, saveCoin } from './_lib/store.js';
 import { vampOf, applyRename } from './_lib/vamp.js';
-import { DEPOSIT_LAMPORTS, payMemo, verifyDeposit, refund, mirror } from './_lib/deposit.js';
+import { depositLamports, payMemo, verifyDeposit, refund, mirror } from './_lib/deposit.js';
+import { settings } from './_lib/settings.js';
 
 const MAX_OPEN = 12;
 const PAY_MS = 20 * 60_000;                                // a proposal waits this long for its deposit
@@ -30,7 +31,7 @@ export function statusOf(p, now = Date.now()) {
 export const closed = st => st === 'applied' || st === 'rejected' || st === 'expired';
 function view(p, now = Date.now()) {
   const { backers, counted, deposit, ...rest } = p;
-  const d = deposit ? { lamports: String(deposit.lamports), state: deposit.state || 'unpaid', paySig: deposit.paySig || null, refundSig: deposit.refundSig || null } : null;
+  const d = deposit ? { lamports: String(deposit.lamports), state: deposit.state || 'unpaid', paySig: deposit.paySig || null, refundSig: deposit.refundSig || null, ...(deposit.to ? { to: deposit.to } : {}) } : null;
   return { ...rest, status: statusOf(p, now), deposit: d };
 }
 export async function stakeCoin(mint) {
@@ -63,8 +64,8 @@ export default route(async (req, res) => {
     }
     const now = Date.now();
     const list = raw.filter(p => statusOf(p, now) !== 'dropped').map(p => view(p, now)).sort((a, b) => b.createdAt - a.createdAt);
-    const k = resetKey();
-    return send(res, 200, { depositSol: Number(DEPOSIT_LAMPORTS) / 1e9, payTo: k ? k.address : null, windowH: coin.windowH || RULES.windowH, dev: coin.dev, proposals: list }, 'public, s-maxage=3');
+    const k = depositKey(), set = await settings();
+    return send(res, 200, { depositSol: Number(depositLamports(set)) / 1e9, payTo: k ? k.address : null, windowH: coin.windowH || RULES.windowH, dev: coin.dev, proposals: list }, 'public, s-maxage=3');
   }
   if (req.method !== 'POST') throw new HttpError(405, 'Use GET or POST.');
   const body = await readBody(req);
@@ -73,20 +74,22 @@ export default route(async (req, res) => {
   const a = S.authority();
 
   if (body.action === 'create') {
+    const dep = S.depositor();
+    if (!dep) throw new HttpError(503, 'Proposals aren’t set up on the server yet.');
     const p = signedPayload(body, 'Propose a change', decode);
     const coin = await stakeCoin(String(p.mint || ''));
     const reason = cleanReason(p.reason);
     const id = await vampOf(S, String(p.source || ''), coin);
     const now = Date.now();
     const prop = { id: crypto.randomBytes(5).toString('hex'), kind: 'vamp', ...id, reason, by: p.wallet, createdAt: now, endsAt: now + PAY_MS, status: 'unpaid',
-      deposit: { lamports: DEPOSIT_LAMPORTS.toString(), state: 'unpaid' } };
+      deposit: { lamports: depositLamports(await settings()).toString(), to: dep.publicKey.toBase58(), state: 'unpaid' } };
     await update(propsPath(coin.mint), data => {
       const list = (data && data.proposals) || [];
       const busy = list.filter(x => { const st = statusOf(x, now); return st === 'open' || st === 'unpaid'; }).length;
       if (busy >= MAX_OPEN) throw new HttpError(429, 'There are too many open proposals on this coin. Try again once the dev has decided on some.');
       return { proposals: [prop, ...list].slice(0, 200) };
     }, `Proposal for $${coin.symbol}: vamp $${id.symbol} (waiting for the deposit)`);
-    return send(res, 200, { proposal: view(prop), pay: { to: a.publicKey.toBase58(), lamports: DEPOSIT_LAMPORTS.toString(), memo: payMemo(prop.id) } });
+    return send(res, 200, { proposal: view(prop), pay: { to: prop.deposit.to, lamports: prop.deposit.lamports, memo: payMemo(prop.id) } });
   }
 
   if (body.action === 'paid') {

@@ -30,6 +30,9 @@ export function merge(s = {}, env = envSettings()) {
     houseMint: has('houseMint') ? (isAddress(s.houseMint) ? s.houseMint : '') : env.houseMint,
     hidden: Array.isArray(s && s.hidden) ? s.hidden.filter(isAddress) : [],
     payouts: ['test', 'on'].includes(s && s.payouts) ? s.payouts : 'off',   // holder payouts (the bot on Railway): off, test or on
+    depositSol: Number(s && s.depositSol) >= 0.001 && Number(s.depositSol) <= 1000 ? Number(s.depositSol) : 3.5,   // a proposal's deposit
+    houseDev: has('houseDev') && isAddress(s.houseDev) ? s.houseDev : '',   // the wallet that launches $RESET (an address only)
+    resetAt: Number(s && s.resetAt) > 0 ? Number(s.resetAt) : 0,   // when the panel last cleared every coin and stat (the bot forgets older coins)
     from: { open: has('open') ? 'panel' : 'vercel', allowed: has('allowed') ? 'panel' : 'vercel', houseMint: has('houseMint') ? 'panel' : 'vercel' },
   };
 }

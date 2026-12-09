@@ -5,13 +5,21 @@ import * as w3 from '@solana/web3.js';
 import * as d from '@meteora-ag/dynamic-bonding-curve-sdk';
 import BN from 'bn.js';
 import { HttpError } from './http.js';
-import { RPC_URL, resetKey, treasuryAddress } from './env.js';
+import { RPC_URL, rpcFetch, resetKey, treasuryAddress, depositKey } from './env.js';
 
 export const L = { w3, d, BN };
 
 let _conn, _client, _auth;
-export const conn = () => (_conn ||= new w3.Connection(RPC_URL, 'confirmed'));
+// every call goes through rpcFetch, so it moves on to a spare RPC link when one runs out (env.js)
+export const conn = () => (_conn ||= new w3.Connection(RPC_URL, { commitment: 'confirmed', fetch: (_url, init) => rpcFetch(init && init.body) }));
 export const client = () => (_client ||= new d.DynamicBondingCurveClient(conn(), 'confirmed'));
+
+/* the proposals wallet's keypair (PROPOSALS_KEY, else reset's own), or null */
+let _dep;
+export function depositor() {
+  if (_dep === undefined) { const k = depositKey(); _dep = k ? w3.Keypair.fromSecretKey(k.secret) : null; }
+  return _dep;
+}
 
 /* reset's keypair, or null when RESET_KEY is missing or invalid (env.js checks it) */
 export function authority() {

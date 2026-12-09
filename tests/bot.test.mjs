@@ -311,3 +311,34 @@ test('a coin paired with another token: holders are paid in that token, and keep
   assert.ok(ch.lamports.get('payer') <= 100_000_000 - 2 * 2_039_280); // it opened alice's and bob's TSLAx accounts with its own SOL
   assert.equal(c.owed, '0');
 });
+
+test('after a reset from the admin panel the bot forgets the cleared coins and keeps the rest', async () => {
+  const ch = fakeChain();
+  for (const [m, p] of [['MINTOLD', 'POOLO'], ['MINTNEW', 'POOLN']]) { ch.pools.set(p, { partner: 0, trading: 0 }); ch.setHolders(m, { alice: 50e12 }); }
+  ch.lamports.set('payer', 10_000_000); ch.lamports.set('reset', 100_000_000);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reset-bot-'));
+  let clock = 1_700_000_400_000 - (1_700_000_400_000 % TIMING.tickMs);
+  let index = [{ mint: 'MINTOLD', pool: 'POOLO', symbol: 'OLD', dev: 'dev' }, { mint: 'MINTNEW', pool: 'POOLN', symbol: 'NEW', dev: 'dev' }];
+  let set = { payouts: 'test' };
+  const store = await openStore(dir);
+  const bot = makeBot({
+    S: ch.S, rpc: ch.rpc, reset: ch.keyOf('reset'), payer: ch.keyOf('payer'), store,
+    coinUsd: async () => 0.0001, solUsd: async () => 1000, block0Of: async () => 0n, settings: async () => set,
+    readIndex: async () => index, ledger: { coin: async () => ({}), record: async () => {} },
+    publish: async () => {}, now: () => clock, sleep: async () => {}, log: () => {},
+  });
+  await bot.tick();
+  assert.deepEqual(store.all().map(c => c.mint).sort(), ['MINTNEW', 'MINTOLD']);
+  index = index.slice(1);                                          // the old coin was cleared; MINTNEW stands for one launched since
+  set = { payouts: 'off' };
+  clock += TIMING.tickMs;
+  await bot.tick();
+  assert.equal(store.all().length, 2, 'without a reset, a coin missing from the list is kept');
+  set = { payouts: 'off', resetAt: Date.now() + 1000 };
+  clock += TIMING.tickMs;
+  await bot.tick();
+  assert.deepEqual(store.all().map(c => c.mint), ['MINTNEW']);
+  assert.equal(store.get('MINTOLD'), undefined);
+  assert.ok(fs.existsSync(path.join(dir, 'coins', 'MINTOLD.json.dropped')), 'its last record is kept aside');
+  assert.equal((await openStore(dir)).get('MINTOLD'), undefined, 'and it stays forgotten after a restart');
+});

@@ -45,6 +45,20 @@
   .adm-coin .tag { font: 400 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--red); }
   .adm-coin .btn { justify-self: end; width: 116px; }
   #server { text-transform: none; letter-spacing: .02em; }
+  .adm-inline { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 18px; }
+  .adm-inline .field { flex: 0 1 460px; margin: 0; }
+  #depForm .field { flex-basis: 300px; }
+  .adm-inline + .hint:empty { display: none; }
+  .adm-wal .env { display: block; margin-top: 3px; font: 400 12px var(--mono); color: var(--ink2); }
+  .adm-checks .st.unset { color: var(--ink2); }
+  .btn.red { background: #F2452F; border-color: #F2452F; color: #fff; }
+  .btn.red:hover:not(:disabled) { background: #ff5a43; border-color: #ff5a43; }
+  .adm-danger { margin-top: 0; border-color: var(--red); max-width: 720px; }
+  .adm-danger p { margin: 0 0 10px; color: var(--ink2); font-size: 14.5px; }
+  .adm-danger ul { margin: 0 0 16px; padding-left: 20px; color: var(--ink); font-size: 14.5px; }
+  .adm-danger .field { max-width: 280px; }
+  .adm-danger .adm-btns { margin-top: 14px; }
+  .adm-danger .hint:empty { display: none; }
   .adm-lede { margin: 0 0 6px; max-width: 70ch; color: var(--ink2); font-size: 14.5px; }
   .adm-to { margin: 0 0 18px; font: 400 13px/1.6 var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
   .adm-to a { color: var(--ink); }
@@ -108,6 +122,23 @@
       <ul class="adm-checks" id="checks"></ul>
     </section>
 
+    <section aria-labelledby="h-wal">
+      <div class="sec-h"><h2 class="lbl ink" id="h-wal"><span class="sq green"></span>Wallets</h2></div>
+      <p class="adm-lede">Each wallet by its job. Private keys only ever go in Vercel or Railway (Settings → Variables), never here; this panel shows addresses only.</p>
+      <ul class="adm-checks adm-wal" id="wallets"></ul>
+      <form class="adm-inline" id="devForm">
+        <label class="field"><span class="lab">$RESET deployer <span class="optl">address only</span></span><input class="input" id="houseDev" spellcheck="false" autocomplete="off" placeholder="The wallet you’ll launch $RESET from"></label>
+        <button class="btn dark" type="submit">Save</button>
+      </form>
+      <p class="hint" id="devMsg" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="h-rpc">
+      <div class="sec-h"><h2 class="lbl ink" id="h-rpc"><span class="sq green"></span>RPC links</h2><span class="lbl" id="rpcCount"></span></div>
+      <p class="adm-lede">Your Helius keys. Every call goes to the first one that works; one that runs out of credits or gets rate limited is skipped for a while and the next takes over. Add spares as RPC_URL_2 to RPC_URL_9 in both Vercel and Railway, then redeploy both. Links show only their last 4 characters.</p>
+      <ul class="adm-checks" id="rpcs"></ul>
+    </section>
+
     <div class="adm-cols">
       <form class="panel" id="launches" aria-labelledby="h-launch">
         <h3 class="lbl ink" id="h-launch">Who can launch</h3>
@@ -159,7 +190,12 @@
 
     <section aria-labelledby="h-dep">
       <div class="sec-h"><h2 class="lbl ink" id="h-dep"><span class="sq"></span>Proposal deposits</h2><span class="lbl" id="depTotal"></span></div>
-      <p class="adm-lede">Every proposal comes with a 3.5 SOL deposit, paid into reset’s own wallet. It’s held there until the dev approves or rejects the proposal, or 24 hours pass, and then it goes back to the wallet that paid it by itself. Leave the held amount in reset’s wallet.</p>
+      <p class="adm-lede">Every proposal comes with a deposit, paid into the proposals wallet (above). It’s held there until the dev approves or rejects the proposal, or 24 hours pass, and then it goes back to the wallet that paid it by itself. Leave the held amount in that wallet.</p>
+      <form class="adm-inline" id="depForm">
+        <label class="field"><span class="lab">Deposit in SOL <span class="optl">new proposals</span></span><input class="input" id="depSol" type="number" min="0.001" max="1000" step="any" inputmode="decimal" autocomplete="off"></label>
+        <button class="btn dark" type="submit">Save</button>
+      </form>
+      <p class="hint" id="depSet" aria-live="polite"></p>
       <div id="depRows"></div>
       <p class="hint" id="depMsg" aria-live="polite"></p>
     </section>
@@ -180,6 +216,18 @@
       <div class="sec-h"><h2 class="lbl ink" id="h-coins"><span class="sq"></span>Coins</h2><span class="lbl" id="coinCount"></span></div>
       <div id="coins"></div>
       <div class="empty" id="noCoins" hidden><b>No coins yet.</b><span>Coins launched on reset show up here.</span></div>
+    </section>
+
+    <section aria-labelledby="h-reset">
+      <div class="sec-h"><h2 class="lbl ink" id="h-reset"><span class="sq red"></span>Start over</h2><span class="lbl" id="resetWhen"></span></div>
+      <form class="panel adm-danger" id="resetForm">
+        <p>Clears every coin from Explore and this panel, with their proposals, claim records, holder payout reports, buybacks, stats and launch configs. A copy is kept in backups/ on the meta branch. Your settings here stay.</p>
+        <p>Nothing on Solana changes: whatever is still in the pools or the wallets stays there, but this panel stops showing it. So first:</p>
+        <ul id="resetTodo"></ul>
+        <label class="field"><span class="lab">Type RESET to confirm</span><input class="input" id="resetWord" spellcheck="false" autocomplete="off" autocapitalize="characters"></label>
+        <div class="adm-btns"><button class="btn red" id="resetBtn" type="submit" disabled>Reset everything</button></div>
+        <p class="hint" id="resetMsg" aria-live="polite"></p>
+      </form>
     </section>
   </div>
 </main>

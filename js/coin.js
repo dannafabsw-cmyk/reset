@@ -206,7 +206,7 @@ function renderCurve() {
   $('#curveR').textContent = grad ? 'Moved to a Meteora pool' : pct != null ? 'Then it moves to a Meteora pool' : '';
   $('#fee').textContent = c.feeBps ? `${c.feeBps / 100}%` : '—';
   $('#modeL').textContent = 'Proposal deposit';
-  $('#modeV').textContent = c.mode ? `${DEP_SOL} SOL` : '—';
+  $('#modeV').textContent = c.mode ? `${depNow()} SOL` : '—';
 }
 
 /* our own chart of the market cap (js/chart.js), mounted once: the server's /api/chart, or example data in the
@@ -395,9 +395,11 @@ function renderChange() {
     : 'This coin wasn’t launched on reset, so it can’t be changed here.' }));
 }
 
-/* anyone proposes a vamp with a 3.5 SOL deposit; the dev has 24 hours to approve or reject it, and the deposit goes
-   back either way */
+/* anyone proposes a vamp with a deposit (3.5 SOL unless the admin panel sets another amount); the dev has 24 hours to
+   approve or reject it, and the deposit goes back either way */
 const DEP_SOL = 3.5;
+const depNow = () => (C.props && C.props.depositSol) || DEP_SOL;                       // what a new proposal costs
+const depOf = p => (p && p.deposit && Number(p.deposit.lamports) > 0 ? Number(p.deposit.lamports) / 1e9 : depNow());   // what this one was
 const depKey = id => `reset:dep:${id}`;
 const remember = (id, v) => { try { if (v) localStorage.setItem(depKey(id), JSON.stringify(v)); else localStorage.removeItem(depKey(id)); } catch { /* private mode */ } };
 const recall = id => { try { return JSON.parse(localStorage.getItem(depKey(id)) || 'null'); } catch { return null; } };
@@ -430,11 +432,11 @@ function renderStake(box) {
         el('div', { class: 'nm' }, el('span', { class: 'kind', text: 'Vamp' }), `${p.name} · $${p.symbol}`),
         p.reason ? el('div', { class: 'why', text: p.reason }) : null,
         sourceLink(p.source),
-        el('div', { class: 'lbl2' }, el('span', { text: `${dep} SOL deposit held` }), el('span', { text: `${timeLeft(p.endsAt)} for the dev` }))),
+        el('div', { class: 'lbl2' }, el('span', { text: `${depOf(p)} SOL deposit held` }), el('span', { text: `${timeLeft(p.endsAt)} for the dev` }))),
       acts);
   };
   const waiting = p => {
-    const b = el('button', { class: 'btn amber sm', type: 'button', text: `Pay ${dep} SOL` });
+    const b = el('button', { class: 'btn amber sm', type: 'button', text: `Pay ${depOf(p)} SOL` });
     const chk = el('button', { class: 'btn line sm', type: 'button', text: 'I paid, check' });
     b.addEventListener('click', () => payFor(p, null, b, st));
     chk.addEventListener('click', () => confirmPaid(p, (recall(p.id) || {}).sig || null, chk, st));
@@ -499,12 +501,12 @@ async function payFor(p, pay, btn, st) {
   btn.disabled = true;
   try {
     await libs();
-    const to = pay ? pay.to : C.props && C.props.payTo;
+    const to = pay ? pay.to : (p.deposit && p.deposit.to) || (C.props && C.props.payTo);
     if (!to) throw new Error('Couldn’t find reset’s wallet. Reload the page and try again.');
-    const lamports = pay ? pay.lamports : String(Math.round(DEP_SOL * 1e9));
+    const lamports = pay ? pay.lamports : String(Math.round(depOf(p) * 1e9));
     const tx = SOL.buildDeposit({ w3: S.w3, wallet: S.wallet, to, lamports, memo: pay ? pay.memo : `reset proposal ${p.id}` });
     const sig = await SOL.signAndSend({ w3: S.w3, conn: S.conn, provider: S.provider, wallet: S.wallet, tx, units: 20_000,
-      onStatus: (t, sg) => { if (sg) remember(p.id, { mint: MINT, sig: sg }); say(st, t === 'Approve it in your wallet…' ? `Approve the ${DEP_SOL} SOL deposit in your wallet…` : t, '', sg ? ['View transaction', links.tx(sg)] : null); } });
+      onStatus: (t, sg) => { if (sg) remember(p.id, { mint: MINT, sig: sg }); say(st, t === 'Approve it in your wallet…' ? `Approve the ${Number(lamports) / 1e9} SOL deposit in your wallet…` : t, '', sg ? ['View transaction', links.tx(sg)] : null); } });
     await confirmPaid(p, sig, btn, st);
   } catch (e) {
     console.error(e);
@@ -523,7 +525,7 @@ async function confirmPaid(p, sig, btn, st) {
     if (last) throw last;
     remember(p.id, null);
     await refreshProps();
-    note(`**Proposed.** Your ${DEP_SOL} SOL deposit is in, so it’s the dev’s call now. You get it back either way.`);
+    note(`**Proposed.** Your ${depOf(p)} SOL deposit is in, so it’s the dev’s call now. You get it back either way.`);
   } catch (e) { console.error(e); say(st, friendly(e), 'bad'); }
   finally { btn.disabled = false; }
 }

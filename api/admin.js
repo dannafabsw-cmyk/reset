@@ -10,15 +10,19 @@
    POST /api/admin { action: 'buyback-add', sigs: [..] }  log a $RESET buyback: its transactions, read from Solana
    POST /api/admin { action: 'buyback-remove', id }        take one off the list
    POST /api/admin { action: 'refund', mint, id }          check, or send again, the refund of a closed proposal's deposit
+   POST /api/admin { action: 'deposit', sol }              a new proposal's deposit, in SOL (proposals already made keep theirs)
+   POST /api/admin { action: 'houseDev', address }         the wallet that launches $RESET: an address only ('' clears it)
+   POST /api/admin { action: 'resetAll', confirm: 'RESET' } clears every coin, proposal, claim record, payout report, buyback
+                                                           and stat (kept in backups/<date>/ on the meta branch); settings stay
    Settings saved here replace OPEN, ALLOWED_WALLETS and HOUSE_MINT from Vercel (settings.js). Two things here move
    money: the owner's claim, which can only go to RESET_TREASURY (or stay in reset's wallet), set in Vercel, not here;
    and sending back a proposal's 3.5 SOL deposit, which can only go to the wallet that paid it. No secret is ever shown: reset's wallet appears by its address only. */
 import crypto from 'crypto';
 import { route, send, readBody, HttpError, signTicket, readTicket } from './_lib/http.js';
-import { solana, rpc, resetKey, status, isAddress, treasuryAddress, RPC_URL } from './_lib/env.js';
-import { readJson, update, INDEX, CLAIMS, PAYOUTS, coinPath, repo } from './_lib/store.js';
+import { solana, rpc, resetKey, depositKey, status, isAddress, treasuryAddress, rpcSlots, maskRpc, checkRpc, PUBLIC_RPC } from './_lib/env.js';
+import { readJson, update, clearRegistry, INDEX, CLAIMS, PAYOUTS, coinPath, repo } from './_lib/store.js';
 import { MIN_CLAIM, ownerShare, buildPartnerClaim } from './_lib/core.js';
-import { settings, saveSettings } from './_lib/settings.js';
+import { settings, saveSettings, SETTINGS_PATH } from './_lib/settings.js';
 import { DEPOSITS, refund } from './_lib/deposit.js';
 import { BUYBACKS, SIG as TX_SIG, makeBuyback, buybackView } from './_lib/buyback.js';
 import { settle, findProp, closed, statusOf, stakeCoin } from './proposals.js';
@@ -186,6 +190,29 @@ async function claimAll() {
   return { done, error };
 }
 
+/* Start over (for testing): every coin, proposal, claim record, payout report, buyback, stat and launch config goes,
+   in one commit, after a copy is kept in backups/<date>/ on the meta branch. Settings stay; the hidden list is emptied
+   and resetAt tells the payout bot to forget the old coins. Nothing on Solana changes: pools, fees still in them and
+   deposits still held stay where they are. Waits for a running claim, and holds the claim lock while it clears. */
+async function resetAll() {
+  const now = Date.now();
+  await update(CLAIMS, cur => {
+    const c = cur || {};
+    if (c.lock && now - c.lock.at < LOCK_MS) throw new HttpError(409, 'A claim is running. Try again in a minute.');
+    return { ...c, lock: { at: now } };
+  }, 'Admin: reset started');
+  let r;
+  try {
+    r = await clearRegistry({ keep: [SETTINGS_PATH], stamp: new Date(now).toISOString().replace(/[:.]/g, '-'), message: 'Admin: reset every coin and stat (backup in backups/)' });
+  } catch (e) {
+    await update(CLAIMS, cur => ({ ...(cur || {}), lock: { at: 0 } }), 'Admin: reset failed').catch(() => {});
+    throw e;
+  }
+  await saveSettings(s => ({ ...s, hidden: [], resetAt: now }), 'Admin: reset');
+  b0Cache.clear();
+  return r;
+}
+
 /* proposal deposits: what reset's wallet is holding for proposals, and every refund. Deposits of proposals that
    closed are sent back here too, a few per look, in case nobody opened the coin's page since. */
 const OWED = ['held', 'sending', 'failed'];
@@ -235,13 +262,24 @@ async function overview() {
   try { where = repo(); } catch { /* the error above says why */ }
   checks.push({ id: 'storage', title: 'Storage', state: storeError ? 'bad' : 'ok', text: storeError || `Pictures, the coin list and proposals are saved in ${where}, on its meta branch.` });
 
-  let slot = null, rpcError = '';
-  try { slot = await rpc('getSlot', [{ commitment: 'confirmed' }]); } catch (e) { rpcError = e.message; }
-  const ownRpc = !!process.env.RPC_URL;
-  checks.push({
-    id: 'rpc', title: 'Solana RPC', state: rpcError || !(slot > 0) ? 'bad' : ownRpc ? 'ok' : 'warn',
-    text: rpcError || !(slot > 0) ? `Couldn’t reach it${rpcError ? `: ${rpcError}` : '.'}` : ownRpc ? 'Your RPC (RPC_URL) answers.' : 'Using the free public RPC. Add RPC_URL in Vercel (a Helius link) for steadier launches.',
-  });
+  /* every RPC link, each asked on its own; the panel shows a link only as its host and last 4 characters */
+  const slots = rpcSlots(), used = slots.filter(x => x.url);
+  const seen = new Set();
+  const rpcs = await Promise.all(slots.map(async x => {
+    if (!x.set) return { name: x.name, state: 'unset' };
+    if (!x.url) return { name: x.name, state: 'bad', text: 'Isn’t a link: it should start with https://' };
+    if (seen.has(x.url)) return { name: x.name, link: maskRpc(x.url), state: 'warn', text: 'The same link as one above.' };
+    seen.add(x.url);
+    return { name: x.name, link: maskRpc(x.url), ...(await checkRpc(x.url)) };
+  }));
+  const working = rpcs.filter(x => x.state === 'ok').length;
+  if (!used.length) {
+    const pub = await checkRpc(PUBLIC_RPC);
+    checks.push({ id: 'rpc', title: 'Solana RPC', state: pub.state === 'ok' ? 'warn' : 'bad', text: pub.state === 'ok' ? 'Using the free public RPC. Add RPC_URL in Vercel (a Helius link) for steadier launches.' : `The free public RPC: ${pub.text}` });
+  } else {
+    checks.push({ id: 'rpc', title: 'Solana RPC', state: !working ? 'bad' : working < used.length ? 'warn' : 'ok',
+      text: !working ? 'None of your RPC links answers. See RPC links below.' : `${working} of ${seen.size} link${seen.size === 1 ? '' : 's'} answer${working === 1 ? 's' : ''}. When one runs out, calls move to the next by themselves.` });
+  }
 
   const st = status(codeError, set);
   checks.push({
@@ -277,15 +315,33 @@ async function overview() {
     catch (e) { deposits = { error: `Couldn’t read the deposits: ${e.message}` }; }
   }
 
+  /* the wallets, by job. Only addresses: private keys stay in Vercel and Railway. */
+  const bal = a => (a ? rpc('getBalance', [a, { commitment: 'confirmed' }]).then(r => r.value / 1e9).catch(() => null) : Promise.resolve(null));
+  const t = String(process.env.RESET_TREASURY || '').trim(), dk = depositKey(), ownDeposits = !!String(process.env.PROPOSALS_KEY || '').trim();
+  const roles = [
+    { id: 'launch', title: 'Launch wallet', env: 'RESET_KEY', where: 'Vercel and Railway', address: k ? k.address : null,
+      text: !k ? 'Not set.' : 'Co-signs every launch and is each pool’s fee claimer: your share and the holders’ share both wait in the pool until claimed. Pays the small fees, so keep about 0.1 SOL in it.' },
+    { id: 'fees', title: 'Your 10%', env: 'RESET_TREASURY', where: 'Vercel and Railway (address only)', address: treasuryAddress(),
+      text: isAddress(t) ? 'Where your share goes when you press Claim, and the block0 tax.' : 'RESET_TREASURY isn’t set, so your share stays in the launch wallet.' },
+    { id: 'holders', title: 'Holder payouts', env: 'PAYOUT_KEY', where: 'Railway', address: (report && report.wallet) || null,
+      text: report && report.wallet ? 'The bot claims the holders’ share into this wallet and pays holders from it. Address from the bot’s last report.' : 'Shows once the bot on Railway reports.' },
+    { id: 'proposals', title: 'Proposals', env: 'PROPOSALS_KEY', where: 'Vercel', address: dk ? dk.address : null,
+      text: !dk ? (ownDeposits ? 'PROPOSALS_KEY in Vercel isn’t a valid private key.' : 'Not set.') : `${ownDeposits ? 'Holds' : 'PROPOSALS_KEY isn’t set, so the launch wallet holds'} proposal deposits and sends them back.${deposits && !deposits.error && BigInt(deposits.held || 0) > 0n ? ` ${(Number(deposits.held) / 1e9).toFixed(3)} SOL of it is deposits.` : ''}` },
+    { id: 'deployer', title: '$RESET deployer', env: '', where: 'set below (address only)', address: set.houseDev || null,
+      text: set.houseDev ? 'The wallet that launches $RESET. It needs no key on any server.' : 'Paste it below once you have it.' },
+  ];
+  const wallets = await Promise.all(roles.map(async r => ({ ...r, sol: await bal(r.address) })));
+
   const hidden = new Set(set.hidden);
   return {
+    wallets, rpcs,
     checks, fees, deposits, buybacks,
     payouts: { mode: set.payouts, report: report && { at: report.at, mode: report.mode, wallet: report.wallet, walletLamports: report.walletLamports, books: report.books, error: report.error || '', lastRoundAt: report.lastRoundAt || 0,
       coins: Object.entries(report.coins || {}).map(([mint, c]) => ({ mint, symbol: c.symbol, paid: c.paid, waiting: String(BigInt(c.owed || 0) + BigInt(c.pot || 0)), sending: c.sending || 0, error: c.error || '', quiet: !!c.quiet, preview: c.preview || null, last: (c.recent || [])[0] || null }))
         .sort((x, y) => (!!y.error - !!x.error) || (x.quiet - y.quiet) || (BigInt(y.paid || 0) > BigInt(x.paid || 0) ? 1 : BigInt(y.paid || 0) < BigInt(x.paid || 0) ? -1 : 0)) } },   // problems first, then the coins paying most
-    settings: { open: set.open, allowed: set.allowed, houseMint: set.houseMint, from: set.from },
+    settings: { open: set.open, allowed: set.allowed, houseMint: set.houseMint, from: set.from, depositSol: set.depositSol, houseDev: set.houseDev, resetAt: set.resetAt },
     coins: coins.map(c => ({ mint: c.mint, name: c.name, symbol: c.symbol, image: c.image, createdAt: c.createdAt, dev: c.dev, hidden: hidden.has(c.mint) })),
-    server: { node: process.version, commit: String(process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7), rpc: ownRpc ? 'RPC_URL' : RPC_URL },
+    server: { node: process.version, commit: String(process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) },
   };
 }
 
@@ -369,6 +425,19 @@ export default route(async (req, res) => {
     if (!closed(statusOf(p))) throw new HttpError(409, 'That proposal is still waiting for the dev. Its deposit goes back once it closes.');
     const d = await refund(S, coin, p, p.deposit.why || 'admin', { waitMs: 20_000 });
     return send(res, 200, { ...(await overview()), refunded: d ? d.state : null });
+  } else if (b.action === 'deposit') {
+    const v = Number(b.sol);
+    if (!(v >= 0.001 && v <= 1000)) throw new HttpError(400, 'Pick an amount from 0.001 to 1000 SOL.');
+    const sol = Math.round(v * 1e9) / 1e9;
+    await saveSettings(s => ({ ...s, depositSol: sol }), `Admin: proposal deposit ${sol} SOL`);
+  } else if (b.action === 'houseDev') {
+    const a = String(b.address || '').trim();
+    if (a && !isAddress(a)) throw new HttpError(400, 'That isn’t a wallet address.');
+    await saveSettings(s => ({ ...s, houseDev: a }), a ? 'Admin: $RESET deployer set' : 'Admin: $RESET deployer cleared');
+  } else if (b.action === 'resetAll') {
+    if (b.confirm !== 'RESET') throw new HttpError(400, 'Type RESET to confirm.');
+    const r = await resetAll();
+    return send(res, 200, { ...(await overview()), reset: r });
   } else if (b.action === 'claimHolders') {
     if (!isAddress(String(b.mint || ''))) throw new HttpError(400, 'That coin address isn’t valid.');
     const r = await claimHolders(String(b.mint));

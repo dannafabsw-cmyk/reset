@@ -1,8 +1,9 @@
-/* The 3.5 SOL deposit behind every proposal.
-   Whoever proposes a change sends 3.5 SOL to reset's own wallet (RESET_KEY), with a memo naming the proposal. The
-   deposit is held there while the dev decides, and it always goes back to the same wallet: when the dev approves,
-   when the dev rejects, or when the dev doesn't decide in time. reset's own wallet holds it, not RESET_TREASURY,
-   because only a wallet the server can sign for can send it back by itself.
+/* The deposit behind every proposal (3.5 SOL unless the admin panel sets another amount).
+   Whoever proposes a change sends it to the proposals wallet (PROPOSALS_KEY, or reset's own wallet RESET_KEY when
+   that isn't set), with a memo naming the proposal. Each proposal remembers the wallet it was paid to and the amount,
+   so changing either later never touches deposits already held. The deposit always goes back to the wallet that
+   paid it: when the dev approves, when the dev rejects, or when the dev doesn't decide in time. Only a wallet the
+   server can sign for can send it back by itself, so its key has to be set (in Vercel).
 
    A refund is sent at most once. Its transaction is signed first, and its signature is saved on the proposal (a
    write that only one request can win) before it goes out. A later check reads that signature: landed → refunded;
@@ -13,7 +14,18 @@
 import { rpc, b58encode } from './env.js';
 import { update, propsPath } from './store.js';
 
-export const DEPOSIT_LAMPORTS = 3_500_000_000n;           // 3.5 SOL
+export const DEPOSIT_LAMPORTS = 3_500_000_000n;           // 3.5 SOL: the default (the admin panel can set another)
+export const depositLamports = set => {
+  const v = Number(set && set.depositSol);
+  return v >= 0.001 && v <= 1000 ? BigInt(Math.round(v * 1e9)) : DEPOSIT_LAMPORTS;
+};
+/* the wallet a deposit was paid to (older proposals don't say: reset's own) */
+export const paidTo = (S, d) => (d && d.to) || (S.authority() ? S.authority().publicKey.toBase58() : null);
+/* the keypair that can send it back: the proposals wallet or reset's own, whichever it was paid to; null if neither */
+export function holderKey(S, d) {
+  const to = paidTo(S, d);
+  return [S.depositor && S.depositor(), S.authority()].find(k => k && k.publicKey.toBase58() === to) || null;
+}
 export const DEPOSITS = 'reg/deposits.json';
 export const MEMO_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
 export const payMemo = id => `reset proposal ${id}`;
@@ -45,7 +57,7 @@ export async function findMemo(address, memo) {
 
 /* the deposit, checked on-chain: by the signature the page sent, or by looking for the proposal's memo */
 export async function verifyDeposit(S, prop, sig) {
-  const to = S.authority().publicKey.toBase58();
+  const to = paidTo(S, prop.deposit);
   const want = { from: prop.by, to, lamports: prop.deposit.lamports, id: prop.id };
   const found = sig || await findMemo(to, payMemo(prop.id));
   if (!found) return { ok: false, why: 'No deposit for this proposal has arrived yet.' };
@@ -119,7 +131,8 @@ export async function refund(S, coin, prop, why, { waitMs = 20_000, resend = tru
   if (d.state !== 'held' && d.state !== 'failed') return d;
 
   // a refund that may have gone out without being saved: look for its memo first
-  const a = S.authority(), { w3 } = S.L;
+  const a = holderKey(S, d), { w3 } = S.L;
+  if (!a) return { ...d, error: `The key for the wallet holding this deposit (${String(paidTo(S, d)).slice(0, 4)}…) isn’t set on the server, so it can’t be sent back yet. Set PROPOSALS_KEY (or RESET_KEY) to that wallet’s key in Vercel.` };
   if (d.state === 'failed') {
     const already = await findMemo(a.publicKey.toBase58(), refundMemo(id)).catch(() => null);
     if (already) {

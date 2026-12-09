@@ -6,6 +6,10 @@
    GITHUB_TOKEN     a GitHub token with Contents: Read and write on this repo (pictures, coin list, proposals).
    GITHUB_REPO      optional "owner/name"; Vercel fills it in when the repo is linked.
    RPC_URL          optional Solana RPC (a Helius or similar link). Defaults to the free publicnode one.
+   RPC_URL_2 … RPC_URL_9  optional spare RPC links (more Helius keys). When one runs out of credits or is rate
+                    limited, every call moves on to the next by itself (rpcFetch below).
+   PROPOSALS_KEY    optional: the wallet that holds proposal deposits and sends them back, as a private key. Without
+                    it, RESET_KEY's wallet does.
    OPEN             set to 1 to let anyone launch. Until then only ALLOWED_WALLETS can.
    ALLOWED_WALLETS  wallet addresses allowed to launch and upload while OPEN isn't 1, separated by commas.
    HOUSE_MINT       optional: $RESET's address once it's live, for the Explore page.
@@ -16,10 +20,85 @@
 import crypto from 'crypto';
 import { HttpError } from './http.js';
 
-export const RPC_URL = process.env.RPC_URL || 'https://solana-rpc.publicnode.com';
+/* ---------- RPC links, with failover ----------
+   RPC_URL, then RPC_URL_2 … RPC_URL_9. Every call goes to the first link that isn't resting. A link that answers
+   "out of credits", "rate limited", "not allowed" or a server error rests for a while (a minute for a rate limit, ten
+   for the rest) and the same call is sent to the next one, so a key running out never stops the site. */
+export const PUBLIC_RPC = 'https://solana-rpc.publicnode.com';
+export const RPC_NAMES = ['RPC_URL', ...Array.from({ length: 8 }, (_, i) => `RPC_URL_${i + 2}`)];
+/* every RPC variable, set or not: { name, url } (url '' when unset, or not a link) */
+export const rpcSlots = (env = process.env) => RPC_NAMES.map(name => {
+  const v = String(env[name] || '').trim();
+  return { name, url: /^https?:\/\//.test(v) ? v : '', set: !!v };
+});
+export function rpcLinks(env = process.env) {
+  const uniq = [...new Set(rpcSlots(env).map(x => x.url).filter(Boolean))];
+  return uniq.length ? uniq : [PUBLIC_RPC];
+}
+/* a link as the admin panel shows it: the host and the last 4 characters, never the key */
+export function maskRpc(url) {
+  const s = String(url || '');
+  let host = '';
+  try { host = new URL(s).host; } catch { return '…' + s.slice(-4); }
+  const rest = s.slice(s.indexOf(host) + host.length).replace(/^\/+$/, '');
+  return rest.length > 4 ? `${host} …${s.slice(-4)}` : host;
+}
+/* one link's answer to getSlot, on its own (no failover): for the admin panel */
+export async function checkRpc(url, { fetchImpl = fetch, ms = 6000 } = {}) {
+  const t0 = Date.now();
+  try {
+    const r = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getSlot', params: [{ commitment: 'confirmed' }] }), signal: AbortSignal.timeout(ms) });
+    const text = await r.text();
+    if (spent(r.status, text)) return { state: 'bad', text: r.status === 200 || r.status === 429 ? 'Out of credits or rate limited.' : r.status === 401 || r.status === 403 ? `Key refused (HTTP ${r.status}).` : `HTTP ${r.status}.` };
+    let j = {};
+    try { j = JSON.parse(text); } catch { /* below */ }
+    if (j.error) return { state: 'bad', text: String(j.error.message || 'Error').slice(0, 120) };
+    if (!(j.result > 0)) return { state: 'bad', text: `Unexpected answer (HTTP ${r.status}).` };
+    return { state: 'ok', text: `Answers (${Date.now() - t0} ms).` };
+  } catch (e) {
+    return { state: 'bad', text: /abort|timeout/i.test(String(e && e.name) + String(e && e.message)) ? 'No answer within 6 seconds.' : `Couldn’t reach it: ${String((e && e.message) || e).slice(0, 100)}` };
+  }
+}
+export const RPC_URLS = rpcLinks();
+export const RPC_URL = RPC_URLS[0];
+const health = new Map();                                   // link → { until, error, okAt }
+const rest = (url, ms, error) => health.set(url, { ...(health.get(url) || {}), until: Date.now() + ms, error });
+export const rpcHealth = () => RPC_URLS.map((url, i) => ({ i, url, ...(health.get(url) || {}) }));
+/* the links in the order to try: those not resting first, then the one that's been resting longest */
+export function rpcOrder(now = Date.now(), links = RPC_URLS) {
+  const up = links.filter(u => !((health.get(u) || {}).until > now));
+  return up.length ? up : [...links].sort((a, b) => ((health.get(a) || {}).until || 0) - ((health.get(b) || {}).until || 0));
+}
+/* is this answer the link saying "not me right now"? (a 2xx JSON-RPC error about credits or limits counts too) */
+export function spent(status, text) {
+  if ([401, 402, 403, 429].includes(status) || status >= 500) return status === 429 ? 60_000 : 10 * 60_000;
+  if (status === 200 && text && text[0] === '{') {
+    try {
+      const e = JSON.parse(text).error;
+      if (e && (e.code === -32429 || /credit|rate.?limit|too many requests|quota|max usage|exceeded/i.test(String(e.message || '')))) return 60_000;
+    } catch { /* not JSON: pass it on */ }
+  }
+  return 0;
+}
+/* POST a JSON-RPC body (a string) to the first working link. Returns a Response, like fetch. */
+export async function rpcFetch(body, { fetchImpl = fetch, links = RPC_URLS } = {}) {
+  let last = null, lastErr = null;
+  for (const url of rpcOrder(Date.now(), links)) {
+    try {
+      const r = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      const text = await r.text();
+      const ms = spent(r.status, text);
+      if (ms) { rest(url, ms, `${r.status === 200 ? 'out of credits or rate limited' : `HTTP ${r.status}`}`); last = { status: r.status, text }; continue; }
+      health.set(url, { okAt: Date.now() });
+      return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json' } });
+    } catch (e) { rest(url, 30_000, String((e && e.message) || e).slice(0, 120)); lastErr = e; }
+  }
+  if (last) return new Response(last.text, { status: last.status, headers: { 'Content-Type': 'application/json' } });
+  throw lastErr || new Error('No Solana RPC answered.');
+}
 
 export async function rpc(method, params) {
-  const r = await fetch(RPC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  const r = await rpcFetch(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }));
   const j = await r.json().catch(() => ({}));
   if (j.error) throw new Error(`RPC ${method}: ${j.error.message}`);
   return j.result;
@@ -76,7 +155,15 @@ export function resetKey() {
   if (_key.raw !== s) _key = { raw: s, v: parseKey(s) };
   return _key.v;
 }
-/* where the block0 tax goes: RESET_TREASURY, or reset's own wallet */
+/* the wallet that holds proposal deposits: PROPOSALS_KEY, or RESET_KEY's when that isn't set */
+let _dkey = { raw: null, v: null };
+export function depositKey() {
+  const s = String(process.env.PROPOSALS_KEY || '').trim();
+  if (!s) return resetKey();
+  if (_dkey.raw !== s) _dkey = { raw: s, v: parseKey(s) };
+  return _dkey.v;
+}
+/* where the block0 tax and your claims go: RESET_TREASURY, or reset's own wallet */
 export function treasuryAddress() {
   const t = String(process.env.RESET_TREASURY || '').trim();
   if (isAddress(t)) return t;

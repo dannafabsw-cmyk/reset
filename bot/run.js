@@ -375,17 +375,27 @@ export function makeBot(d) {
   async function tick() {
     const t = now(), was = status.mode;
     status.at = t; status.error = '';
-    let mode = 'off', house = '';
-    try { const s = await settings(); mode = ['test', 'on'].includes(s.payouts) ? s.payouts : 'off'; house = s.houseMint || ''; status.mode = mode; }
+    let mode = 'off', house = '', resetAt = 0;
+    try { const s = await settings(); mode = ['test', 'on'].includes(s.payouts) ? s.payouts : 'off'; house = s.houseMint || ''; resetAt = Number(s.resetAt) || 0; status.mode = mode; }
     catch (e) { status.error = `Couldn’t read the settings, so only what was already in flight was settled: ${e.message}`; }
+    let all = null;                                                // the whole coin list, $RESET included (null: not read)
+    if (mode !== 'off' || resetAt) {
+      try { all = await readIndex(); } catch (e) { status.error = `Couldn’t read the coin list: ${e.message}`; }
+    }
+    /* after a reset from the admin panel: forget coins that were cleared from the list, once nothing of theirs is in flight */
+    if (resetAt && all) {
+      const listed = new Set(all.map(m => m.mint));
+      for (const c of store.all()) {
+        if (!listed.has(c.mint) && (c.seenAt || 0) < resetAt && !c.inflight.length && !c.ledgerPending.length && !c.pendingClaim) await store.drop(c.mint);
+      }
+    }
     let busy = false;
     for (const c of store.all()) {                                 // whatever the mode: settle what's in flight first
       try { if (await settle(c)) { await store.save(c); busy = true; } } catch (e) { status.error = `Settling ${c.symbol}: ${e.message}`; }
     }
     if (mode !== 'off') {
-      let index = [];
       // $RESET itself pays no holders: all of its fees are the owner's
-      try { index = (await readIndex()).filter(m => m.pool && m.mint !== house); } catch (e) { status.error = `Couldn’t read the coin list: ${e.message}`; }
+      const index = (all || []).filter(m => m.pool && m.mint !== house);
       for (const meta of index) {
         const c = store.get(meta.mint) || store.add(meta);
         c.symbol = meta.symbol || c.symbol;

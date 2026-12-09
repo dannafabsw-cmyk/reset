@@ -4,13 +4,14 @@
      PAYOUT_KEY      a new wallet used only to pay holders. Put about 0.02 SOL in it: that opens its own wSOL account
                      once and covers its upkeep; holders' money is kept apart from it in the records
      RPC_URL         your Helius mainnet link (listing a coin's holders needs getProgramAccounts)
+     RPC_URL_2 … 9   optional spare Helius links: used in turn when one runs out of credits
      GITHUB_TOKEN    the same token as on Vercel
      GITHUB_REPO     owner/name of the site's repo (Vercel fills this in by itself; Railway doesn't)
      DATA_DIR        where the bot keeps its records: mount a Railway volume there, e.g. /data
      RESET_TREASURY  optional, your wallet: left out of holder payouts, like reset's own wallets
    Payouts start off. Turn them to Test, then On, in the admin panel. */
 import http from 'http';
-import { solana, parseKey, RPC_URL } from '../api/_lib/env.js';
+import { solana, parseKey, rpcFetch } from '../api/_lib/env.js';
 import { readJson, update, INDEX, CLAIMS, PAYOUTS, coinPath } from '../api/_lib/store.js';
 import { settings } from '../api/_lib/settings.js';
 import { coinUsd, solUsd, tokenUsd } from '../api/_lib/price.js';
@@ -26,7 +27,7 @@ function need(name, why) {
 
 /* RPC calls that fail loudly: an error page or a missing result is an error, never "nothing there" */
 export async function rpcStrict(method, params) {
-  const r = await fetch(RPC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  const r = await rpcFetch(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }));   // spare links: RPC_URL_2 … 9
   if (!r.ok) throw new Error(`RPC ${method}: HTTP ${r.status}`);
   const j = await r.json();
   if (j.error) throw new Error(`RPC ${method}: ${j.error.message}`);

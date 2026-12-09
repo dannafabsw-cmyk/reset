@@ -845,3 +845,83 @@ test('pairing: the checkmark is xStocks, Backpack stocks, and pump.fun’s or Fl
   assert.equal(checked(j('c', 'Verified on Jupiter only'), listed), false);
   assert.equal(checked(j('d', 'Apple (Ondo Tokenized)', ['stocks']), listed), false);                     // a stock, but not xStock or Backpack
 });
+
+/* ---------- spare RPC links, the proposal deposit, and starting over ---------- */
+import { rpcFetch, spent, maskRpc, rpcSlots, rpcLinks } from '../api/_lib/env.js';
+import { depositLamports } from '../api/_lib/deposit.js';
+import { clearRegistry } from '../api/_lib/store.js';
+
+test('rpc: a link out of credits or rate limited is skipped and rests; the next one answers', async () => {
+  const A = 'https://a.example/?api-key=AAAA1111', B = 'https://b.example/?api-key=BBBB2222', C = 'https://c.example/?api-key=CCCC3333';
+  const asked = [];
+  const answer = { [A]: [429, '{}'], [B]: [200, '{"jsonrpc":"2.0","id":1,"error":{"code":-32429,"message":"max usage reached"}}'], [C]: [200, '{"jsonrpc":"2.0","id":1,"result":42}'] };
+  const fetchImpl = async url => { asked.push(url); const [status, text] = answer[url]; return { status, text: async () => text }; };
+  const r = await rpcFetch('{}', { fetchImpl, links: [A, B, C] });
+  assert.equal((await r.json()).result, 42);
+  assert.deepEqual(asked, [A, B, C]);
+  asked.length = 0;
+  await rpcFetch('{}', { fetchImpl, links: [A, B, C] });
+  assert.deepEqual(asked, [C], 'the two spent links rest, so the next call goes straight to the working one');
+  assert.equal(spent(401, ''), 600_000);
+  assert.equal(spent(200, '{"result":1}'), 0);
+});
+
+test('rpc: the panel never shows a key, and RPC_URL_2 … 9 are read in order', () => {
+  const key = 'abcd-1234-secret-key-wxyz';
+  const m = maskRpc(`https://mainnet.helius-rpc.com/?api-key=${key}`);
+  assert.equal(m, 'mainnet.helius-rpc.com …wxyz');
+  assert.ok(!m.includes('secret'));
+  assert.equal(maskRpc('https://solana-rpc.publicnode.com'), 'solana-rpc.publicnode.com');
+  const env = { RPC_URL: 'https://one.example', RPC_URL_3: 'https://three.example', RPC_URL_9: 'nope', RPC_URL_4: 'https://one.example' };
+  const slots = rpcSlots(env);
+  assert.equal(slots.length, 9);
+  assert.equal(slots[8].set && slots[8].url, '');                       // set, but not a link
+  assert.deepEqual(rpcLinks(env), ['https://one.example', 'https://three.example']);
+  assert.deepEqual(rpcLinks({}), ['https://solana-rpc.publicnode.com']);
+});
+
+test('the proposal deposit: set in the panel, 0.001 to 1000 SOL, else 3.5', () => {
+  assert.equal(depositLamports({ depositSol: 0.01 }), 10_000_000n);
+  assert.equal(depositLamports({}), DEPOSIT_LAMPORTS);
+  assert.equal(depositLamports({ depositSol: 0 }), DEPOSIT_LAMPORTS);
+  assert.equal(depositLamports({ depositSol: 5000 }), DEPOSIT_LAMPORTS);
+  const env = { open: false, allowed: [], houseMint: '' };
+  assert.equal(merge({ depositSol: 0.5 }, env).depositSol, 0.5);
+  assert.equal(merge({ depositSol: 'x' }, env).depositSol, 3.5);
+  assert.equal(merge({ houseDev: 'not an address' }, env).houseDev, '');
+  assert.equal(merge({ houseDev: '8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA' }, env).houseDev, '8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA');
+  assert.equal(merge({ resetAt: 123 }, env).resetAt, 123);
+  assert.equal(merge({}, env).resetAt, 0);
+});
+
+test('start over: reg/ is moved to backups/ in one commit, settings stay', async () => {
+  const real = globalThis.fetch, posted = [], was = { t: process.env.GITHUB_TOKEN, r: process.env.GITHUB_REPO };
+  process.env.GITHUB_TOKEN = 't'; process.env.GITHUB_REPO = 'me/site';
+  const files = ['index.json', 'settings.json', 'configs.json', 'coins/M1.json', 'props/M1.json'];
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url).replace('https://api.github.com/repos/me/site', ''), body = opts.body ? JSON.parse(opts.body) : null;
+    const ok = j => ({ ok: true, status: 200, json: async () => j });
+    if (u === '/git/ref/heads/meta') return ok({ object: { sha: 'head1' } });
+    if (u === '/git/commits/head1') return ok({ tree: { sha: 'root1' } });
+    if (u === '/git/trees/root1') return ok({ tree: [{ path: 'coins', type: 'tree', sha: 'c' }, { path: 'reg', type: 'tree', sha: 'reg1' }] });
+    if (u === '/git/trees/reg1?recursive=1') return ok({ truncated: false, tree: [{ path: 'coins', type: 'tree', sha: 'x' }, ...files.map(p => ({ path: p, type: 'blob', mode: '100644', sha: `s-${p}` }))] });
+    if (u === '/git/trees' && opts.method === 'POST') { posted.push(body); return ok({ sha: 'tree2' }); }
+    if (u === '/git/commits' && opts.method === 'POST') { assert.deepEqual(body.parents, ['head1']); return ok({ sha: 'commit2' }); }
+    if (u === '/git/refs/heads/meta' && opts.method === 'PATCH') { assert.equal(body.sha, 'commit2'); assert.equal(body.force, false); return ok({}); }
+    throw new Error(`unexpected ${opts.method || 'GET'} ${u}`);
+  };
+  try {
+    const r = await clearRegistry({ keep: ['reg/settings.json'], stamp: 'T' });
+    assert.equal(r.removed, 4);
+    assert.equal(r.backup, 'backups/T');
+    const t = posted[0];
+    assert.equal(t.base_tree, 'root1');
+    assert.ok(!t.tree.some(e => e.path.includes('settings.json')), 'settings are left alone');
+    assert.ok(t.tree.some(e => e.path === 'reg/index.json' && e.sha === null), 'the coin list goes');
+    assert.ok(t.tree.some(e => e.path === 'backups/T/reg/coins/M1.json' && e.sha === 's-coins/M1.json'), 'a copy is kept');
+    assert.ok(!t.tree.some(e => e.path.startsWith('coins/')), 'pictures stay');
+  } finally {
+    globalThis.fetch = real;
+    for (const [k, v] of [['GITHUB_TOKEN', was.t], ['GITHUB_REPO', was.r]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});

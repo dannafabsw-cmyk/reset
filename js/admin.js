@@ -64,6 +64,13 @@ function render(d) {
     ? 'Saved here. HOUSE_MINT in Vercel no longer applies.'
     : 'This is what HOUSE_MINT in Vercel says. Saving here replaces it. It shows on the home page with Copy CA and Chart.');
 
+  renderWallets(d.wallets || []);
+  renderRpcs(d.rpcs || []);
+  if (document.activeElement !== $('#houseDev')) $('#houseDev').value = set.houseDev || '';
+  if (document.activeElement !== $('#depSol')) $('#depSol').value = set.depositSol != null ? String(set.depositSol) : '';
+  say($('#depSet'), `New proposals pay ${set.depositSol} SOL. Proposals already made keep what they paid.`);
+  renderReset(d, set);
+
   renderFees(d.fees);
   renderPayouts(d.payouts);
   renderDeposits(d.deposits);
@@ -85,6 +92,96 @@ function render(d) {
         b);
     }));
 }
+
+/* ---------- wallets by job, and the RPC links ---------- */
+const solStr = n => `${n.toFixed(n < 1 ? 4 : 2)} SOL`;
+function renderWallets(list) {
+  $('#wallets').replaceChildren(...list.map(w => {
+    const state = w.address ? 'ok' : w.id === 'deployer' || w.id === 'holders' ? 'warn' : 'bad';
+    return el('li', {},
+      el('span', { class: `dot ${DOT[state]}`, 'aria-hidden': 'true' }),
+      el('b', {}, w.title, el('span', { class: 'env', text: w.env ? `${w.env} · ${w.where}` : w.where })),
+      el('div', { class: 'txt' }, w.text,
+        w.address ? el('span', { class: 'rec-line' },
+          el('a', { href: links.account(w.address), target: '_blank', rel: 'noopener', text: short(w.address) }),
+          w.sol != null ? ` · ${solStr(w.sol)}` : ' · balance unavailable') : null),
+      el('span', { class: `lbl st ${state}`, text: w.address ? 'Set' : 'Missing' }));
+  }));
+}
+function renderRpcs(list) {
+  const set = list.filter(x => x.state !== 'unset'), free = list.filter(x => x.state === 'unset').map(x => x.name);
+  const ok = set.filter(x => x.state === 'ok').length;
+  $('#rpcCount').textContent = set.length ? `${ok} of ${set.length} working` : 'None set';
+  $('#rpcs').replaceChildren(...set.map(x => el('li', {},
+    el('span', { class: `dot ${DOT[x.state] || ''}`, 'aria-hidden': 'true' }),
+    el('b', { text: x.name }),
+    el('div', { class: 'txt' }, x.text || '', x.link ? el('span', { class: 'rec-line', text: x.link }) : null),
+    el('span', { class: `lbl st ${x.state}`, text: x.state === 'ok' ? 'Works' : x.state === 'warn' ? 'Check' : 'Fix' }))),
+    ...(free.length ? [el('li', {},
+      el('span', { class: 'dot', 'aria-hidden': 'true' }),
+      el('b', { text: free.length === 1 ? free[0] : `${free[0]} … ${free[free.length - 1]}` }),
+      el('div', { class: 'txt', text: `Not set. ${free.length === 1 ? 'A spare slot' : `${free.length} spare slots`} for more keys.` }),
+      el('span', { class: 'lbl st unset', text: 'Empty' }))] : []));
+}
+$('#devForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  act(ev.submitter || $('#devForm .btn'), { action: 'houseDev', address: $('#houseDev').value.trim() }, $('#devMsg'));
+});
+$('#depForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  act(ev.submitter || $('#depForm .btn'), { action: 'deposit', sol: Number($('#depSol').value) }, $('#depSet'), 'Saved. New proposals pay this from now on.');
+});
+
+/* ---------- start over: typed RESET, then a second click ---------- */
+let resetArmed = false;
+function renderReset(d, set) {
+  $('#resetWhen').textContent = set.resetAt ? `Last reset ${new Date(set.resetAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '';
+  const todo = [];
+  const f = d.fees;
+  if (f && !f.error) {
+    const yours = f.coins.reduce((a, r) => a + (r.quote ? 0n : BigInt(r.yours || 0)), 0n), holders = f.coins.reduce((a, r) => a + (r.quote ? 0n : BigInt(r.forHolders || 0)), 0n);
+    if (yours > 0n) todo.push(`Claim your share (${sol(yours.toString())} in the pools) under Buyback & burn.`);
+    if (holders > 0n) todo.push(`Claim the holders’ share (${sol(holders.toString())}) with Claim to me, or let the bot pay it.`);
+  }
+  const dp = d.deposits;
+  if (dp && !dp.error && dp.count) todo.push(`Send back the ${sol(dp.held)} of proposal deposits still held (Proposal deposits).`);
+  const rep = d.payouts && d.payouts.report;
+  if (rep && BigInt(rep.books || 0) > 0n) todo.push(`The payout wallet still owes holders ${sol(rep.books)}. After the reset the bot forgets those coins and that SOL stays in the payout wallet.`);
+  if (!todo.length) todo.push('Nothing is waiting in the pools or wallets right now.');
+  $('#resetTodo').replaceChildren(...todo.map(t => el('li', { text: t })));
+  resetArmed = false;
+  $('#resetBtn').textContent = 'Reset everything';
+  $('#resetBtn').disabled = $('#resetWord').value.trim() !== 'RESET';
+}
+$('#resetWord').addEventListener('input', () => {
+  resetArmed = false;
+  $('#resetBtn').textContent = 'Reset everything';
+  $('#resetBtn').disabled = $('#resetWord').value.trim() !== 'RESET';
+});
+$('#resetForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const btn = $('#resetBtn'), msg = $('#resetMsg');
+  if ($('#resetWord').value.trim() !== 'RESET') return say(msg, 'Type RESET to confirm.', true);
+  if (!resetArmed) {
+    resetArmed = true; btn.textContent = 'Click again to reset';
+    say(msg, 'Last check: every coin and stat goes. Click again within 8 seconds.');
+    setTimeout(() => { if (resetArmed) { resetArmed = false; btn.textContent = 'Reset everything'; say(msg, ''); } }, 8000);
+    return;
+  }
+  resetArmed = false;
+  btn.disabled = true; btn.textContent = 'Resetting…';
+  try {
+    const d = await call({ action: 'resetAll', confirm: 'RESET' });
+    $('#resetWord').value = '';
+    render(d);
+    const r = d.reset || {};
+    say(msg, r.removed ? `Done. ${r.removed} files cleared; the old ones are in ${r.backup} on the meta branch. Explore is empty within a few minutes.` : 'Done. There was nothing to clear.');
+  } catch (e) {
+    if (e.status === 401) return showLogin(true, e.message);
+    say(msg, e.message, true);
+    btn.disabled = $('#resetWord').value.trim() !== 'RESET'; btn.textContent = 'Reset everything';
+  }
+});
 
 /* ---------- holder payouts (the bot on Railway) ---------- */
 const minsAgo = t => { const m = Math.round((Date.now() - t) / 60_000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
