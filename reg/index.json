@@ -1,6 +1,33 @@
 {
  "coins": [
   {
+   "mint": "7hcvemNwxg2FMHwhtyzDfrRv8pDJjpFhJEfQ4FgcpR6k",
+   "pool": "EusXJgSLgDJiTFD4pggicWNi4LHxsf3EyQBVbrHnms5y",
+   "config": "FKS5L8naNTEDRCLKzf8t6utRMs9MY9Zjs7HdWzVwS7ag",
+   "mode": "stake",
+   "feeBps": 100,
+   "barUsd": 250,
+   "windowH": 24,
+   "startUsd": 5000,
+   "startMcapSol": 449,
+   "createdAt": 1796786284556,
+   "dev": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+   "feeWallet": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+   "name": "bbb",
+   "symbol": "BBB",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@259cfb12a251f156ad462c6f77ac538c8c342370/coins/1796786276212-1f55a5.jpg",
+   "links": {},
+   "block0PartnerLamports": "0",
+   "quote": {
+    "mint": "BBosJLw8ZzoATiEyywiifx7AgmrD2Cm3XjFWbhbRhChy",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 6,
+    "symbol": "BB",
+    "name": "BlackBerry - Backpack Securities",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://backpack.exchange/api/stock-logo/BB"
+   }
+  },
+  {
    "mint": "AJy1GRdrpYCzY9TkSmnRS6MvCzZHYYnn76bBPkY4BPTM",
    "pool": "Afv7jeoz9S7CE9CK3bXNhhqfmPZUzgBhTLbYkA4shdF7",
    "config": "CEdbEgGd1ScskpKnTWijPPnGFCQq7RU7vgZCwhE9wVzH",
