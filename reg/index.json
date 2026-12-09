@@ -1,6 +1,33 @@
 {
  "coins": [
   {
+   "mint": "5JuXeXk1vVgRRwj1v1w9B2nau4syPNhmHcm9SKf6CqLJ",
+   "pool": "9o6ASQvbKPPh18ACGWyGDfaLA4xB8XXA9wxBZDYQP1Ek",
+   "config": "CTSTRgvuWhAoKqcoToXoJ8SnxqomkxFADmYtKnwLaqgM",
+   "mode": "stake",
+   "feeBps": 100,
+   "barUsd": 250,
+   "windowH": 24,
+   "startUsd": 5000,
+   "startMcapSol": 37.4,
+   "createdAt": 1796788454143,
+   "dev": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+   "feeWallet": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+   "name": "asd",
+   "symbol": "DASD",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@e2addf0601b5e15fbe24b482a25de2f1187353b6/coins/1796788445045-889b7d.jpg",
+   "links": {},
+   "block0PartnerLamports": "0",
+   "quote": {
+    "mint": "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 8,
+    "symbol": "SPCXx",
+    "name": "SpaceX xStock",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/SPCXx.png"
+   }
+  },
+  {
    "mint": "6E3zwcVaggajCHaKdWUDEFNYLe2png2nNTbm4gLpn1mV",
    "pool": "AdCSfzzrJp6d1uGVJLu3EX6fwCZTKmNRxPpMNkvH97tz",
    "config": "BxtydtyAHLa5b3yB1xnxNBfuF7zXFKBHvurTH7zUhPDC",
