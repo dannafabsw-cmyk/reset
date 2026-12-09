@@ -7,7 +7,8 @@
    pool can use it; a token with a transfer fee or a transfer hook needs a different kind of pool, which reset doesn't
    make; and Token 2022's own native SOL can't be used (wrapped SOL is SOL here). readQuote() checks all of that before
    a launch, so a token that can't work is turned down with a reason instead of failing on-chain. */
-import { rpc as rpcDefault } from './env.js';
+import crypto from 'crypto';
+import { rpc as rpcDefault, b58encode } from './env.js';
 import { WSOL, DBC_ID } from './core.js';
 import { tokenInfo } from './token.js';
 
@@ -94,4 +95,18 @@ export function curveIn(quote, { startSol, endSol, solUsd, quoteUsd }) {
   const start = round3(startSol * solUsd / quoteUsd), end = round3(endSol * solUsd / quoteUsd);
   if (!(start > 0 && end > start * 1.5)) throw bad(`${quote.symbol}’s price doesn’t leave room for a curve.`);
   return { start, end, usd: quoteUsd };
+}
+
+/* Every token Meteora has approved as a bonding-curve pairing asset: one TokenBadge account per mint, owned by the DBC
+   program (Anchor zero-copy: an 8-byte discriminator, the mint, 128 bytes of padding = 168 bytes). Plain SPL tokens and
+   Token 2022 tokens with only permissionless extensions need no badge, so they aren't in this list but can still pair. */
+export const BADGE_SIZE = 168;
+export const BADGE_DISC = crypto.createHash('sha256').update('account:TokenBadge').digest().subarray(0, 8);
+export async function badgedMints(rpc = rpcDefault) {
+  const r = await rpc('getProgramAccounts', [DBC_ID, {
+    encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 8, length: 32 },
+    filters: [{ dataSize: BADGE_SIZE }, { memcmp: { offset: 0, bytes: b58encode(BADGE_DISC) } }],
+  }]);
+  const list = Array.isArray(r) ? r : (r && r.value) || [];
+  return [...new Set(list.map(a => b58encode(Buffer.from(a.account.data[0], 'base64'))))];
 }

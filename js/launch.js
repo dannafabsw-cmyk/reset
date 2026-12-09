@@ -106,16 +106,23 @@ async function load(key, path, pick = j => j.tokens) {
   if (!lists[key]) lists[key] = api(path).then(pick).catch(e => { delete lists[key]; throw e; });
   return lists[key];
 }
+function counts(all) {
+  const n = { stocks: all.filter(t => t.stock).length, approved: all.length };
+  for (const b of P.panel.querySelectorAll('[data-tab]')) if (b.dataset.tab in n) b.textContent = `${b.dataset.tab === 'stocks' ? 'Stocks' : 'All approved'} · ${n[b.dataset.tab]}`;
+}
 async function showTab(name) {
   tab = name;
   for (const b of P.panel.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   const seq = ++searchSeq;
   P.list.replaceChildren(el('li', { class: 'empty' }, 'Loading…'));
   try {
-    const tokens = name === 'stocks'
-      ? await load('stocks', '/api/token?list=stocks')
-      : (await Promise.all([SOL_MINT, USDC_MINT].map(m => load('t:' + m, '/api/token?q=' + m, j => j.tokens.filter(t => t.mint === m))))).flat();
-    if (seq === searchSeq) rows(tokens, 'Nothing here right now.');
+    // Stocks and All approved: the tokens Meteora has approved for bonding curves, read from Solana (stocks are the
+    // tokenized-stock ones). Plain tokens like USDC need no approval, so search finds those.
+    const tokens = name === 'popular'
+      ? (await Promise.all([SOL_MINT, USDC_MINT].map(m => load('t:' + m, '/api/token?q=' + m, j => j.tokens.filter(t => t.mint === m))))).flat()
+      : (await load('approved', '/api/token?list=approved')).filter(t => name !== 'stocks' || t.stock);
+    if (name !== 'popular') counts(await load('approved', '/api/token?list=approved'));
+    if (seq === searchSeq) rows(tokens, name === 'stocks' ? 'Meteora hasn’t approved any tokenized stocks for bonding curves yet. Search for one to check it.' : 'Nothing here right now.');
   } catch (e) { if (seq === searchSeq) rows([], PREVIEW ? 'Search turns on in the real site.' : 'Couldn’t load the list. Try again.'); }
 }
 let qTimer = 0;

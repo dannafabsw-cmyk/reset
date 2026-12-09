@@ -183,7 +183,7 @@ function water() {
 
   const phone = coarse(), calm = still();
   const scale = phone ? .4 : .5;                            // soft water needs few pixels: drawn small, stretched
-  let W = 0, H = 0, raf = 0, last = 0, lost = false, deep = 0, yaw = 0, aim = 0;
+  let W = 0, H = 0, raf = 0, last = 0, lost = false, deep = 0, yaw = 0, aim = 0, shown = false;
   const rip = new Float32Array(16);
   let ri = 0, lx = -1e4, ly = -1e4, lt = 0;
   const now = () => (Date.now() / 1000) % 1800;            // the same water at the same moment on every page
@@ -217,13 +217,14 @@ function water() {
     if (phone && t - last < 32) return;                      // 30 frames a second is plenty on a phone
     last = t;
     draw();
+    if (!shown) { shown = true; cv.classList.add('on'); }    // fade in over the page's matching colours
   };
   const ripple = (x, y, s) => { rip.set([x * scale, y * scale, now(), s], (ri++ % 4) * 4); };
   size();
   window.addEventListener('resize', () => { size(); if (calm) draw(); });
   document.addEventListener('reset:page', () => { if (calm) draw(); });
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); cv.remove(); document.documentElement.classList.replace('gl', 'no-gl'); });
-  if (calm) { window.addEventListener('scroll', draw, { passive: true }); draw(); return true; }
+  if (calm) { window.addEventListener('scroll', draw, { passive: true }); draw(); cv.classList.add('on'); return true; }
   // the pointer stirs the water: a ripple every few steps it moves, a bigger one where it presses
   window.addEventListener('pointermove', e => {
     const t = performance.now(), dx = e.clientX - lx, dy = e.clientY - ly;

@@ -10,8 +10,10 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/flap.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="assets/reset.css">
+<link rel="modulepreload" href="js/sea.js">
 </head>
 <body data-page="launch">
+<script type="module" async>import{dive}from"./js/sea.js";dive(document.body.dataset.page)</script>
 <header class="top">
   <div class="pill">
     <a class="brand" href="./" aria-label="reset, home"><span class="logo-ico" aria-hidden="true"></span><span class="wordmark">reset</span></a>
@@ -86,6 +88,7 @@
           <div class="pair-tabs" role="tablist">
             <button type="button" role="tab" data-tab="popular" aria-selected="true">Popular</button>
             <button type="button" role="tab" data-tab="stocks" aria-selected="false">Stocks</button>
+            <button type="button" role="tab" data-tab="approved" aria-selected="false">All approved</button>
           </div>
           <ul class="pair-list" id="pairList" role="listbox" aria-label="Pairing tokens"></ul>
         </div>

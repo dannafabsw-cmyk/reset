@@ -8,6 +8,7 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/flap.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="assets/reset.css">
+<link rel="modulepreload" href="js/sea.js">
 <style>
   /* the admin panel: a setup checklist, two settings cards and the coin list, on the site's own paper and rules */
   .adm-login { max-width: 420px; }
@@ -76,6 +77,7 @@
 </style>
 </head>
 <body data-page="admin">
+<script type="module" async>import{dive}from"./js/sea.js";dive(document.body.dataset.page)</script>
 <header class="top">
   <div class="pill">
     <a class="brand" href="index.html" aria-label="reset, the site"><span class="logo-ico" aria-hidden="true"></span><span class="wordmark">reset</span></a>

@@ -61,7 +61,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
 /* ---------- the dive: light from the surface, marine snow, the depth gauge ---------- */
 /* the water (js/sea.js draws it with WebGL): fixed behind the page, under the marine snow. Without WebGL the body's
    gradient above shows instead. */
-.water { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; }
+/* Until the water's first frame is drawn, the screen shows the same water in its first frame's colours (fixed, like the
+   canvas), so a page opens in the sea rather than a flat colour; the canvas fades in over it. */
+body::before { content: ""; position: fixed; inset: 0; z-index: -3; pointer-events: none;
+  background: linear-gradient(180deg, #255E78 0%, #1F5873 18%, #184C69 34%, #153D5A 46%, #153854 58%, #13354F 74%, #0F2E47 100%); }
+.no-gl body::before { display: none; }
+.water { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; opacity: 0; transition: opacity .45s ease-out; }
+.water.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .water { transition: none; } }
 .snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
 /* the depth gauge (Home and How it works): metres and the zone you're in; the footer is the trench floor */
 .gauge { position: fixed; right: 18px; bottom: 18px; z-index: 25; will-change: transform; display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 10px;

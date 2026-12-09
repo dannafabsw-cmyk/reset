@@ -278,13 +278,17 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
         const q = new URL(r.request().url()).searchParams.get('q');
         return json({ tokens: q === SOLM ? [{ mint: SOLM, symbol: 'SOL', name: 'Wrapped SOL', usd: 150, decimals: 9 }] : q === 'bad' ? [{ mint: BAD, symbol: 'BAD', name: 'Fee token', decimals: 6 }] : [] })(r);
       });
-      await p.route('**/api/token?list=stocks', json({ tokens: [tsla] }));
+      await p.route('**/api/token?list=approved', json({ tokens: [tsla, { mint: 'Plain111111111111111111111111111111111111111', symbol: 'PLN', name: 'Plain token', decimals: 6, usd: 0.5, stock: false }] }));
       await p.route('**/api/token?pair=' + TSLA, json({ ok: true, quote: { ...tsla, program: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' }, usd: 361.58, start: 13.8, end: 1160, fill: 287.5, maxDev: 0.0123 }));
       await p.route('**/api/token?pair=' + BAD, json({ ok: false, mint: BAD, reason: 'That token can’t be a pairing asset: it charges a fee on every transfer, which this kind of pool can’t take.' }));
       await p.goto(base + '/launch.html');
       await p.waitForFunction(() => document.querySelector('#pairUsd').textContent === '$150.00');
       await p.click('#pairBtn');
       await p.click('.pair-tabs [data-tab="stocks"]');
+      await p.waitForSelector('.pair-list .pn b');
+      assert.deepEqual(await p.locator('.pair-list .pn b').allTextContents(), ['TSLAx']);   // approved stocks only
+      assert.equal(await p.textContent('.pair-tabs [data-tab="approved"]'), 'All approved · 2');
+      assert.equal(await p.textContent('.pair-tabs [data-tab="stocks"]'), 'Stocks · 1');
       await p.click('.pair-list button:has(b:text-is("TSLAx"))');
       await p.waitForFunction(() => document.querySelector('#pairSym').textContent === 'TSLAx');
       assert.equal(await p.textContent('#devUnit'), 'TSLAx');

@@ -666,7 +666,8 @@ test('graduation: read from pump.fun’s own settings on Solana', async () => {
 
 /* ---------- pairing tokens (stocks and anything else) ---------- */
 import { extensionVerdict, readQuote, curveIn, SOL_QUOTE } from '../api/_lib/quote.js';
-import { jupToken, search, stocks, STOCKS } from '../api/token.js';
+import { jupToken, search, approved } from '../api/token.js';
+import { badgedMints, BADGE_DISC } from '../api/_lib/quote.js';
 import { rates, asLamports } from '../api/stats.js';
 
 test('pairing: which Token-2022 tokens can pair, need Meteora’s badge, or can’t', async () => {
@@ -692,17 +693,22 @@ test('pairing: the curve keeps its dollar start and graduation in the pairing to
   assert.throws(() => curveIn({ mint: 'X', symbol: 'TSLAx' }, { startSol: 33.3, endSol: 411, solUsd: 150, quoteUsd: null }), /Couldn’t get TSLAx’s price/);
 });
 
-test('pairing: Jupiter’s search, and the stock list keeps only verified xStocks matching each ticker', async () => {
-  const row = (id, symbol, verified, tags) => ({ id, symbol, name: symbol + ' xStock', icon: 'i', decimals: 8, tokenProgram: 'T22', usdPrice: 10, isVerified: verified, tags });
-  assert.deepEqual(jupToken(row('A', 'TSLAx', true, ['xstocks', 'stocks'])), { mint: 'A', symbol: 'TSLAx', name: 'TSLAx xStock', image: 'i', decimals: 8, program: 'T22', usd: 10, verified: true, stock: true, liquidity: 0 });
-  const get = async url => {
-    const q = decodeURIComponent(url.split('query=')[1]);
-    return [row('fake' + q, q.toLowerCase(), false, ['unknown']), row('real' + q, q, true, ['stocks'])];
-  };
-  assert.equal((await search('TSLAx', get)).length, 2);
-  const list = await stocks(get);
-  assert.equal(list.length, STOCKS.length);
-  assert.ok(list.every(t => t.mint.startsWith('real') && t.verified && t.stock));
+test('pairing: Meteora’s approved tokens are read from its token badges, named by Jupiter, stocks first', async () => {
+  // the badge accounts: 168 bytes, TokenBadge's discriminator, the mint read from bytes 8–40
+  const mints = ['Stock1', 'Plain1', 'Unknown1'].map(n => named(n).toBase58());
+  let asked;
+  const rpc = async (method, params) => { asked = { method, params }; return mints.map(m => ({ pubkey: 'b', account: { data: [Buffer.from(b58decode(m)).toString('base64'), 'base64'] } })); };
+  assert.deepEqual(await badgedMints(rpc), mints);
+  assert.equal(asked.method, 'getProgramAccounts');
+  assert.deepEqual(asked.params[1].filters, [{ dataSize: 168 }, { memcmp: { offset: 0, bytes: b58encode(BADGE_DISC) } }]);
+  assert.deepEqual(BADGE_DISC, crypto.createHash('sha256').update('account:TokenBadge').digest().subarray(0, 8));
+  const jup = { [mints[0]]: { id: mints[0], symbol: 'NVDAx', name: 'NVIDIA xStock', decimals: 8, tags: ['stocks'], liquidity: 10 },
+    [mints[1]]: { id: mints[1], symbol: 'PLN', name: 'Plain', decimals: 6, tags: [], liquidity: 99 } };
+  let searched = '';
+  const list = await approved({ mints: async () => mints, get: async url => { searched = decodeURIComponent(url.split('query=')[1]); return searched.split(',').map(m => jup[m]).filter(Boolean); }, now: 1 });
+  assert.equal(searched, mints.join(','));                               // one search for up to 100 mints
+  assert.deepEqual(list.map(t => [t.symbol, t.stock]), [['NVDAx', true], ['PLN', false], [mints[2].slice(0, 4) + '…', false]]);
+  assert.equal(jupToken({ id: 'x', name: 'Apple (Ondo Tokenized)', tags: [] }).stock, true);
   assert.deepEqual(await search('x', async () => null), []);
 });
 
