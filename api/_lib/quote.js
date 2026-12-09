@@ -114,19 +114,29 @@ export async function badgedMints(rpc = rpcDefault) {
   return [...new Set(list.map(a => b58encode(Buffer.from(a.account.data[0], 'base64'))))];
 }
 
-/* ---------- is a pairing token safe to trade through? ----------
-   A coin's every buy and sell goes through its pairing token, so a token with almost no liquidity on Solana eats
-   nearly everything traded through it, and its price there is junk (a $6 pool once priced Gilead's xStock at $342,195
-   against a real share price of $171.65, and a test launch lost 99.9% of what was traded). Two checks, from Jupiter:
-   enough liquidity, and for a tokenized stock, a Solana price close to the real share price Jupiter reports. */
-export const MIN_LIQ_USD = 25_000, MAX_DRIFT = 0.15;
+/* ---------- can people actually trade the pairing token? ----------
+   A coin's every buy and sell goes through its pairing token. If that token has no pool of its own on Solana, a buy
+   with SOL can't get into it except through the coin's own curve, so nearly everything traded is lost (a test launch
+   paired with Gilead's xStock, which had no pool, lost 99.9%), and its "price" comes from that curve alone (Jupiter had
+   it at $342,195, against a real share price of $171.65). Low liquidity is fine, as on pump.fun: it just needs a pool.
+   And for a tokenized stock, the Solana price has to be near the real share price Jupiter reports. */
+export const MAX_DRIFT = 0.15;
+const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', USDT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
+const MAJORS = new Set([WSOL, USDC, USDT]);
 
-/* t: { symbol, liquidity, usd }. stock: the real share price, if it's a tokenized stock Jupiter has one for.
-   '' when it's fine, otherwise why not. */
-export function unhealthy(t, stock = null) {
+/* DexScreener's pairs for a token (its /latest/dex/tokens answer): does the token have a pool of its own? One where
+   it's the token being traded, or where it's the price side against SOL, USDC or USDT. A launch coin's curve that
+   merely uses it as the pairing token (BLACK/GILDx) doesn't count. */
+export function hasPool(j, mint) {
+  return ((j && j.pairs) || []).some(p => p && p.chainId === 'solana' && p.baseToken && p.quoteToken
+    && (p.baseToken.address === mint || (p.quoteToken.address === mint && MAJORS.has(p.baseToken.address))));
+}
+
+/* t: { symbol, usd }. pooled: it has a pool of its own. stock: the real share price, for a tokenized stock Jupiter
+   has one for. '' when it's fine, otherwise why not. */
+export function unhealthy(t, stock = null, pooled = true) {
   const sym = t.symbol || 'That token';
-  if (!(Number(t.liquidity) >= MIN_LIQ_USD))
-    return `${sym} has only $${Math.round(Number(t.liquidity) || 0).toLocaleString('en-US')} of liquidity on Solana, so every buy and sell through it would lose most of its value. Pairing tokens need $${MIN_LIQ_USD.toLocaleString('en-US')} or more.`;
+  if (!pooled) return `${sym} has no pool on Solana to trade it in, so buying a coin paired with it would lose almost everything on the way in and out.`;
   if (stock > 0 && t.usd > 0 && Math.abs(t.usd / stock - 1) > MAX_DRIFT)
     return `${sym}’s price on Solana ($${fmtUsdShort(t.usd)}) is far from the real share price ($${fmtUsdShort(stock)}), so its market there is broken.`;
   return '';
@@ -143,15 +153,23 @@ export async function stockPrices(mints, get) {
   return out;
 }
 
-/* Throws (status 400) if a pairing token isn't safe to trade through. Returns its Jupiter price when it is. */
+/* which of these tokens have a pool of their own (Set), a few DexScreener calls at a time */
+export async function pooled(mints, get) {
+  const out = new Set();
+  for (let i = 0; i < mints.length; i += 8) {
+    await Promise.all(mints.slice(i, i + 8).map(async m => {
+      if (MAJORS.has(m) || hasPool(await get(`https://api.dexscreener.com/latest/dex/tokens/${m}`).catch(() => null), m)) out.add(m);
+    }));
+  }
+  return out;
+}
+
+/* Throws (status 400) if a pairing token can't be traded safely. */
 export async function assertHealthy(quote, { get } = {}) {
-  if (isSol(quote)) return null;
+  if (isSol(quote)) return;
   const g = get || (await import('./price.js')).getJson;
-  const s = await g(`https://lite-api.jup.ag/tokens/v2/search?query=${quote.mint}`);
+  const [pools, s, stocks] = await Promise.all([pooled([quote.mint], g), g(`https://lite-api.jup.ag/tokens/v2/search?query=${quote.mint}`), stockPrices([quote.mint], g)]);
   const t = Array.isArray(s) && s.find(x => x && x.id === quote.mint);
-  if (!t) throw bad(`${quote.symbol} isn’t traded anywhere Jupiter can see, so it can’t be a pairing token.`);
-  const usd = Number(t.usdPrice) || 0, stock = (await stockPrices([quote.mint], g)).get(quote.mint) || null;
-  const why = unhealthy({ symbol: quote.symbol, liquidity: t.liquidity, usd }, stock);
+  const why = unhealthy({ symbol: quote.symbol, usd: t ? Number(t.usdPrice) || 0 : 0 }, stocks.get(quote.mint) || null, pools.has(quote.mint));
   if (why) throw bad(why);
-  return usd || null;
 }

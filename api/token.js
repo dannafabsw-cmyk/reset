@@ -6,8 +6,8 @@
                       program on Solana, so a pair pump.fun adds shows up here too) and every token Meteora has
                       approved, plus the big plain tokens, each as a stock, crypto or meme, with market cap,
                       liquidity and price from Jupiter. Only tokens a curve can be set in and that are safe to trade
-                      through: they pair on Meteora, have a price and a name, $25K+ of liquidity, and (stocks) a
-                      price near the real share price.
+                      through: they pair on Meteora, have a price and a name, a pool of their own on Solana, and
+                      (stocks) a price near the real share price.
      ?pair=<mint>     can a coin pair with this token? Its details, dollar price, the curve in it (start, graduation and
                       what fills it, the same dollar amounts as a SOL coin's) and the biggest dev buy, or why it can't.
    All public, no keys. Answers are kept at Vercel's edge for a little while. */
@@ -15,7 +15,7 @@ import { route, send, query, HttpError } from './_lib/http.js';
 import { isAddress, solana, rpc as rpcDefault, b58encode } from './_lib/env.js';
 import { tokenInfo } from './_lib/token.js';
 import { getJson, solUsd, tokenUsd } from './_lib/price.js';
-import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints, TOKEN_PROGRAM, TOKEN_2022, unhealthy, stockPrices, assertHealthy } from './_lib/quote.js';
+import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints, TOKEN_PROGRAM, TOKEN_2022, unhealthy, stockPrices, assertHealthy, pooled } from './_lib/quote.js';
 import { pumpGraduationSol } from './_lib/pump.js';
 import { RULES, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
 
@@ -93,9 +93,12 @@ export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get =
     if (!listed && !t.verified) continue;
     out.push({ ...t, kind, pump: pumpSet.has(t.mint) });
   }
-  // only tokens it's safe to trade through: real liquidity, and for stocks a price near the real share price
-  const real = await stockPrices(out.filter(t => t.kind === 'stock').map(t => t.mint), get);
-  const safe = out.filter(t => !unhealthy(t, real.get(t.mint)));
+  // only tokens people can trade: a pool of their own (checked for the stocks and the tokens only pump.fun or Meteora
+  // list; Jupiter's verified big tokens all trade), and for stocks a price near the real share price
+  const check = out.filter(t => t.kind === 'stock' || !t.verified).map(t => t.mint);
+  const [real, pools] = await Promise.all([stockPrices(out.filter(t => t.kind === 'stock').map(t => t.mint), get), pooled(check, get)]);
+  const checked = new Set(check);
+  const safe = out.filter(t => !unhealthy(t, real.get(t.mint), !checked.has(t.mint) || pools.has(t.mint)));
   safe.sort((a, b) => b.mcap - a.mcap);
   let memes = 0;
   const v = {
@@ -134,7 +137,7 @@ export default route(async (req, res) => {
     const text = String(q).trim().slice(0, 64);
     if (!text) return send(res, 200, { tokens: [] });
     // only tokens a curve could be set in: with a price and a real name (a pasted address is checked on its own)
-    const found = (await search(text)).filter(t => t.mint === text || (t.usd > 0 && t.name && t.symbol && !unhealthy(t)));
+    const found = (await search(text)).filter(t => t.mint === text || (t.usd > 0 && t.name && t.symbol));   // picking one checks its pool
     return send(res, 200, { tokens: found.slice(0, 20).map(t => ({ ...t, kind: kindOf(t), tags: undefined })) }, 'public, s-maxage=120');
   }
   if (pair != null) {

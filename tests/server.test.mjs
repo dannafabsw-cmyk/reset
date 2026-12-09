@@ -733,7 +733,9 @@ test('pairing: the list follows pump.fun and Meteora, keeps only tokens a curve 
     j('Pumpy1pump', 'PMP', 'A pump coin', { mcap: 3e6 }),
     j('OTHERx', 'OTH', 'Some xStock', { mcap: 9e6, tags: ['stocks'] }),                // a stock nobody lists
   ];
-  const get = async url => (url.includes('tag?query=verified') ? verified : [j('ONDOM', 'AAPLon', 'Apple (Ondo Tokenized)', { mcap: 5e6, isVerified: false })]);
+  const get = async url => (url.includes('tag?query=verified') ? verified
+    : url.includes('dexscreener') ? { pairs: [{ chainId: 'solana', baseToken: { address: url.split('/').pop() }, quoteToken: { address: 'So11111111111111111111111111111111111111112' } }] }
+    : url.includes('/price/v3') ? {} : [j('ONDOM', 'AAPLon', 'Apple (Ondo Tokenized)', { mcap: 5e6, isVerified: false })]);
   const v = await pairs({ badges: async () => ['TSLAM', 'ENELM', 'ONDOM', 'XsJustAnAddress11111111111111111111111111'], pump: async () => ['TSLAM', 'NVDAM', 'ONDOM'], get, now: 2 });
   assert.deepEqual(v.tokens.map(t => [t.symbol, t.kind]), [['SOL', 'crypto'], ['BONK', 'meme'], ['TSLAx', 'stock'], ['AAPLon', 'stock'], ['PMP', 'meme']]);
   assert.deepEqual(v.pump, { listed: 3, here: 2 });                     // NVDAx: pump.fun has it, Meteora doesn't yet
@@ -765,23 +767,28 @@ test('admin: taking a coin’s holders’ share leaves Yours as it was and the b
   assert.equal(after.yours, before.yours);                            // your share is untouched
 });
 
-test('pairing: dead tokens are refused — GILDx’s $6.57 pool and $342,195 price', async () => {
-  const { unhealthy, assertHealthy, MIN_LIQ_USD } = await import('../api/_lib/quote.js');
-  assert.match(unhealthy({ symbol: 'GILDx', liquidity: 6.57, usd: 342195.41 }, 171.65), /GILDx has only \$7 of liquidity/);
-  assert.match(unhealthy({ symbol: 'XYZx', liquidity: 2e6, usd: 342195.41 }, 171.65), /far from the real share price \(\$172\)/);
-  assert.equal(unhealthy({ symbol: 'TSLAx', liquidity: 1.36e6, usd: 361.58 }, 355.2), '');   // within 15%
-  assert.equal(unhealthy({ symbol: 'cbBTC', liquidity: MIN_LIQ_USD, usd: 90000 }), '');       // no share price: liquidity only
-  const GILD = 'XsmAFboVqfDwGPgXfd7oCunvYAYSzzkuKE2BDRzwjGy';
-  const get = async url => (url.includes('/price/v3') ? { [GILD]: { usdPrice: 342195.41, stockData: { price: 171.65 } } } : [{ id: GILD, usdPrice: 342195.41, liquidity: 6.57 }]);
-  await assert.rejects(assertHealthy({ mint: GILD, symbol: 'GILDx' }, { get }), e => e.status === 400 && /only \$7 of liquidity/.test(e.message));
-  assert.equal(await assertHealthy({ mint: 'So11111111111111111111111111111111111111112', symbol: 'SOL' }, { get }), null);
+test('pairing: a token needs a pool of its own — GILDx only sat in its own launch’s curve', async () => {
+  const { unhealthy, assertHealthy, hasPool } = await import('../api/_lib/quote.js');
+  const GILD = 'XsmAFboVqfDwGPgXfd7oCunvYAYSzzkuKE2BDRzwjGy', SOLM = 'So11111111111111111111111111111111111111112';
+  const curveOnly = { pairs: [{ chainId: 'solana', dexId: 'meteoradbc', baseToken: { address: 'BLACKmint' }, quoteToken: { address: GILD } }] };
+  assert.equal(hasPool(curveOnly, GILD), false);                                   // BLACK/GILDx doesn't count
+  assert.equal(hasPool({ pairs: [{ chainId: 'solana', baseToken: { address: GILD }, quoteToken: { address: SOLM }, liquidity: { usd: 40 } }] }, GILD), true);   // tiny is fine
+  assert.equal(hasPool({ pairs: [{ chainId: 'solana', baseToken: { address: SOLM }, quoteToken: { address: GILD } }] }, GILD), true);   // SOL/GILDx counts
+  assert.match(unhealthy({ symbol: 'GILDx', usd: 342195.41 }, 171.65, false), /GILDx has no pool on Solana/);
+  assert.match(unhealthy({ symbol: 'XYZx', usd: 342195.41 }, 171.65, true), /far from the real share price \(\$172\)/);
+  assert.equal(unhealthy({ symbol: 'TSLAx', usd: 361.58 }, 355.2, true), '');
+  const get = async url => (url.includes('dexscreener') ? curveOnly : url.includes('/price/v3') ? { [GILD]: { stockData: { price: 171.65 } } } : [{ id: GILD, usdPrice: 342195.41, liquidity: 6.57 }]);
+  await assert.rejects(assertHealthy({ mint: GILD, symbol: 'GILDx' }, { get }), e => e.status === 400 && /no pool on Solana/.test(e.message));
+  assert.equal(await assertHealthy({ mint: SOLM, symbol: 'SOL' }, { get }), undefined);
 });
 
-test('pairing: the list drops thin tokens and stocks priced far from their real share price', async () => {
+test('pairing: the list drops tokens with no pool and stocks priced far from their real share price', async () => {
   const T22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
   const j = (id, symbol, o) => ({ id, symbol, name: symbol + ' xStock', decimals: 8, tokenProgram: T22, usdPrice: 100, mcap: 1e7, liquidity: 1e6, isVerified: true, tags: ['stocks'], ...o });
-  const verified = [j('GOOD', 'TSLAx', {}), j('THIN', 'GILDx', { liquidity: 6.57 }), j('OFF', 'ABCx', { usdPrice: 5000 })];
-  const get = async url => (url.includes('tag?query=verified') ? verified : url.includes('/price/v3') ? { GOOD: { stockData: { price: 101 } }, OFF: { stockData: { price: 100 } } } : []);
+  const verified = [j('GOOD', 'TSLAx', {}), j('THIN', 'GILDx', { liquidity: 6.57 })   /* no pool of its own */, j('OFF', 'ABCx', { usdPrice: 5000 })];
+  const pool = m => ({ pairs: [{ chainId: 'solana', baseToken: { address: m }, quoteToken: { address: 'So11111111111111111111111111111111111111112' } }] });
+  const get = async url => (url.includes('tag?query=verified') ? verified : url.includes('/price/v3') ? { GOOD: { stockData: { price: 101 } }, OFF: { stockData: { price: 100 } } }
+    : url.includes('dexscreener') ? (/(GOOD|OFF)$/.test(url) ? pool(url.split('/').pop()) : { pairs: [] }) : []);
   const v = await pairs({ badges: async () => ['GOOD', 'THIN', 'OFF'], pump: async () => ['GOOD', 'THIN'], get, now: 3 + 11 * 60_000 });
   assert.deepEqual(v.tokens.map(t => t.symbol), ['TSLAx']);
   assert.deepEqual(v.pump, { listed: 2, here: 1 });
