@@ -167,7 +167,7 @@ async function choose(t) {
     P.hint.textContent = `Paired with ${r.quote.symbol}. It still opens at $5K and graduates where pump.fun’s coins do: about ${fmtAmt(r.fill, r.quote.symbol, 2)} fills the curve. Fees and holder payouts come in ${r.quote.symbol}. Your dev buy is paid in ${r.quote.symbol} too.`;
   } catch (e) {
     P.hint.classList.add('bad');
-    P.hint.textContent = `${t.symbol}: ${friendly(e)}`;
+    P.hint.textContent = friendly(e);
   } finally { pairBusy = false; P.btn.disabled = false; paintGo(); }
 }
 

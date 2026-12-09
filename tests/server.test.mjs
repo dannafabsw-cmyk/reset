@@ -674,13 +674,18 @@ test('pairing: which Token-2022 tokens can pair, need Meteora’s badge, or can�
   assert.equal(extensionVerdict([{ extension: 'metadataPointer' }, { extension: 'tokenMetadata' }]), '');
   assert.equal(extensionVerdict([{ extension: 'transferFeeConfig', state: { newerTransferFee: { transferFeeBasisPoints: 0 }, olderTransferFee: { transferFeeBasisPoints: 0 } } }]), '');
   assert.equal(extensionVerdict([{ extension: 'permanentDelegate' }]), 'badge');
-  assert.match(extensionVerdict([{ extension: 'transferHook' }]), /transfer hook/);
+  // anything else is Meteora's call: approved with a badge, it pairs (xStocks carry confidential transfers, a permanent delegate…)
+  for (const x of ['transferHook', 'confidentialTransferMint', 'pausableConfig', 'scaledUiAmountConfig', 'defaultAccountState']) assert.equal(extensionVerdict([{ extension: x, state: {} }]), 'badge', x);
+  const xStock = [{ extension: 'confidentialTransferMint' }, { extension: 'permanentDelegate' }, { extension: 'metadataPointer' }];
+  const T22b = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', acct = async () => ({ value: { owner: T22b, data: { parsed: { type: 'mint', info: { decimals: 8, extensions: xStock } } } } });
+  assert.equal((await readQuote('M', { rpc: acct, info: async () => ({ symbol: 'METAx' }), badge: async () => true })).symbol, 'METAx');
+  await assert.rejects(readQuote('M', { rpc: acct, info: async () => ({ symbol: 'METAx' }), badge: async () => false }), /Meteora hasn’t approved METAx/);
   assert.match(extensionVerdict([{ extension: 'transferFeeConfig', state: { newerTransferFee: { transferFeeBasisPoints: 50 } } }]), /fee on every transfer/);
   const mintAcct = (owner, extensions) => async () => ({ value: { owner, data: { parsed: { type: 'mint', info: { decimals: 8, extensions } } } } });
   const T22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', info = async () => ({ symbol: 'TSLAx', name: 'Tesla xStock' });
   const q = await readQuote('Mint1', { rpc: mintAcct(T22, [{ extension: 'permanentDelegate' }]), info, badge: async () => true });
   assert.deepEqual([q.symbol, q.decimals, q.program], ['TSLAx', 8, T22]);
-  await assert.rejects(readQuote('Mint1', { rpc: mintAcct(T22, [{ extension: 'permanentDelegate' }]), info, badge: async () => false }), /needs a token badge from Meteora/);
+  await assert.rejects(readQuote('Mint1', { rpc: mintAcct(T22, [{ extension: 'permanentDelegate' }]), info, badge: async () => false }), /Meteora hasn’t approved TSLAx/);
   await assert.rejects(readQuote('Mint1', { rpc: async () => ({ value: null }), info }), /No token was found/);
   assert.equal((await readQuote(SOL_QUOTE.mint)).symbol, 'SOL');
 });

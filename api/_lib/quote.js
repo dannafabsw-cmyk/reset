@@ -19,25 +19,26 @@ export const SOL_QUOTE = Object.freeze({ mint: WSOL, symbol: 'SOL', name: 'Solan
 export const isSol = q => !q || q.mint === WSOL;
 export const quoteOf = coin => (coin && coin.quote && coin.quote.mint ? coin.quote : SOL_QUOTE);
 
-/* extensions a pool can use without a badge (and those that rule a token out here) */
+/* Meteora's rule for a pairing (quote) token, as its program checks it: an SPL token, or a Token 2022 token whose only
+   extensions are metadata (and a zero transfer fee with its authority revoked), pairs freely. Any other Token 2022 token
+   pairs only once Meteora has approved it with a token badge, whatever its extensions are: the badge is Meteora's
+   decision, so reset doesn't second-guess it. The one thing reset can't take even with a badge is a token that
+   charges a fee on transfers (its config instruction refuses those). */
 const FREE = new Set(['metadataPointer', 'tokenMetadata']);
-const NEVER = { transferHook: 'it runs a transfer hook', nonTransferable: 'it can’t be transferred', confidentialTransferMint: 'it uses confidential transfers', defaultAccountState: 'new accounts for it start frozen' };
 
-/* What an account's extensions mean for pairing: '' (fine), 'badge' (fine with Meteora's badge) or the reason it can't. */
+/* What an account's extensions mean for pairing: '' (fine), 'badge' (needs Meteora's approval) or the reason it can't. */
 export function extensionVerdict(exts) {
   let badge = false;
   for (const e of exts || []) {
     const name = e && e.extension;
     if (!name || FREE.has(name)) continue;
-    if (name === 'defaultAccountState' && e.state && e.state.accountState !== 'frozen') continue;
-    if (NEVER[name]) return `it can’t pair here: ${NEVER[name]}.`;
     if (name === 'transferFeeConfig') {
       const s = e.state || {}, fee = x => Number((x && x.transferFeeBasisPoints) || 0);
-      if (fee(s.newerTransferFee) || fee(s.olderTransferFee)) return 'it charges a fee on every transfer, which this kind of pool can’t take.';
+      if (fee(s.newerTransferFee) || fee(s.olderTransferFee)) return 'it charges a fee on every transfer, which reset’s curves can’t take.';
       if (s.transferFeeConfigAuthority) badge = true;          // a fee could be switched on later
       continue;
     }
-    badge = true;                                            // e.g. a permanent delegate or a pause switch: Meteora must approve it
+    badge = true;                                            // e.g. confidential transfers, a permanent delegate, a pause switch
   }
   return badge ? 'badge' : '';
 }
@@ -58,9 +59,11 @@ export async function readQuote(mint, { rpc = rpcDefault, info = tokenInfo, badg
   if (!(decimals >= 0 && decimals <= 12)) throw bad('That token’s decimals are outside what the curve can use.');
   if (program === TOKEN_2022) {
     const verdict = extensionVerdict(p.info.extensions);
-    if (verdict && verdict !== 'badge') throw bad(`That token can’t be a pairing asset: ${verdict}`);
-    if (verdict === 'badge' && !(await (badge ? badge(mint) : false)))
-      throw bad('Meteora hasn’t approved that token for bonding curves yet (it needs a token badge from Meteora), so it can’t be a pairing asset for now.');
+    if (verdict && verdict !== 'badge') throw bad(`That token can’t be a pairing asset: ${verdict}`);   // only a transfer fee
+    if (verdict === 'badge' && !(await (badge ? badge(mint) : false))) {
+      const t = await info(mint).catch(() => null), name = (t && t.symbol) || 'That token';
+      throw bad(`Meteora hasn’t approved ${name} for bonding curves yet. Tokens like it (most tokenized stocks) need Meteora’s approval, a token badge, before any launchpad can pair with them. The Stocks tab only lists approved ones.`);
+    }
   }
   const t = await info(mint).catch(() => null);
   return { mint, program, decimals, symbol: (t && t.symbol) || mint.slice(0, 4), name: (t && t.name) || '', image: (t && t.image) || null };

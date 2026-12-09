@@ -303,7 +303,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.fill('#pairQ', 'bad');
       await p.click('.pair-list button:has(b:text-is("BAD"))');
       await p.waitForFunction(() => document.querySelector('#pairHint').classList.contains('bad'));
-      assert.match(await p.textContent('#pairHint'), /^BAD: .*fee on every transfer/);
+      assert.match(await p.textContent('#pairHint'), /^That token can’t be a pairing asset: .*fee on every transfer/);
       assert.equal(await p.textContent('#pairSym'), 'TSLAx');
       // back to SOL
       await p.click('#pairBtn');
