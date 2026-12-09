@@ -297,6 +297,20 @@ export async function signAndSend({ w3, conn, provider, wallet, tx, signers = []
   return sig;
 }
 
+/* A transaction someone else built whole (a Jupiter swap: a versioned transaction): the wallet signs and we send it. */
+export async function signVersioned({ w3, conn, provider, tx, lastValidBlockHeight, onStatus = () => {} }) {
+  const vtx = w3.VersionedTransaction.deserialize(unb64(tx));
+  onStatus('Approve the swap in your wallet…');
+  const signed = await provider.signTransaction(vtx);
+  const raw = signed.serialize();
+  onStatus('Sending…');
+  const sig = await conn.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 5 });
+  onStatus('Waiting for the network to confirm…', sig);
+  const height = lastValidBlockHeight || (await conn.getLatestBlockhash('confirmed')).lastValidBlockHeight;
+  await waitFor(conn, sig, raw, height);
+  return sig;
+}
+
 /* The launch: the wallet signs first, then we add the key made in this browser (the new coin's mint), reset co-signs
    last (as the pool's creator), and it goes out through our RPC. That order is what Phantom asks of apps that need
    more than one signature. */

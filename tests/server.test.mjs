@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import { signTicket, readTicket, ticketSecret, verifyWallet, signedPayload, sha256hex, HttpError, route, allowHeaders } from '../api/_lib/http.js';
 import { block0Inflow, block0Shares, buyIntoVault, checkCosign, swapMaxIn, DISC, DBC_ID, decodeMetadata, renameIx, authorityIx, RULES, PUMP_START_SOL, startMcapSolFor, endMcapSolFor, backingUsd, priceSolFromSqrt, cleanReason, onMeteoraDex, ownerShare } from '../api/_lib/core.js';
-import { bestUsd } from '../api/_lib/price.js';
+import { bestUsd, tokenUsd } from '../api/_lib/price.js';
 import { bestPool, toPoints, chartOf, ohlcvUrl, FRAMES, finerFrame, everyNth } from '../api/_lib/chart.js';
 import { checkPayment, payMemo, refundMemo, DEPOSIT_LAMPORTS } from '../api/_lib/deposit.js';
 import { statusOf } from '../api/proposals.js';
@@ -747,4 +747,11 @@ test('stats: fees in another pairing token count in SOL at today’s price; no p
   assert.deepEqual([...r.keys()], ['B']);
   assert.equal(asLamports('100000000', r.get('B')), '2000000000');      // 1 TSLAx at $300, SOL at $150 = 2 SOL
   assert.equal(asLamports('5', null), '5');
+});
+
+test('price: a token Jupiter’s price service leaves out is priced from its token list, like the launch page’s list', async () => {
+  const real = globalThis.fetch;
+  const M = 'VRTXmint11111111111111111111111111111111111';
+  globalThis.fetch = async url => ({ ok: true, json: async () => (String(url).includes('/price/v3') ? {} : String(url).includes('tokens/v2/search') ? [{ id: M, usdPrice: 455.1 }] : { pairs: [] }) });
+  try { assert.equal(await tokenUsd(M), 455.1); } finally { globalThis.fetch = real; }
 });

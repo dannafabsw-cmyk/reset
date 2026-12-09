@@ -292,20 +292,24 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.deepEqual(await p.locator('.pair-list .pm b').allTextContents(), ['$35.00B', '$82.90M', '$5.00M']);
       assert.equal(await p.textContent('.pair-list li:nth-child(2) .pm small'), 'Liquidity · $1.36M');
       assert.equal(await p.locator('.pair-list li:nth-child(2) .vf').count(), 1);            // verified
-      assert.match(await p.textContent('#pairSrc'), /pump\.fun’s custom pairs.*1 of its 93/);
+      assert.match(await p.textContent('#pairSrc'), /^3 pairs in all\. .*pump\.fun’s custom pairs.*1 of its 93/);
+      assert.deepEqual(await p.locator('.pair-tabs button').allTextContents(), ['All · 3', 'Stocks · 1', 'Crypto · 1', 'Memes · 1']);
       await p.click('.pair-tabs [data-tab="meme"]');
       assert.deepEqual(await p.locator('.pair-list .pn small').allTextContents(), ['MEME']);
       await p.click('.pair-tabs [data-tab="stock"]');
       assert.deepEqual(await p.locator('.pair-list .pn small').allTextContents(), ['TSLAx']);
       await p.click('.pair-list button:has(small:text-is("TSLAx"))');
       await p.waitForFunction(() => document.querySelector('#pairSym').textContent === 'TSLAx');
-      assert.equal(await p.textContent('#devUnit'), 'TSLAx');
+      assert.equal(await p.textContent('#devUnit'), 'SOL');                  // the dev buy stays in SOL
       assert.equal(await p.textContent('#kvPair'), 'TSLAx');
       assert.equal(await p.textContent('#pairUsd'), '$361.58');
       assert.match(await p.textContent('#pairHint'), /about 287\.5 TSLAx fills the curve/);
       await p.fill('#devBuy', '0.05');
-      assert.match(await p.textContent('#devHint'), /most you can buy is 0\.0123 TSLAx/);
-      assert.equal(await p.textContent('#payDev'), '0.05 TSLAx');
+      // 4% is 0.0123 TSLAx at $361.58 = $4.45 = 0.0296 SOL at $150, less 2% for the swap: 0.029 SOL
+      assert.match(await p.textContent('#devHint'), /most you can buy is 0\.029 SOL/);
+      await p.fill('#devBuy', '0.02');
+      assert.equal(await p.textContent('#payDev'), '0.02 SOL → ≈ 0.008297 TSLAx');
+      assert.match(await p.textContent('#devHint'), /swapped to TSLAx on Jupiter first/);
       // a token that can't pair: the reason shows, and the pick stays as it was
       await p.click('#pairBtn');
       await p.fill('#pairQ', 'bad');

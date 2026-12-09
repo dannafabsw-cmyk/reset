@@ -44,6 +44,11 @@ export function tokenUsd(mint) {
   return cached('token:' + mint, 60_000, async () => {
     const j = await getJson(`https://lite-api.jup.ag/price/v3?ids=${mint}`);
     if (j && j[mint] && Number(j[mint].usdPrice) > 0) return Number(j[mint].usdPrice);
+    // Jupiter's token list prices some tokens its price service leaves out (thinly traded stocks): the same price the
+    // launch page's list shows
+    const s = await getJson(`https://lite-api.jup.ag/tokens/v2/search?query=${mint}`);
+    const t = Array.isArray(s) && s.find(x => x && x.id === mint);
+    if (t && Number(t.usdPrice) > 0) return Number(t.usdPrice);
     return bestUsd(await getJson(`https://api.dexscreener.com/latest/dex/tokens/${mint}`), mint);
   });
 }
@@ -63,4 +68,13 @@ export function coinUsd({ client, pool, mint, quote = null }) {
     }
     return bestUsd(await getJson(`https://api.dexscreener.com/latest/dex/tokens/${mint}`), mint);
   });
+}
+
+/* POST JSON to a public API; null on any failure */
+export async function postJson(url, body) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 10000);
+  try { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal }); return r.ok ? await r.json() : null; }
+  catch { return null; }
+  finally { clearTimeout(t); }
 }

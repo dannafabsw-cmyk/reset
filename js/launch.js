@@ -20,8 +20,10 @@ const F = {
 };
 let picUrl = '', busy = false, maxDev = null, solMaxDev = null;
 let pair = null;                                             // the pairing token picked ({ mint, symbol, decimals, … }); null is SOL
-const unitSym = () => (pair ? pair.symbol : 'SOL');
-const fmtU = (n, d) => fmtAmt(n, unitSym(), d);
+const unitSym = () => 'SOL';                                 // the dev buy is always typed in SOL
+const fmtU = (n, d) => fmtAmt(n, 'SOL', d);
+/* a token pair's dev buy: the SOL typed, swapped into the token just before the launch; about this much of it */
+const inToken = sol => (pair && pair.usd > 0 && S.cfg && S.cfg.solUsd ? sol * S.cfg.solUsd / pair.usd : null);
 const DEV_PCT = 4;
 const parseNum = s => { const t = String(s).trim().replace(',', '.'); return /^\d*\.?\d+$/.test(t) ? Number(t) : NaN; };
 
@@ -54,14 +56,16 @@ F.pic.addEventListener('change', () => {
 const setSolPrice = liveStart(v => { $('#kvOpen').textContent = v; });
 F.devBuy.addEventListener('input', () => {
   const v = parseSol(F.devBuy.value);
-  $('#payDev').textContent = v > 0 ? fmtU(v, 3) : 'None';
+  const tk = v > 0 ? inToken(v) : null;
+  $('#payDev').textContent = v > 0 ? fmtU(v, 3) + (tk ? ` → ≈ ${fmtAmt(tk, pair.symbol, 4)}` : '') : 'None';
   const over = maxDev != null && v > maxDev;
   $('#devHint').classList.toggle('bad', over || Number.isNaN(v));
   $('#devHint').textContent = Number.isNaN(v) ? `Enter an amount in ${unitSym()}, like 0.5.` : over ? `That’s over ${DEV_PCT}% of the supply. The most you can buy is ${fmtU(maxDev, 3)}.` : devHintText();
   paintGo();
 });
 const parseSol = s => String(s).trim() ? parseNum(s) : 0;
-const devHintText = () => maxDev != null ? `Up to ${DEV_PCT}% of the supply: at most ${fmtU(maxDev, 3)}. You pay the normal fee, not the block0 tax.` : `Up to ${DEV_PCT}% of the supply. You pay the normal fee, not the block0 tax.`;
+const devHintText = () => (maxDev != null ? `Up to ${DEV_PCT}% of the supply: at most ${fmtU(maxDev, 3)}. You pay the normal fee, not the block0 tax.` : `Up to ${DEV_PCT}% of the supply. You pay the normal fee, not the block0 tax.`)
+  + (pair ? ` Your SOL is swapped to ${pair.symbol} on Jupiter first, in its own transaction, then the launch buys with it.` : '');
 
 function setMaxDev(v) {
   maxDev = v > 0 ? v : null;
@@ -123,9 +127,14 @@ function solLogo(j) {
   solToken = { ...solToken, image: t.image };
   if (!pair) icon($('#pairImg'), solToken);
 }
+const TAB_NAMES = { all: 'All', stock: 'Stocks', crypto: 'Crypto', meme: 'Memes' };
 function source(j) {
-  const p = j && j.pump;
-  $('#pairSrc').textContent = p && p.listed ? `Includes pump.fun’s custom pairs, read live, so new ones show up here too: ${p.here} of its ${p.listed} pair on Meteora and have a price right now.` : '';
+  const p = j && j.pump, all = (j && j.tokens) || [];
+  for (const b of P.panel.querySelectorAll('[data-tab]')) {
+    const n = b.dataset.tab === 'all' ? all.length : all.filter(t => t.kind === b.dataset.tab).length;
+    b.textContent = `${TAB_NAMES[b.dataset.tab]} · ${n.toLocaleString('en-US')}`;
+  }
+  $('#pairSrc').textContent = `${all.length.toLocaleString('en-US')} pairs in all.` + (p && p.listed ? ` Includes pump.fun’s custom pairs, read live, so new ones show up here too: ${p.here} of its ${p.listed} pair on Meteora and have a price right now.` : '');
 }
 async function showTab(name) {
   tab = name;
@@ -165,7 +174,7 @@ function applyPair(t) {
   icon($('#pairImg'), shown);
   $('#devUnit').textContent = unitSym();
   $('#kvPair').textContent = shown.symbol;
-  setMaxDev(pair ? pair.maxDev : solMaxDev);
+  setMaxDev(pair ? (pair.usd > 0 && S.cfg && S.cfg.solUsd ? Math.floor(pair.maxDev * pair.usd / S.cfg.solUsd * 0.98 * 1000) / 1000 : null) : solMaxDev);
 }
 async function choose(t) {
   openPanel(false);
@@ -178,7 +187,7 @@ async function choose(t) {
     const r = await api('/api/token?pair=' + t.mint);
     if (!r.ok) throw new Error(r.reason || 'That token can’t be a pairing asset.');
     applyPair({ ...r.quote, image: r.quote.image || t.image, name: r.quote.name || t.name, usd: r.usd, maxDev: r.maxDev });
-    P.hint.textContent = `Paired with ${r.quote.symbol}. It still opens at $5K and graduates where pump.fun’s coins do: about ${fmtAmt(r.fill, r.quote.symbol, 2)} fills the curve. Fees and holder payouts come in ${r.quote.symbol}. Your dev buy is paid in ${r.quote.symbol} too.`;
+    P.hint.textContent = `Paired with ${r.quote.symbol}. It still opens at $5K and graduates where pump.fun’s coins do: about ${fmtAmt(r.fill, r.quote.symbol, 2)} fills the curve. Fees and holder payouts come in ${r.quote.symbol}. You still enter your dev buy in SOL: it’s swapped to ${r.quote.symbol} for you.`;
   } catch (e) {
     P.hint.classList.add('bad');
     P.hint.textContent = friendly(e);
@@ -239,6 +248,7 @@ async function launch() {
   const name = F.name.value.trim(), symbol = F.sym.value.trim(), description = F.desc.value.trim();
   const linkSet = { x: F.x.value.trim(), web: F.web.value.trim() };
   let live = null;                                          // the mint, once the launch transactions have landed
+  let swapped = '';                                         // a token pair's dev buy, once swapped
   try {
     const cfg = await siteConfig();
     if (!cfg.ready || !cfg.ready.launch) throw new Error(cfg.reason || 'Launching isn’t set up on the server yet.');
@@ -246,13 +256,25 @@ async function launch() {
     const image = await SOL.prepImage(F.pic.files[0]);
     status('Saving the picture and info…');
     const up = await SOL.uploadInfo({ wallet: S.wallet, api: CONFIG.api + '/api/meta', name, symbol, description, links: linkSet, image, fetchImpl: T.fetch || fetch });
+    // a coin paired with another token: the dev buy typed in SOL is swapped into it first (Jupiter), in its own
+    // transaction, and the launch buys with what the swap gave at the least
+    let devRaw;
+    const devSol = parseSol(F.devBuy.value) || 0;
+    if (pair && devSol > 0) {
+      status(`Swapping ${fmtU(devSol, 3)} to ${pair.symbol} for your dev buy…`);
+      const sw = await api('/api/launch', { action: 'swap', payer: S.wallet.toBase58(), quoteMint: pair.mint, lamports: Math.round(devSol * 1e9) });
+      await SOL.signVersioned({ w3: S.w3, conn: S.conn, provider: S.provider, tx: sw.tx, lastValidBlockHeight: sw.lastValidBlockHeight,
+        onStatus: (t, sig) => status(t, '', sig ? ['View transaction', links.tx(sig)] : null) });
+      swapped = `${fmtAmt(Number(sw.outMin) / 10 ** sw.quote.decimals, sw.quote.symbol, 4)}`;
+      devRaw = sw.outMin;
+    }
     const mint = S.w3.Keypair.generate();
     status('Building the launch…');
     const prep = await api('/api/launch', {
       action: 'prepare', payer: S.wallet.toBase58(),
       mint: mint.publicKey.toBase58(), name, symbol, uri: up.uri, image: up.image,
       mode: 'stake',
-      devBuySol: parseSol(F.devBuy.value) || 0, links: linkSet,
+      devBuySol: pair ? 0 : devSol, devRaw, links: linkSet,
       quoteMint: pair ? pair.mint : undefined,
     });
     const onStatus = (t, sig) => status(t, '', sig ? ['View transaction', links.tx(sig)] : null);
@@ -274,7 +296,7 @@ async function launch() {
   } catch (e) {
     console.error(e);
     if (live) status(`Your coin is live, but finishing it up didn’t work yet (${friendly(e)}). Its page tries again when you open it.`, 'bad', ['Open its page', links.coin(live)]);
-    else { const m = friendly(e); status(pair && /^Not enough SOL/.test(m) ? `Not enough ${pair.symbol} (or SOL for the network) in this wallet for that.` : m, 'bad'); }
+    else { const m = friendly(e); status(m + (swapped ? ` The ${swapped} from your swap is in your wallet.` : ''), 'bad'); }
   } finally { busy = false; paintGo(); }
 }
 $('#go').addEventListener('click', launch);
