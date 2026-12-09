@@ -1,5 +1,29 @@
 {
  "lock": {
   "at": 1796780939353
- }
+ },
+ "coins": {
+  "9sGrC7Y1eYqMGpxPWtoQMUAAudzdWSj7zKtM2kzLqest": {
+   "partnerClaimed": "317812596",
+   "yours": "317812596"
+  }
+ },
+ "log": [
+  {
+   "t": 1796780944118,
+   "mint": "9sGrC7Y1eYqMGpxPWtoQMUAAudzdWSj7zKtM2kzLqest",
+   "symbol": "SLOPPY",
+   "lamports": "317812596",
+   "sig": "2Db3N36r2JFHsNdNmMcuizS6pk92DQAvcUfYALaWvh2tcpuaCX67976manJtgVTxbR6jkdXHeEohhoZfejZzBLAo",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA",
+   "quote": {
+    "mint": "pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 6,
+    "symbol": "PUMP",
+    "name": "Pump",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://ipfs.io/ipfs/bafkreibyb3hcn7gglvdqpmklfev3fut3eqv3kje54l3to3xzxxbgpt5wjm"
+   }
+  }
+ ]
 }
