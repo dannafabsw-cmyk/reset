@@ -201,10 +201,15 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.waitForFunction(() => location.pathname.endsWith('/explore.html') && document.querySelectorAll('#coins .card').length === 5);
       // the menu filters by pairing (the cards themselves don't say it: the coin's page does)
       assert.equal(await p.locator('#coins .card .pair-tag').count(), 0);
-      assert.deepEqual(await p.locator('#pairSel option').allTextContents(), ['All pairings', 'SOL · 5']);
-      await p.selectOption('#pairSel', 'SOL');
+      await p.click('#pairSel');
+      assert.deepEqual(await p.locator('#pairMenu button span').allTextContents(), ['All pairings', 'SOL']);
+      await p.click('#pairMenu button:has(span:text-is("SOL"))');
+      assert.equal(await p.textContent('#pairSelT'), 'SOL pairs');
       assert.equal(await p.locator('#coins .card').count(), 5);
-      await p.selectOption('#pairSel', '');
+      await p.click('#pairSel'); await p.click('#pairMenu button:has(span:text-is("All pairings"))');
+      // ATH in place of 24h volume, and an ATH tab
+      assert.match(await p.textContent('#coins .card .meta'), /ATH \$/);
+      assert.deepEqual(await p.locator('.tabs [role=tab]').allTextContents(), ['Trending', 'ATH', 'New', 'Final stretch', 'Graduated']);
       await p.goForward();
       await p.waitForFunction(() => location.pathname.endsWith('/coin.html') && document.querySelector('#chart .pc-line'));
       // How it works and Home draw their fee graphs again; Home's board flips again; the gauge comes back

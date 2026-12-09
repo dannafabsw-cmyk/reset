@@ -39,11 +39,15 @@
   <div class="board-tools">
     <div class="tabs" role="tablist" aria-label="Which coins">
       <button type="button" role="tab" data-tab="trending" aria-selected="true">Trending</button>
+      <button type="button" role="tab" data-tab="ath" aria-selected="false">ATH</button>
       <button type="button" role="tab" data-tab="new" aria-selected="false">New</button>
       <button type="button" role="tab" data-tab="final" aria-selected="false">Final stretch</button>
       <button type="button" role="tab" data-tab="grad" aria-selected="false">Graduated</button>
     </div>
-    <select class="pair-sel" id="pairSel" aria-label="Paired with"><option value="">All pairings</option></select>
+    <div class="pair-dd" id="pairDd">
+      <button type="button" class="pair-sel" id="pairSel" aria-haspopup="listbox" aria-expanded="false" value=""><span id="pairSelT">All pairings</span></button>
+      <ul class="pair-menu" id="pairMenu" role="listbox" aria-label="Paired with" hidden></ul>
+    </div>
     <span class="lbl live-n" id="count"></span>
     <label class="search">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg>

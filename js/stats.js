@@ -44,6 +44,7 @@ function render() {
 /* ---------- daily fees ---------- */
 const dayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const dayName = d => dayFmt.format(new Date(d + 'T00:00:00Z'));
+const svgEmpty = [];
 function bars() {
   const plot = $('#dPlot'), msg = $('#dMsg');
   const all = D.days || [];
@@ -57,12 +58,16 @@ function bars() {
   if (!list.length) return;
   const W = Math.max(280, plot.clientWidth), H = 220, top = 14, bottom = 26;
   const hi = Math.max(...list.map(([, v]) => sol(v))) || 1;
-  const n = list.length, gap = n > 40 ? 1 : 3, bw = Math.max(1, (W - gap * (n - 1)) / n);
+  // a fixed number of day slots (7, 30, or at least 14 for All), filled from the right, so a few days of data are a
+  // few bars, not one block across the whole chart
+  const slots = Math.max(list.length, span || 14), n = list.length, off = slots - n;
+  const gap = slots > 40 ? 2 : 6, bw = Math.max(1, (W - gap * (slots - 1)) / slots);
+  for (let k = 0; k < off; k++) svgEmpty.push(k);
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': `Daily fees: ${fmtFees(sum)} over ${n} days` });
   const tip = el('div', { class: 'pc-tip', hidden: true });
   list.forEach(([d, v], i) => {
     const h = Math.max(sol(v) > 0 ? 2 : 0, (H - top - bottom) * sol(v) / hi);
-    const x = i * (bw + gap), y = H - bottom - h;
+    const x = (off + i) * (bw + gap), y = H - bottom - h;
     const r = svgEl('rect', { class: 'st-bar', x: x.toFixed(1), y: y.toFixed(1), width: bw.toFixed(1), height: h.toFixed(1), rx: Math.min(4, bw / 2) });
     const hit = svgEl('rect', { x: x.toFixed(1), y: top, width: (bw + gap).toFixed(1), height: H - top - bottom, fill: 'transparent' });
     const show = () => {
@@ -77,9 +82,11 @@ function bars() {
   });
   svg.addEventListener('pointerleave', () => { tip.hidden = true; for (const b of svg.querySelectorAll('.st-bar')) b.classList.remove('on'); });
   // the first and last day under the bars
+  for (const k of svgEmpty.splice(0)) svg.prepend(svgEl('rect', { class: 'st-slot', x: (k * (bw + gap)).toFixed(1), y: H - bottom - 2, width: bw.toFixed(1), height: 2, rx: 1 }));
   for (const [i, anchor] of [[0, 'start'], [n - 1, 'end']]) {
     if (i === 0 && n === 1 && anchor === 'end') continue;
-    const t = svgEl('text', { class: 'pc-xl', x: anchor === 'start' ? 0 : W, y: H - 6, 'text-anchor': anchor });
+    const at = (off + i) * (bw + gap) + (anchor === 'end' ? bw : 0);
+    const t = svgEl('text', { class: 'pc-xl', x: (n === 1 ? at - bw / 2 : anchor === 'start' ? at : W).toFixed(1), y: H - 6, 'text-anchor': n === 1 ? 'middle' : anchor });
     t.textContent = dayName(list[i][0]); svg.append(t);
   }
   plot.append(svg, tip);

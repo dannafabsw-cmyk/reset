@@ -707,9 +707,23 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
 .adm-fee .hold .hb { display: block; margin: 6px 0 0 auto; }
 
 /* ---------- explore: pairing ---------- */
-.pair-sel { height: 44px; padding: 0 36px 0 16px; border-radius: 999px; border: 1px solid var(--line2); background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23A6BFC3' stroke-width='1.4'/%3E%3C/svg%3E") right 14px center / 12px no-repeat;
-  font-size: 14px; font-weight: 500; color: var(--ink); appearance: none; -webkit-appearance: none; cursor: pointer; }
-.pair-sel:hover, .pair-sel:focus { outline: none; border-color: var(--ink2); }
+.pair-dd { position: relative; }
+.pair-sel { height: 44px; padding: 0 38px 0 18px; border-radius: 999px; border: 1px solid var(--line2); background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23A6BFC3' stroke-width='1.4'/%3E%3C/svg%3E") right 15px center / 12px no-repeat;
+  font-size: 14px; font-weight: 500; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.pair-sel:hover, .pair-sel[aria-expanded="true"] { border-color: var(--ink2); }
+.pair-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; min-width: 210px; max-height: 320px; overflow-y: auto; scrollbar-width: none; list-style: none; margin: 0; padding: 6px;
+  border-radius: 14px; border: 1px solid var(--line2); background: rgba(4,18,22,.96); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 18px 40px -18px rgba(0,0,0,.7); }
+.pair-menu::-webkit-scrollbar { display: none; }
+.pair-menu button { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%; padding: 9px 12px; border: 0; border-radius: 9px; background: none; color: var(--ink2); font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; }
+.pair-menu button:hover, .pair-menu button:focus-visible { background: var(--tint2); color: var(--ink); outline: none; }
+.pair-menu button[aria-selected="true"] { color: var(--ink); background: var(--tint); }
+.pair-menu button[aria-selected="true"] span::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 8px 1px 0; border-radius: 50%; background: var(--amber); }
+.pair-menu small { font: 400 12px var(--mono); color: var(--mut); }
+/* explore: empty cards while the coins are read */
+.card.sk { pointer-events: none; background: linear-gradient(100deg, var(--card) 30%, rgba(150,222,228,.07) 50%, var(--card) 70%) 0 0 / 300% 100%; animation: sk 1.4s ease-in-out infinite; }
+@keyframes sk { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .card.sk { animation: none; } }
 .coin-head .pair-chip { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 999px; font: 400 12px/1 var(--mono); letter-spacing: .04em; color: var(--ink2); }
 .pair-list { scrollbar-width: none; }
 .pair-list::-webkit-scrollbar { display: none; }
+.st-slot { fill: rgba(150,222,228,.12); }

@@ -118,3 +118,29 @@ export async function chartOf(mint, range, { launchedPool = null, get = getJson,
   keep(series, key, { at: now(), v });
   return v;
 }
+
+/* ---------- all-time high ----------
+   A coin's highest price ever, from GeckoTerminal's daily candles (each day's high, so an intraday peak counts), as a
+   market cap in dollars (every reset coin has 1 billion). Kept 30 minutes; if GeckoTerminal is busy, the last answer
+   is served for up to a day. null when there's no answer yet (the page then uses today's market cap). */
+const aths = new Map();                                     // mint → { at, v }
+const ATH_MS = 30 * 60_000, ATH_STALE = 24 * 3600_000;
+export function highOf(j) {
+  const list = j && j.data && j.data.attributes && j.data.attributes.ohlcv_list;
+  if (!Array.isArray(list)) return null;
+  const hs = list.map(r => (Array.isArray(r) ? Number(r[2]) : NaN)).filter(v => Number.isFinite(v) && v > 0);
+  return hs.length ? Math.max(...hs) : 0;
+}
+export async function athOf(mint, { launchedPool = null, get = getJson, getCandles = getWithStatus, now = Date.now, supply = 1e9 } = {}) {
+  const c = aths.get(mint);
+  if (c && now() - c.at < ATH_MS) return c.v;
+  const pool = await poolOf(mint, launchedPool, get, now);
+  if (!pool) return c ? c.v : null;
+  let got = null;
+  try { got = await getCandles(ohlcvUrl(pool, mint, { timeframe: 'day', aggregate: 1, limit: 1000 })); } catch { /* busy */ }
+  const hi = highOf(got && got.json);
+  if (hi == null) return c && now() - c.at < ATH_STALE ? c.v : null;
+  const v = hi > 0 ? hi * supply : null;
+  keep(aths, mint, { at: now(), v });
+  return v;
+}
