@@ -10,9 +10,21 @@
   "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY": {
    "partnerClaimed": "1161335",
    "yours": "1161335"
+  },
+  "6XMvsJkbt9g56sBMg7QcEmGi8TtGcuNNYbjFUx9PLQ6V": {
+   "partnerClaimed": "113719",
+   "yours": "113719"
   }
  },
  "log": [
+  {
+   "t": 1796780950474,
+   "mint": "6XMvsJkbt9g56sBMg7QcEmGi8TtGcuNNYbjFUx9PLQ6V",
+   "symbol": "BLOOM",
+   "lamports": "113719",
+   "sig": "63Btc1rbRvZseYMh9B5hpDTThT67AfgXU1jHqYUjQ3MLrU8JsShCYb8wGJMA78uxectfGGZJPViZsKYMYB3FLske",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA"
+  },
   {
    "t": 1796780946978,
    "mint": "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY",
