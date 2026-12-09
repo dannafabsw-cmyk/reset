@@ -18,9 +18,33 @@
   "6XMvsJkbt9g56sBMg7QcEmGi8TtGcuNNYbjFUx9PLQ6V": {
    "partnerClaimed": "113719",
    "yours": "113719"
+  },
+  "AJy1GRdrpYCzY9TkSmnRS6MvCzZHYYnn76bBPkY4BPTM": {
+   "partnerClaimed": "19",
+   "holders": "19",
+   "holderSigs": [
+    "3QdtZEmgdJmyi6SzQXsTHrkPyHFnoSTgLtFtshdtk9fVsCDfo3HJyW7HRswhw61qWXRdkV7ijKKP1sRWqgGugyMj"
+   ]
   }
  },
  "log": [
+  {
+   "t": 1796782460950,
+   "kind": "holdersToYou",
+   "mint": "AJy1GRdrpYCzY9TkSmnRS6MvCzZHYYnn76bBPkY4BPTM",
+   "symbol": "BLACK",
+   "lamports": "19",
+   "sig": "3QdtZEmgdJmyi6SzQXsTHrkPyHFnoSTgLtFtshdtk9fVsCDfo3HJyW7HRswhw61qWXRdkV7ijKKP1sRWqgGugyMj",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA",
+   "quote": {
+    "mint": "XsmAFboVqfDwGPgXfd7oCunvYAYSzzkuKE2BDRzwjGy",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 8,
+    "symbol": "GILDx",
+    "name": "Gilead Sciences xStock",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/GILDx.png"
+   }
+  },
   {
    "t": 1796782345295,
    "kind": "holdersToYou",
