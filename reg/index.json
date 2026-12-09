@@ -1,6 +1,33 @@
 {
  "coins": [
   {
+   "mint": "AJy1GRdrpYCzY9TkSmnRS6MvCzZHYYnn76bBPkY4BPTM",
+   "pool": "Afv7jeoz9S7CE9CK3bXNhhqfmPZUzgBhTLbYkA4shdF7",
+   "config": "CEdbEgGd1ScskpKnTWijPPnGFCQq7RU7vgZCwhE9wVzH",
+   "mode": "stake",
+   "feeBps": 100,
+   "barUsd": 250,
+   "windowH": 24,
+   "startUsd": 5000,
+   "startMcapSol": 0.0147,
+   "createdAt": 1796782334696,
+   "dev": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+   "feeWallet": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+   "name": "black",
+   "symbol": "BLACK",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@fced5ed76108ad67ff54e108b462e26e327915e8/coins/1796782330561-6ef4b6.jpg",
+   "links": {},
+   "block0PartnerLamports": "0",
+   "quote": {
+    "mint": "XsmAFboVqfDwGPgXfd7oCunvYAYSzzkuKE2BDRzwjGy",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 8,
+    "symbol": "GILDx",
+    "name": "Gilead Sciences xStock",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/GILDx.png"
+   }
+  },
+  {
    "mint": "9sGrC7Y1eYqMGpxPWtoQMUAAudzdWSj7zKtM2kzLqest",
    "pool": "86pThEUgGQWpa4jnrxfoLCaTrtGcCA9EiHMi84ePQyMA",
    "config": "1G8Bs4oJEg9ahwLULCgtcwzVruDAcWHU9xZG8aa4FQc",
