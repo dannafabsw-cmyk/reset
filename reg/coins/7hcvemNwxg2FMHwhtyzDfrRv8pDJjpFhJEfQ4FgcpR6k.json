@@ -1,0 +1,42 @@
+{
+ "mint": "7hcvemNwxg2FMHwhtyzDfrRv8pDJjpFhJEfQ4FgcpR6k",
+ "pool": "EusXJgSLgDJiTFD4pggicWNi4LHxsf3EyQBVbrHnms5y",
+ "config": "FKS5L8naNTEDRCLKzf8t6utRMs9MY9Zjs7HdWzVwS7ag",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 449,
+ "quote": {
+  "mint": "BBosJLw8ZzoATiEyywiifx7AgmrD2Cm3XjFWbhbRhChy",
+  "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "decimals": 6,
+  "symbol": "BB",
+  "name": "BlackBerry - Backpack Securities",
+  "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://backpack.exchange/api/stock-logo/BB"
+ },
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1796786284556,
+ "dev": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+ "feeWallet": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+ "name": "bbb",
+ "symbol": "BBB",
+ "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@e99dc6e81305211aebf60c24970f576f11b9d114/coins/1796786276212-1f55a5.json",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@259cfb12a251f156ad462c6f77ac538c8c342370/coins/1796786276212-1f55a5.jpg",
+ "links": {},
+ "launchSig": "CG68Jaw2gdHk1LNp51iMTBUJVL95WuhPHnr8FGV6Nmw1crVtBbgtoYahv38jTFZpwZGdKbwbZ2og8WquYKTTrGD",
+ "history": [
+  {
+   "t": 1796786284556,
+   "name": "bbb",
+   "symbol": "BBB",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@e99dc6e81305211aebf60c24970f576f11b9d114/coins/1796786276212-1f55a5.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@259cfb12a251f156ad462c6f77ac538c8c342370/coins/1796786276212-1f55a5.jpg",
+   "by": "launch",
+   "sig": "CG68Jaw2gdHk1LNp51iMTBUJVL95WuhPHnr8FGV6Nmw1crVtBbgtoYahv38jTFZpwZGdKbwbZ2og8WquYKTTrGD"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "i2FfZKDjQYUnz2aY1NWVev5vkkAzDDbmiU1HcSxcVkkJtzw5T7hPwkpBos8aspKhaJRhsyKY38eSPatiFAYTpNF"
+}
