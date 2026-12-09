@@ -121,6 +121,9 @@ export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get =
     pump: { listed: pl.length, here: safe.filter(t => t.pump).length },
     float: { listed: floatGroup.size, here: safe.filter(t => t.float).length },
   };
+  // an empty list means the lookups failed (Jupiter busy), not that nothing pairs: it's never kept. The last good
+  // list is served meanwhile, and the next request builds it again.
+  if (!v.tokens.length) return pairsKept.v || v;
   pairsKept = { at: now, v };
   return v;
 }
@@ -156,7 +159,10 @@ export default route(async (req, res) => {
     const all = mints.every(m => prices[m] > 0);
     return send(res, 200, { prices }, all ? 'public, s-maxage=30' : 'no-store');   // a missing price is never kept
   }
-  if (list === 'pairs') return send(res, 200, await pairs(), 'public, s-maxage=900, stale-while-revalidate=86400');
+  if (list === 'pairs') {
+    const v = await pairs();
+    return send(res, 200, v, v.tokens.length ? 'public, s-maxage=900, stale-while-revalidate=86400' : 'no-store');   // an empty one is never cached
+  }
   if (q != null) {
     const text = String(q).trim().slice(0, 64);
     if (!text) return send(res, 200, { tokens: [] });

@@ -820,3 +820,17 @@ test('price: an empty lookup is tried once more, so a busy API doesn’t read as
   globalThis.fetch = async url => { calls++; return calls <= 3 ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => (String(url).includes('/price/v3') ? { [M]: { usdPrice: 2.5 } } : {}) }; };
   try { assert.equal(await tokenUsd(M), 2.5); } finally { globalThis.fetch = real; }
 });
+
+test('pairing: an empty list (lookups failed) is never kept; the last good one is served and the next call rebuilds', async () => {
+  const T = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', SOLM = 'So11111111111111111111111111111111111111112';
+  const sol = [{ id: SOLM, symbol: 'SOL', name: 'Wrapped SOL', decimals: 9, tokenProgram: T, usdPrice: 60, mcap: 35e9, liquidity: 7e8, isVerified: true, tags: ['major'] }];
+  const base = 9e12, ok = async url => (url.includes('tag?query=verified') ? sol : url.includes('/price/v3') ? {} : []), down = async () => null;
+  const deps = { badges: async () => [], pump: async () => [], exts: async () => new Map() };
+  const good = await pairs({ ...deps, get: ok, now: base });
+  assert.equal(good.tokens.length, 1);
+  const during = await pairs({ ...deps, get: down, now: base + 11 * 60_000 });      // cache expired, Jupiter down
+  assert.equal(during.tokens.length, 1);                                            // the last good list, not an empty one
+  let asked = 0;
+  await pairs({ ...deps, get: async u => { asked++; return ok(u); }, now: base + 11 * 60_000 + 1000 });
+  assert.ok(asked > 0);                                                             // and the failure wasn't kept: it built again
+});
