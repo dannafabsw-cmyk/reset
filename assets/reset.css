@@ -181,7 +181,7 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .crumb { display: flex; gap: 8px; flex-wrap: wrap; }
 .crumb a { text-decoration: none; }
 .crumb a:hover { color: var(--ink); }
-.head h1, .hero h1 { margin: 18px 0 0; font: 600 clamp(48px, 7.2vw, 96px)/.94 var(--disp); letter-spacing: -.045em; }
+.head h1, .hero h1 { margin: 18px 0 0; font: 500 clamp(48px, 7.2vw, 96px)/.94 var(--disp); letter-spacing: -.02em; }
 .head .sub, .hero .sub { margin: 20px 0 0; font: 400 14px/1.65 var(--mono); color: var(--ink2); max-width: 54ch; }
 .eyebrow { margin-top: 26px; }
 
@@ -236,7 +236,7 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .spec + .sec-title { margin-top: 72px; }
 .sec-h a:hover { color: var(--ink); }
 .sec-title { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); gap: 28px; align-items: end; margin: 22px 0 30px; }
-.big { margin: 0; font: 600 clamp(40px, 5.6vw, 76px)/.98 var(--disp); letter-spacing: -.04em; }
+.big { margin: 0; font: 500 clamp(40px, 5.6vw, 76px)/.98 var(--disp); letter-spacing: -.02em; }
 .sec-title p { margin: 0; font: 400 13.5px/1.6 var(--mono); color: var(--ink2); }
 
 /* ---------- the live table (Metapad) ---------- */
@@ -435,7 +435,7 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 /* ---------- coin page (Metapad) ---------- */
 .coin-head { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 36px; align-items: end; padding: 44px 0 34px; }
 .coin-head .status-line { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 18px; }
-.coin-head h1 { margin: 14px 0 0; font: 600 clamp(44px, 6.6vw, 92px)/.95 var(--disp); letter-spacing: -.045em; word-break: break-word; }
+.coin-head h1 { margin: 14px 0 0; font: 500 clamp(44px, 6.6vw, 92px)/.95 var(--disp); letter-spacing: -.02em; word-break: break-word; }
 .coin-head .tick { display: flex; align-items: center; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
 .coin-head .tick .sym { font: 700 34px/1.2 "Flap", sans-serif; letter-spacing: .1em; color: var(--flap); }
 .coin-head .bigimg { width: 210px; height: 210px; border-radius: 8px; background: var(--card-s) center/cover no-repeat; border: 1px solid var(--line); }
