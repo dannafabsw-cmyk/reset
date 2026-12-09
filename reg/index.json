@@ -1,6 +1,33 @@
 {
  "coins": [
   {
+   "mint": "6E3zwcVaggajCHaKdWUDEFNYLe2png2nNTbm4gLpn1mV",
+   "pool": "AdCSfzzrJp6d1uGVJLu3EX6fwCZTKmNRxPpMNkvH97tz",
+   "config": "BxtydtyAHLa5b3yB1xnxNBfuF7zXFKBHvurTH7zUhPDC",
+   "mode": "stake",
+   "feeBps": 100,
+   "barUsd": 250,
+   "windowH": 24,
+   "startUsd": 5000,
+   "startMcapSol": 37.4,
+   "createdAt": 1796788300747,
+   "dev": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+   "feeWallet": "55XaFoKUNsRAsSHZhbassdHWhD1YfoHda9qYDWkm85Rb",
+   "name": "black",
+   "symbol": "BLACK",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@1abe3d992ceef97de87ffb5d14505a13eab42a49/coins/1796788293898-975da9.jpg",
+   "links": {},
+   "block0PartnerLamports": "0",
+   "quote": {
+    "mint": "SPCXxcqXj6e5dJDVNovHN8744zkbhM2bYudU45BimGb",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 6,
+    "symbol": "SPCX",
+    "name": "SpaceX - Backpack Securities",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://backpack.exchange/api/stock-logo/SPCX"
+   }
+  },
+  {
    "mint": "7hcvemNwxg2FMHwhtyzDfrRv8pDJjpFhJEfQ4FgcpR6k",
    "pool": "EusXJgSLgDJiTFD4pggicWNi4LHxsf3EyQBVbrHnms5y",
    "config": "FKS5L8naNTEDRCLKzf8t6utRMs9MY9Zjs7HdWzVwS7ag",
