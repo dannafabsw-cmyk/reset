@@ -101,8 +101,8 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -3; pointer-even
   color: var(--flap); font: 700 var(--tf)/var(--th) "Flap", "Arial Narrow", sans-serif; text-align: center; overflow: hidden;
   box-shadow: inset 0 0 0 1px rgba(150,222,228,.07), inset 0 1px 0 rgba(255,255,255,.07), inset 0 -2px 0 rgba(0,0,0,.4); perspective: 300px; }
 .flap .t::before { content: ""; position: absolute; inset: 0 0 50% 0; background: rgba(255,255,255,.04); pointer-events: none; }
-.flap .t::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: #02080A; pointer-events: none; }
-.flap .t span { display: block; transform-origin: 50% 50%; }
+.flap .t::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - .5px); height: 1px; background: rgba(0,0,0,.5); pointer-events: none; z-index: 0; }
+.flap .t span { position: relative; z-index: 1; display: block; transform-origin: 50% 50%; }
 .flap .t.go span { animation: flip .09s linear; }
 .flap .t.blank span { opacity: 0; }
 .flap.ph .t span { opacity: .3; }
@@ -201,16 +201,14 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .chip[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .chip svg { width: 13px; height: 13px; }
 .stage { position: relative; display: grid; place-items: center; aspect-ratio: 1 / 1; max-width: 470px; justify-self: end; width: 100%; }
-/* the scope: rings, a cross, a sweep going round, a ping each time the board changes word, and a few blips */
+/* the scope: one ring, a tick every 30°, a sweep going round, a ping each time the board changes word, and a few blips */
 .scope { position: absolute; inset: 3%; border-radius: 50%; overflow: hidden; border: 1px solid var(--line2);
   background:
-    radial-gradient(circle closest-side, transparent 0 calc(33.3% - 1px), rgba(150,222,228,.1) calc(33.3% - 1px) 33.3%, transparent 33.3% calc(66.6% - 1px), rgba(150,222,228,.1) calc(66.6% - 1px) 66.6%, transparent 66.6%),
-    linear-gradient(transparent calc(50% - .5px), rgba(150,222,228,.08) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)),
-    linear-gradient(90deg, transparent calc(50% - .5px), rgba(150,222,228,.08) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)),
-    radial-gradient(circle closest-side, rgba(16,60,70,.55), rgba(5,24,29,.25) 80%, rgba(5,24,29,0)); }
+    radial-gradient(circle closest-side, transparent 0 calc(62% - 1px), rgba(150,222,228,.08) calc(62% - 1px) 62%, transparent 62%),
+    radial-gradient(circle closest-side, rgba(16,60,70,.5), rgba(5,24,29,.22) 80%, rgba(5,24,29,0)); }
 .scope .sweep { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(rgba(194,238,240,0) 0deg 280deg, rgba(194,238,240,.14) 356deg, rgba(194,238,240,.34) 360deg); animation: sweep 6s linear infinite; }
 .scope::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-  background: repeating-conic-gradient(rgba(194,238,240,.34) 0 .45deg, transparent .45deg 6deg), repeating-conic-gradient(rgba(194,238,240,.55) 0 .6deg, transparent .6deg 30deg);
+  background: repeating-conic-gradient(rgba(194,238,240,.45) 0 .6deg, transparent .6deg 30deg);
   -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 15px), #000 calc(100% - 14px) calc(100% - 4px), transparent calc(100% - 3px)); mask: radial-gradient(closest-side, transparent calc(100% - 15px), #000 calc(100% - 14px) calc(100% - 4px), transparent calc(100% - 3px)); }
 @keyframes sweep { to { transform: rotate(1turn); } }
 .scope .ping { position: absolute; left: 50%; top: 50%; width: 100%; aspect-ratio: 1; border-radius: 50%; border: 1.5px solid var(--light); opacity: 0; transform: translate(-50%, -50%) scale(.32); }
@@ -219,7 +217,7 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .scope .blip { position: absolute; left: var(--x); top: var(--y); width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 10px 2px rgba(242,169,0,.55); opacity: 0; animation: blip 6s linear var(--d) infinite; }
 @keyframes blip { 0% { opacity: 1; } 45% { opacity: .15; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .scope .sweep, .scope .ping { display: none; } .scope .blip { animation: none; opacity: .55; } }
-.stage .board { position: relative; z-index: 1; padding: 16px 18px 18px; background: rgba(2,11,14,.72); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); border: 1px solid var(--line2); border-radius: 16px;
+.stage .board { position: relative; z-index: 1; padding: 18px 20px 18px; background: rgba(2,11,14,.72); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); border: 1px solid var(--line2); border-radius: 16px;
   box-shadow: 0 30px 70px -26px rgba(0,0,0,.9), 0 0 70px -24px rgba(194,238,240,.3); }
 .stage .board .lbl { color: var(--mut); display: flex; justify-content: space-between; margin-bottom: 12px; gap: 18px; }
 .stage .board .lbl b { color: var(--amber); font-weight: 400; }
@@ -707,3 +705,9 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
 .pair-src { margin: 8px 2px 2px; font: 400 11.5px/1.5 var(--mono); color: var(--mut); }
 .pair-src:empty { display: none; }
 .adm-fee .hold .hb { display: block; margin: 6px 0 0 auto; }
+
+/* ---------- explore: pairing ---------- */
+.pair-sel { height: 44px; padding: 0 36px 0 16px; border-radius: 999px; border: 1px solid var(--line2); background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23A6BFC3' stroke-width='1.4'/%3E%3C/svg%3E") right 14px center / 12px no-repeat;
+  font-size: 14px; font-weight: 500; color: var(--ink); appearance: none; -webkit-appearance: none; cursor: pointer; }
+.pair-sel:hover, .pair-sel:focus { outline: none; border-color: var(--ink2); }
+.card .pair-tag { margin-left: 8px; padding: 2px 7px; border: 1px solid var(--line2); border-radius: 999px; font: 400 11px/1.4 var(--mono); letter-spacing: .04em; color: var(--ink2); vertical-align: middle; }

@@ -111,7 +111,7 @@ function rows(tokens, empty) {
     const pi = el('span', { class: 'pi', 'aria-hidden': 'true' });
     icon(pi, t);
     const cur = (pair ? pair.mint : SOL_MINT) === t.mint, pasted = t.name === 'Use this address';
-    const name = el('b', {}, t.name || t.symbol || t.mint.slice(0, 4));
+    const name = el('b', {}, t.mint === SOL_MINT ? 'Solana' : t.name || t.symbol || t.mint.slice(0, 4));   // SOL is the default, not "Wrapped SOL"
     if (t.verified) {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('class', 'vf'); svg.setAttribute('aria-label', 'Verified');

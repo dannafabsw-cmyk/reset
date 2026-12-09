@@ -124,7 +124,8 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.locator('input[type="radio"]').count(), 0);
       assert.equal(await p.locator('#feeWallet').count(), 0);              // the dev's fees go to the wallet that launches
       assert.doesNotMatch(await p.textContent('form'), /Who can change it|Starting market cap|Trading fee|Fee wallet/);
-      assert.equal(await p.textContent('.kv div:has(dt:text-is("Fees to dev")) dd'), '30%');
+      // the ticket: one short list (the split lives in the chart under it)
+      assert.deepEqual(await p.locator('.ticket .kv dt').allTextContents(), ['Pairs with', 'Dev buy', 'Opens at', 'Trading fee', 'Block0', 'Liquidity', 'Network rent']);
       // where the 1% goes sits under the ticket, not in the form, and calls the dev "Dev"
       assert.equal(await p.locator('form .split').count(), 0);
       const fees = p.locator('.ticket .tk-fees .split');
@@ -196,6 +197,12 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.locator('#chart .pc-tabs button').count(), 5);
       await p.goBack();
       await p.waitForFunction(() => location.pathname.endsWith('/explore.html') && document.querySelectorAll('#coins .card').length === 5);
+      // every card says what it's paired with, and the menu filters by it
+      assert.deepEqual([...new Set(await p.locator('#coins .card .pair-tag').allTextContents())], ['SOL pair']);
+      assert.deepEqual(await p.locator('#pairSel option').allTextContents(), ['All pairings', 'SOL · 5']);
+      await p.selectOption('#pairSel', 'SOL');
+      assert.equal(await p.locator('#coins .card').count(), 5);
+      await p.selectOption('#pairSel', '');
       await p.goForward();
       await p.waitForFunction(() => location.pathname.endsWith('/coin.html') && document.querySelector('#chart .pc-line'));
       // How it works and Home draw their fee graphs again; Home's board flips again; the gauge comes back
