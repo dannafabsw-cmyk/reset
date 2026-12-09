@@ -4,8 +4,12 @@
  },
  "coins": {
   "9sGrC7Y1eYqMGpxPWtoQMUAAudzdWSj7zKtM2kzLqest": {
-   "partnerClaimed": "317812596",
-   "yours": "317812596"
+   "partnerClaimed": "1642031741",
+   "yours": "317812596",
+   "holders": "1324219145",
+   "holderSigs": [
+    "4wqAAm1J4aJu7oyDLGRdjrD1zuAqmnWxnTY2U75ZyepfuzMsJs3jiyTE8jMnpNf1RM9bQCQM4UpjHksub2ugMg6Q"
+   ]
   },
   "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY": {
    "partnerClaimed": "1161335",
@@ -17,6 +21,23 @@
   }
  },
  "log": [
+  {
+   "t": 1796782345295,
+   "kind": "holdersToYou",
+   "mint": "9sGrC7Y1eYqMGpxPWtoQMUAAudzdWSj7zKtM2kzLqest",
+   "symbol": "SLOPPY",
+   "lamports": "1324219145",
+   "sig": "4wqAAm1J4aJu7oyDLGRdjrD1zuAqmnWxnTY2U75ZyepfuzMsJs3jiyTE8jMnpNf1RM9bQCQM4UpjHksub2ugMg6Q",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA",
+   "quote": {
+    "mint": "pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 6,
+    "symbol": "PUMP",
+    "name": "Pump",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://ipfs.io/ipfs/bafkreibyb3hcn7gglvdqpmklfev3fut3eqv3kje54l3to3xzxxbgpt5wjm"
+   }
+  },
   {
    "t": 1796780950474,
    "mint": "6XMvsJkbt9g56sBMg7QcEmGi8TtGcuNNYbjFUx9PLQ6V",
