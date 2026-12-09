@@ -1,0 +1,42 @@
+{
+ "mint": "9sGrC7Y1eYqMGpxPWtoQMUAAudzdWSj7zKtM2kzLqest",
+ "pool": "86pThEUgGQWpa4jnrxfoLCaTrtGcCA9EiHMi84ePQyMA",
+ "config": "1G8Bs4oJEg9ahwLULCgtcwzVruDAcWHU9xZG8aa4FQc",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 2130000,
+ "quote": {
+  "mint": "pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn",
+  "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "decimals": 6,
+  "symbol": "PUMP",
+  "name": "Pump",
+  "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://ipfs.io/ipfs/bafkreibyb3hcn7gglvdqpmklfev3fut3eqv3kje54l3to3xzxxbgpt5wjm"
+ },
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1796779797571,
+ "dev": "ALe8NAmXrvDZRR93UPx52UxpH3GcbuGrtkAJCwhXznXT",
+ "feeWallet": "ALe8NAmXrvDZRR93UPx52UxpH3GcbuGrtkAJCwhXznXT",
+ "name": "sloppy",
+ "symbol": "SLOPPY",
+ "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@4cd12749e6230887e61536fc535a0e43e9560ae3/coins/1796779794829-6b13dd.json",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@8f31b68d6d89e154aa45d3479e081d942ff5fd6a/coins/1796779794829-6b13dd.png",
+ "links": {},
+ "launchSig": "4SV59532JjDMQsempmszi1wrNmPLWNwhWBEB5vWgwmgiZ7zWLJueRxAhdqkpcmGdE51rHbafUT8jHevnc56TrUna",
+ "history": [
+  {
+   "t": 1796779797571,
+   "name": "sloppy",
+   "symbol": "SLOPPY",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@4cd12749e6230887e61536fc535a0e43e9560ae3/coins/1796779794829-6b13dd.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@8f31b68d6d89e154aa45d3479e081d942ff5fd6a/coins/1796779794829-6b13dd.png",
+   "by": "launch",
+   "sig": "4SV59532JjDMQsempmszi1wrNmPLWNwhWBEB5vWgwmgiZ7zWLJueRxAhdqkpcmGdE51rHbafUT8jHevnc56TrUna"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "3PqptsqsYLekekakLrr3qbNXti3uQ8pT4X7qWJgnv6sWsHg8vUNecNvYDNTqXzCVbD6SKKhERbCJTrjdHdeVDcdq"
+}
