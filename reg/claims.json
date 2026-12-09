@@ -28,11 +28,32 @@
    "yours": "5"
   },
   "7hcvemNwxg2FMHwhtyzDfrRv8pDJjpFhJEfQ4FgcpR6k": {
-   "partnerClaimed": "2227",
-   "yours": "2227"
+   "partnerClaimed": "11502",
+   "yours": "2227",
+   "holders": "9275",
+   "holderSigs": [
+    "5FiWCnb8P6inBKQYj7REMLDrQmpaGVPhNxdfyyMzh4YKD4xRWEzb7SoUwgLaiNFJRQ5zffKEVT4weSXbBAqoty1P"
+   ]
   }
  },
  "log": [
+  {
+   "t": 1796804215480,
+   "kind": "holdersToYou",
+   "mint": "7hcvemNwxg2FMHwhtyzDfrRv8pDJjpFhJEfQ4FgcpR6k",
+   "symbol": "BBB",
+   "lamports": "9275",
+   "sig": "5FiWCnb8P6inBKQYj7REMLDrQmpaGVPhNxdfyyMzh4YKD4xRWEzb7SoUwgLaiNFJRQ5zffKEVT4weSXbBAqoty1P",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA",
+   "quote": {
+    "mint": "BBosJLw8ZzoATiEyywiifx7AgmrD2Cm3XjFWbhbRhChy",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 6,
+    "symbol": "BB",
+    "name": "BlackBerry - Backpack Securities",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://backpack.exchange/api/stock-logo/BB"
+   }
+  },
   {
    "t": 1796804208200,
    "mint": "AJy1GRdrpYCzY9TkSmnRS6MvCzZHYYnn76bBPkY4BPTM",
