@@ -61,6 +61,22 @@ export async function search(q, get = getJson) {
   return j.map(jupToken).filter(t => t.mint);
 }
 
+/* The checkmark: every xStock and every Backpack stock, and any token pump.fun or Float lists as a pair. Nothing
+   else, whatever Jupiter says about it. */
+export const isXStock = t => (t.tags || []).includes('xstocks') || /\bxStock\b/.test(t.name || '');
+export const isBackpackStock = t => /backpack securities/i.test(t.name || '');
+export function checked(t, listed) { return isXStock(t) || isBackpackStock(t) || listed.has(t.mint); }
+
+/* pump.fun's and Float's pairs as one set (pump.fun's read from Solana, kept 10 minutes; Float's saved) */
+let listedKept = { at: 0, v: null };
+export async function listedMints({ pump = pumpQuoteMints, now = Date.now() } = {}) {
+  if (listedKept.v && now - listedKept.at < 10 * 60_000) return listedKept.v;
+  const pl = await pump().catch(() => null);
+  const v = new Set([...(pl || []), ...Object.values(FLOAT_PAIRS).flat()]);
+  if (pl && pl.length) listedKept = { at: now, v };
+  return v;
+}
+
 /* stock, crypto or meme, as pump.fun sorts its pairs */
 export function kindOf(t) {
   if (t.stock) return 'stock';
@@ -111,7 +127,7 @@ export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get =
     // Float's stock groups (xStock, Sunrise, PreStock) are stocks unless the token is plainly crypto (Sunrise also
     // brings over coins like LINK); its Custom group is memes; its other groups crypto; pump.fun's, by Jupiter's tags
     const kind = t.stock ? 'stock' : STOCK_GROUPS.has(g) ? (kindOf(t) === 'crypto' ? 'crypto' : 'stock') : g === 'custom' ? 'meme' : g ? 'crypto' : kindOf(t);
-    out.push({ ...t, kind, pump: pumpSet.has(t.mint), float: floatGroup.has(t.mint) });
+    out.push({ ...t, kind, pump: pumpSet.has(t.mint), float: floatGroup.has(t.mint), verified: true });   // pump.fun's or Float's: checked
   }
   const real = await stockPrices(out.filter(t => t.kind === 'stock').map(t => t.mint), get);
   const safe = out.filter(t => !unhealthy(t, real.get(t.mint), true));
@@ -167,7 +183,9 @@ export default route(async (req, res) => {
     const text = String(q).trim().slice(0, 64);
     if (!text) return send(res, 200, { tokens: [] });
     // only tokens a curve could be set in: with a price and a real name (a pasted address is checked on its own)
-    const found = (await search(text)).filter(t => t.mint === text || (t.usd > 0 && t.name && t.symbol));   // picking one checks its pool
+    const [res0, listed] = await Promise.all([search(text), listedMints()]);
+    const found = res0.filter(t => t.mint === text || (t.usd > 0 && t.name && t.symbol))   // picking one checks its pool
+      .map(t => ({ ...t, verified: checked(t, listed) }));
     found.sort((a, b) => (b.mint === text) - (a.mint === text) || b.verified - a.verified || b.liquidity - a.liquidity);   // the real one above copycats
     // an empty answer (Jupiter busy) is never kept at the edge, so the next visitor asks again
     return send(res, 200, { tokens: found.slice(0, 20).map(t => ({ ...t, kind: kindOf(t), tags: undefined })) }, found.length ? 'public, s-maxage=120' : 'no-store');

@@ -104,7 +104,7 @@ P.btn.addEventListener('click', () => openPanel(P.panel.hidden));
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !P.panel.hidden) { openPanel(false); P.btn.focus(); } });
 for (const b of P.panel.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { P.q.value = ''; showTab(b.dataset.tab); });
 
-const CHECK = 'M4.5 8.2 7 10.6l4.6-5.2';                     // a tick in a circle: Jupiter has verified it
+const CHECK = 'M4.5 8.2 7 10.6l4.6-5.2';                     // a tick in a circle: an xStock, a Backpack stock, or one of pump.fun's or Float's pairs
 function rows(tokens, empty) {
   P.list.replaceChildren();
   if (!tokens.length) { P.list.append(el('li', { class: 'empty' }, empty)); return; }
@@ -140,16 +140,11 @@ function solLogo(j) {
 }
 const TAB_NAMES = { all: 'All', stock: 'Stocks', crypto: 'Crypto', meme: 'Memes' };
 function source(j) {
-  const p = j && j.pump, all = (j && j.tokens) || [];
+  const all = (j && j.tokens) || [];
   for (const b of P.panel.querySelectorAll('[data-tab]')) {
     const n = b.dataset.tab === 'all' ? all.length : all.filter(t => t.kind === b.dataset.tab).length;
     b.textContent = `${TAB_NAMES[b.dataset.tab]} · ${n.toLocaleString('en-US')}`;
   }
-  const f = j && j.float;
-  $('#pairSrc').textContent = `${all.length.toLocaleString('en-US')} pairs: pump.fun’s custom pairs`
-    + (p && p.listed ? ` (${p.here} of its ${p.listed} work here right now, and new ones show up on their own)` : '')
-    + ` and Float’s` + (f && f.listed ? ` (${f.here} of its ${f.listed})` : '')
-    + `. Any other token: paste its address.`;
 }
 async function showTab(name) {
   tab = name;
@@ -202,7 +197,7 @@ async function choose(t) {
     const r = await api('/api/token?pair=' + t.mint);
     if (!r.ok) throw new Error(r.reason || 'That token can’t be a pairing asset.');
     applyPair({ ...r.quote, images: [t.image, ...(r.quote.images || []), r.quote.image], name: r.quote.name || t.name, usd: r.usd, maxDev: r.maxDev });
-    P.hint.textContent = `Paired with ${r.quote.symbol}. It still opens at $5K and graduates where pump.fun’s coins do: about ${fmtAmt(r.fill, r.quote.symbol, 2)} fills the curve. Fees and holder payouts come in ${r.quote.symbol}. You still enter your dev buy in SOL: it’s swapped to ${r.quote.symbol} for you.`;
+    P.hint.textContent = `Paired with ${r.quote.symbol}. It still opens at $5K and graduates where pump.fun’s coins do: about ${S.cfg && S.cfg.solUsd ? fmtAmt(Math.round(r.fill * r.usd / S.cfg.solUsd), 'SOL', 0) : fmtAmt(r.fill, r.quote.symbol, 2)} fills the curve. Fees and holder payouts come in ${r.quote.symbol}. You still enter your dev buy in SOL: it’s swapped to ${r.quote.symbol} for you.`;
   } catch (e) {
     P.hint.classList.add('bad');
     P.hint.textContent = friendly(e);

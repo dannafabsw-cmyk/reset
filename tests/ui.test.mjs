@@ -301,7 +301,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.deepEqual(await p.locator('.pair-list .pm b').allTextContents(), ['$35.00B', '$82.90M', '$5.00M']);
       assert.equal(await p.textContent('.pair-list li:nth-child(2) .pm small'), 'Liquidity · $1.36M');
       assert.equal(await p.locator('.pair-list li:nth-child(2) .vf').count(), 1);            // verified
-      assert.match(await p.textContent('#pairSrc'), /^3 pairs: pump\.fun’s custom pairs \(1 of its 93 work here right now.*and Float’s\. Any other token: paste its address\.$/);
+      assert.equal(await p.locator('#pairSrc').count(), 0);                     // no line under the list
       assert.deepEqual(await p.locator('.pair-tabs button').allTextContents(), ['All · 3', 'Stocks · 1', 'Crypto · 1', 'Memes · 1']);
       await p.click('.pair-tabs [data-tab="meme"]');
       assert.deepEqual(await p.locator('.pair-list .pn small').allTextContents(), ['MEME']);
@@ -315,7 +315,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       await p.waitForTimeout(300);                                            // its logo doesn't load: the letter stays
       assert.equal(await p.textContent('#pairImg'), 'T');
       assert.equal(await p.evaluate(() => document.querySelector('#pairImg').classList.contains('has')), false);
-      assert.match(await p.textContent('#pairHint'), /about 287\.5 TSLAx fills the curve/);
+      assert.match(await p.textContent('#pairHint'), /about 693 SOL fills the curve/);
       await p.fill('#devBuy', '0.05');
       // 4% is 0.0123 TSLAx at $361.58 = $4.45 = 0.0296 SOL at $150, less 2% for the swap: 0.029 SOL
       assert.match(await p.textContent('#devHint'), /most you can buy is 0\.029 SOL/);

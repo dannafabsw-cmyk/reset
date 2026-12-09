@@ -666,7 +666,7 @@ test('graduation: read from pump.fun’s own settings on Solana', async () => {
 
 /* ---------- pairing tokens (stocks and anything else) ---------- */
 import { extensionVerdict, readQuote, curveIn, SOL_QUOTE } from '../api/_lib/quote.js';
-import { jupToken, search, pairs, kindOf, decodeQuoteControl, QC_DISC } from '../api/token.js';
+import { jupToken, search, pairs, kindOf, decodeQuoteControl, QC_DISC, checked, listedMints } from '../api/token.js';
 import { badgedMints, BADGE_DISC } from '../api/_lib/quote.js';
 import { rates, asLamports } from '../api/stats.js';
 
@@ -833,4 +833,15 @@ test('pairing: an empty list (lookups failed) is never kept; the last good one i
   let asked = 0;
   await pairs({ ...deps, get: async u => { asked++; return ok(u); }, now: base + 11 * 60_000 + 1000 });
   assert.ok(asked > 0);                                                             // and the failure wasn't kept: it built again
+});
+
+test('pairing: the checkmark is xStocks, Backpack stocks, and pump.fun’s or Float’s pairs only', async () => {
+  const listed = await listedMints({ pump: async () => ['PumpListed11111111111111111111111111111111'], now: 1 });
+  const j = (id, name, tags = []) => jupToken({ id, symbol: 'X', name, tags, isVerified: true });
+  assert.equal(checked(j('a', 'Tesla xStock', ['stocks']), listed), true);
+  assert.equal(checked(j('b', 'Circle Internet Group - Backpack Securities'), listed), true);
+  assert.equal(checked(j('PumpListed11111111111111111111111111111111', 'Some coin'), listed), true);
+  assert.equal(checked(j('HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr', 'EURC'), listed), true);         // on Float's list
+  assert.equal(checked(j('c', 'Verified on Jupiter only'), listed), false);
+  assert.equal(checked(j('d', 'Apple (Ondo Tokenized)', ['stocks']), listed), false);                     // a stock, but not xStock or Backpack
 });

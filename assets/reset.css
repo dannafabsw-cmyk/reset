@@ -711,3 +711,5 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
   font-size: 14px; font-weight: 500; color: var(--ink); appearance: none; -webkit-appearance: none; cursor: pointer; }
 .pair-sel:hover, .pair-sel:focus { outline: none; border-color: var(--ink2); }
 .coin-head .pair-chip { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 999px; font: 400 12px/1 var(--mono); letter-spacing: .04em; color: var(--ink2); }
+.pair-list { scrollbar-width: none; }
+.pair-list::-webkit-scrollbar { display: none; }
