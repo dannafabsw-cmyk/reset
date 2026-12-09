@@ -14,7 +14,7 @@ import { RULES, LIMIT, buildLaunch, checkCosign, readPool, block0Inflow, block0S
 import { solUsd, getJson, postJson } from './_lib/price.js';
 import { sharedConfig } from './_lib/configs.js';
 import { pumpGraduationSol } from './_lib/pump.js';
-import { readQuote, tokenUsd, badgeChecker, isSol, SOL_QUOTE, curveIn } from './_lib/quote.js';
+import { readQuote, tokenUsd, badgeChecker, isSol, SOL_QUOTE, curveIn, assertHealthy } from './_lib/quote.js';
 import { cdnPrefix, readJson, coinPath, saveCoin } from './_lib/store.js';
 import { settings } from './_lib/settings.js';
 
@@ -36,6 +36,7 @@ export default route(async (req, res) => {
     if (!isAddress(p.payer) || !isAddress(p.quoteMint)) throw new HttpError(400, 'That address isn’t valid.');
     const quote = await readQuote(p.quoteMint, { badge: badgeChecker(await solana()) });   // only into a token a curve can use
     if (isSol(quote)) throw new HttpError(400, 'A SOL coin’s dev buy needs no swap.');
+    await assertHealthy(quote);                             // and that's safe to trade through
     const lamports = Math.round(Number(p.lamports));
     if (!(lamports >= 1e6 && lamports <= 100e9)) throw new HttpError(400, 'The dev buy needs to be between 0.001 and 100 SOL.');
     const q = await getJson(`https://lite-api.jup.ag/swap/v1/quote?inputMint=${SOL_QUOTE.mint}&outputMint=${quote.mint}&amount=${lamports}&slippageBps=100&restrictIntermediateTokens=true`);
@@ -63,6 +64,7 @@ export default route(async (req, res) => {
     const quote = p.quoteMint && p.quoteMint !== SOL_QUOTE.mint
       ? (isAddress(p.quoteMint) ? await readQuote(p.quoteMint, { badge: badgeChecker(await solana()) }) : (() => { throw new HttpError(400, 'That pairing token address isn’t valid.'); })())
       : { ...SOL_QUOTE };
+    await assertHealthy(quote);                             // real liquidity, and a real price (no-op for SOL)
     const devBuySol = Number(p.devBuySol || 0);              // in whole units of the pairing token
     if (!(devBuySol >= 0) || !Number.isFinite(devBuySol)) throw new HttpError(400, 'That dev buy isn’t a valid amount.');
     const links = {};

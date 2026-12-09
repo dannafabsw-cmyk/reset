@@ -764,3 +764,25 @@ test('admin: taking a coin’s holders’ share leaves Yours as it was and the b
   assert.equal(after.reserved, 0n);                                   // the bot sees nothing left for holders
   assert.equal(after.yours, before.yours);                            // your share is untouched
 });
+
+test('pairing: dead tokens are refused — GILDx’s $6.57 pool and $342,195 price', async () => {
+  const { unhealthy, assertHealthy, MIN_LIQ_USD } = await import('../api/_lib/quote.js');
+  assert.match(unhealthy({ symbol: 'GILDx', liquidity: 6.57, usd: 342195.41 }, 171.65), /GILDx has only \$7 of liquidity/);
+  assert.match(unhealthy({ symbol: 'XYZx', liquidity: 2e6, usd: 342195.41 }, 171.65), /far from the real share price \(\$172\)/);
+  assert.equal(unhealthy({ symbol: 'TSLAx', liquidity: 1.36e6, usd: 361.58 }, 355.2), '');   // within 15%
+  assert.equal(unhealthy({ symbol: 'cbBTC', liquidity: MIN_LIQ_USD, usd: 90000 }), '');       // no share price: liquidity only
+  const GILD = 'XsmAFboVqfDwGPgXfd7oCunvYAYSzzkuKE2BDRzwjGy';
+  const get = async url => (url.includes('/price/v3') ? { [GILD]: { usdPrice: 342195.41, stockData: { price: 171.65 } } } : [{ id: GILD, usdPrice: 342195.41, liquidity: 6.57 }]);
+  await assert.rejects(assertHealthy({ mint: GILD, symbol: 'GILDx' }, { get }), e => e.status === 400 && /only \$7 of liquidity/.test(e.message));
+  assert.equal(await assertHealthy({ mint: 'So11111111111111111111111111111111111111112', symbol: 'SOL' }, { get }), null);
+});
+
+test('pairing: the list drops thin tokens and stocks priced far from their real share price', async () => {
+  const T22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+  const j = (id, symbol, o) => ({ id, symbol, name: symbol + ' xStock', decimals: 8, tokenProgram: T22, usdPrice: 100, mcap: 1e7, liquidity: 1e6, isVerified: true, tags: ['stocks'], ...o });
+  const verified = [j('GOOD', 'TSLAx', {}), j('THIN', 'GILDx', { liquidity: 6.57 }), j('OFF', 'ABCx', { usdPrice: 5000 })];
+  const get = async url => (url.includes('tag?query=verified') ? verified : url.includes('/price/v3') ? { GOOD: { stockData: { price: 101 } }, OFF: { stockData: { price: 100 } } } : []);
+  const v = await pairs({ badges: async () => ['GOOD', 'THIN', 'OFF'], pump: async () => ['GOOD', 'THIN'], get, now: 3 + 11 * 60_000 });
+  assert.deepEqual(v.tokens.map(t => t.symbol), ['TSLAx']);
+  assert.deepEqual(v.pump, { listed: 2, here: 1 });
+});

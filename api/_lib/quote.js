@@ -113,3 +113,45 @@ export async function badgedMints(rpc = rpcDefault) {
   const list = Array.isArray(r) ? r : (r && r.value) || [];
   return [...new Set(list.map(a => b58encode(Buffer.from(a.account.data[0], 'base64'))))];
 }
+
+/* ---------- is a pairing token safe to trade through? ----------
+   A coin's every buy and sell goes through its pairing token, so a token with almost no liquidity on Solana eats
+   nearly everything traded through it, and its price there is junk (a $6 pool once priced Gilead's xStock at $342,195
+   against a real share price of $171.65, and a test launch lost 99.9% of what was traded). Two checks, from Jupiter:
+   enough liquidity, and for a tokenized stock, a Solana price close to the real share price Jupiter reports. */
+export const MIN_LIQ_USD = 25_000, MAX_DRIFT = 0.15;
+
+/* t: { symbol, liquidity, usd }. stock: the real share price, if it's a tokenized stock Jupiter has one for.
+   '' when it's fine, otherwise why not. */
+export function unhealthy(t, stock = null) {
+  const sym = t.symbol || 'That token';
+  if (!(Number(t.liquidity) >= MIN_LIQ_USD))
+    return `${sym} has only $${Math.round(Number(t.liquidity) || 0).toLocaleString('en-US')} of liquidity on Solana, so every buy and sell through it would lose most of its value. Pairing tokens need $${MIN_LIQ_USD.toLocaleString('en-US')} or more.`;
+  if (stock > 0 && t.usd > 0 && Math.abs(t.usd / stock - 1) > MAX_DRIFT)
+    return `${sym}’s price on Solana ($${fmtUsdShort(t.usd)}) is far from the real share price ($${fmtUsdShort(stock)}), so its market there is broken.`;
+  return '';
+}
+const fmtUsdShort = n => n.toLocaleString('en-US', { maximumFractionDigits: n >= 100 ? 0 : 2 });
+
+/* the real share prices Jupiter reports for tokenized stocks (Map mint → $), 50 mints per call */
+export async function stockPrices(mints, get) {
+  const out = new Map();
+  for (let i = 0; i < mints.length; i += 50) {
+    const j = await get(`https://lite-api.jup.ag/price/v3?ids=${mints.slice(i, i + 50).join(',')}`).catch(() => null);
+    for (const [m, v] of Object.entries(j || {})) if (v && v.stockData && Number(v.stockData.price) > 0) out.set(m, Number(v.stockData.price));
+  }
+  return out;
+}
+
+/* Throws (status 400) if a pairing token isn't safe to trade through. Returns its Jupiter price when it is. */
+export async function assertHealthy(quote, { get } = {}) {
+  if (isSol(quote)) return null;
+  const g = get || (await import('./price.js')).getJson;
+  const s = await g(`https://lite-api.jup.ag/tokens/v2/search?query=${quote.mint}`);
+  const t = Array.isArray(s) && s.find(x => x && x.id === quote.mint);
+  if (!t) throw bad(`${quote.symbol} isn’t traded anywhere Jupiter can see, so it can’t be a pairing token.`);
+  const usd = Number(t.usdPrice) || 0, stock = (await stockPrices([quote.mint], g)).get(quote.mint) || null;
+  const why = unhealthy({ symbol: quote.symbol, liquidity: t.liquidity, usd }, stock);
+  if (why) throw bad(why);
+  return usd || null;
+}

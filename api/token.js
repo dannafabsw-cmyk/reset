@@ -5,8 +5,9 @@
      ?list=pairs      what a coin can pair with, like pump.fun's custom pairs: every pair pump.fun lists (read from its
                       program on Solana, so a pair pump.fun adds shows up here too) and every token Meteora has
                       approved, plus the big plain tokens, each as a stock, crypto or meme, with market cap,
-                      liquidity and price from Jupiter. Only tokens a curve can be set in: ones that pair on Meteora,
-                      with a price and a name.
+                      liquidity and price from Jupiter. Only tokens a curve can be set in and that are safe to trade
+                      through: they pair on Meteora, have a price and a name, $25K+ of liquidity, and (stocks) a
+                      price near the real share price.
      ?pair=<mint>     can a coin pair with this token? Its details, dollar price, the curve in it (start, graduation and
                       what fills it, the same dollar amounts as a SOL coin's) and the biggest dev buy, or why it can't.
    All public, no keys. Answers are kept at Vercel's edge for a little while. */
@@ -14,7 +15,7 @@ import { route, send, query, HttpError } from './_lib/http.js';
 import { isAddress, solana, rpc as rpcDefault, b58encode } from './_lib/env.js';
 import { tokenInfo } from './_lib/token.js';
 import { getJson, solUsd, tokenUsd } from './_lib/price.js';
-import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints, TOKEN_PROGRAM, TOKEN_2022 } from './_lib/quote.js';
+import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints, TOKEN_PROGRAM, TOKEN_2022, unhealthy, stockPrices, assertHealthy } from './_lib/quote.js';
 import { pumpGraduationSol } from './_lib/pump.js';
 import { RULES, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
 
@@ -92,11 +93,14 @@ export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get =
     if (!listed && !t.verified) continue;
     out.push({ ...t, kind, pump: pumpSet.has(t.mint) });
   }
-  out.sort((a, b) => b.mcap - a.mcap);
+  // only tokens it's safe to trade through: real liquidity, and for stocks a price near the real share price
+  const real = await stockPrices(out.filter(t => t.kind === 'stock').map(t => t.mint), get);
+  const safe = out.filter(t => !unhealthy(t, real.get(t.mint)));
+  safe.sort((a, b) => b.mcap - a.mcap);
   let memes = 0;
   const v = {
-    tokens: out.filter(t => t.kind !== 'meme' || t.pump || ++memes <= MEMES).map(({ tags, ...t }) => t),
-    pump: { listed: pl.length, here: out.filter(t => t.pump).length },
+    tokens: safe.filter(t => t.kind !== 'meme' || t.pump || ++memes <= MEMES).map(({ tags, ...t }) => t),
+    pump: { listed: pl.length, here: safe.filter(t => t.pump).length },
   };
   pairsKept = { at: now, v };
   return v;
@@ -105,8 +109,9 @@ export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get =
 /* the curve in a pairing token, and the most a dev can buy in it */
 const curveCache = new Map();
 export async function pairCheck(mint, deps = {}) {
-  const { S = await solana(), sol = await solUsd(), grad = await pumpGraduationSol(), price = tokenUsd, read = readQuote } = deps;
+  const { S = await solana(), sol = await solUsd(), grad = await pumpGraduationSol(), price = tokenUsd, read = readQuote, health = assertHealthy } = deps;
   const quote = mint === SOL_QUOTE.mint ? { ...SOL_QUOTE } : await read(mint, { badge: badgeChecker(S) });
+  await health(quote);
   const startSol = startMcapSolFor(sol), endSol = endMcapSolFor(sol, grad);
   if (!startSol) throw Object.assign(new Error('Couldn’t get SOL’s price. Try again in a minute.'), { status: 503 });
   const cv = curveIn(quote, { startSol, endSol, solUsd: sol, quoteUsd: isSol(quote) ? sol : await price(quote.mint) });
@@ -129,7 +134,7 @@ export default route(async (req, res) => {
     const text = String(q).trim().slice(0, 64);
     if (!text) return send(res, 200, { tokens: [] });
     // only tokens a curve could be set in: with a price and a real name (a pasted address is checked on its own)
-    const found = (await search(text)).filter(t => t.mint === text || (t.usd > 0 && t.name && t.symbol));
+    const found = (await search(text)).filter(t => t.mint === text || (t.usd > 0 && t.name && t.symbol && !unhealthy(t)));
     return send(res, 200, { tokens: found.slice(0, 20).map(t => ({ ...t, kind: kindOf(t), tags: undefined })) }, 'public, s-maxage=120');
   }
   if (pair != null) {
