@@ -195,10 +195,12 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.match(new URL(p.url()).pathname, /\/coin\.html$/);
       assert.equal(await p.evaluate(() => window.__stay), 1);
       assert.equal(await p.locator('#chart .pc-tabs button').count(), 5);
+      assert.equal(await p.textContent('#pairChip'), 'Paired with SOL');   // next to Copy CA
+      assert.equal(await p.isVisible('#pairChip'), true);
       await p.goBack();
       await p.waitForFunction(() => location.pathname.endsWith('/explore.html') && document.querySelectorAll('#coins .card').length === 5);
-      // every card says what it's paired with, and the menu filters by it
-      assert.deepEqual([...new Set(await p.locator('#coins .card .pair-tag').allTextContents())], ['SOL pair']);
+      // the menu filters by pairing (the cards themselves don't say it: the coin's page does)
+      assert.equal(await p.locator('#coins .card .pair-tag').count(), 0);
       assert.deepEqual(await p.locator('#pairSel option').allTextContents(), ['All pairings', 'SOL · 5']);
       await p.selectOption('#pairSel', 'SOL');
       assert.equal(await p.locator('#coins .card').count(), 5);

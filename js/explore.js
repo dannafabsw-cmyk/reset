@@ -31,7 +31,7 @@ function card(c) {
     el('span', { class: 'bleed', style: bg(c.image) }),
     grad ? el('span', { class: 'grad', text: 'Graduated' }) : null,
     el('span', { class: 'c-top' }, el('span', { class: 'img', style: bg(c.image) }), el('b', { text: c.name || 'Unnamed' })),
-    el('span', { class: 'tile-row' }, el('span', { class: 'tk-sym', text: `$${c.symbol || '?'}` }), el('span', { class: 'pair-tag', title: 'Paired with', text: `${pairOf(c)} pair` })),
+    el('span', { class: 'tile-row' }, el('span', { class: 'tk-sym', text: `$${c.symbol || '?'}` })),
     el('span', { class: 'mc', text: c.mcapUsd != null ? fmtUsd(c.mcapUsd) : c.mcapSol ? fmtAmt(c.mcapSol, c.unit || 'SOL', 0) : '—' }),
     el('span', { class: 'meta' },
       el('span', { text: c.createdAt ? `Launched ${ago(c.createdAt)}` : 'Launched on reset' }),

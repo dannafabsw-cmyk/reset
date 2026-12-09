@@ -107,6 +107,7 @@ async function finishLaunch(tk) {
 }
 
 /* ---------- render ---------- */
+const out0 = () => !!C.outside || !C.named && !C.coin.mode;   // not one of reset's coins (or not known yet)
 const isGrad = () => !!((C.pool && C.pool.migrated) || (PREVIEW && C.coin.curvePct >= 100));
 
 function render() {
@@ -117,6 +118,9 @@ function render() {
   $('#sym').textContent = c.symbol ? '$' + c.symbol : '';
   const cp = $('#copyCa');
   if (cp && !cp.dataset.on) { cp.dataset.on = '1'; cp.replaceWith(Object.assign(copyButton(MINT), { id: 'copyCa' })); }
+  // what it trades against, for a coin launched here (SOL unless it was paired with another token)
+  const pc = $('#pairChip');
+  if (pc) { pc.hidden = out0(); pc.textContent = `Paired with ${(c.quote && c.quote.symbol) || 'SOL'}`; }
   $('#name').textContent = c.name || (C.named ? 'Unnamed coin' : 'Loading…');
   showImage($('#img'), c.images && c.images.length ? c.images : c.image);
   const grad = isGrad(), out = C.outside, x = C.dex;
@@ -192,8 +196,7 @@ function renderCurve() {
   const pct = PREVIEW ? c.curvePct : p ? p.curvePct : null;
   $('#curveV').textContent = pct == null ? '—' : grad ? '100%' : `${pct.toFixed(1)}%`;
   $('#curveBar').style.width = `${Math.min(100, grad ? 100 : pct || 0)}%`;
-  const pairs = c.quote && c.quote.symbol ? ` · paired with ${c.quote.symbol}` : '';
-  $('#curveL').textContent = pct == null ? '' : (grad ? 'Curve full' : `${pct.toFixed(1)}% of the curve`) + pairs;
+  $('#curveL').textContent = pct == null ? '' : grad ? 'Curve full' : `${pct.toFixed(1)}% of the curve`;
   $('#curveR').textContent = grad ? 'Moved to a Meteora pool' : pct != null ? 'Then it moves to a Meteora pool' : '';
   $('#fee').textContent = c.feeBps ? `${c.feeBps / 100}%` : '—';
   $('#modeL').textContent = 'Proposal deposit';

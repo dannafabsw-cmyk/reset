@@ -710,4 +710,4 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
 .pair-sel { height: 44px; padding: 0 36px 0 16px; border-radius: 999px; border: 1px solid var(--line2); background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23A6BFC3' stroke-width='1.4'/%3E%3C/svg%3E") right 14px center / 12px no-repeat;
   font-size: 14px; font-weight: 500; color: var(--ink); appearance: none; -webkit-appearance: none; cursor: pointer; }
 .pair-sel:hover, .pair-sel:focus { outline: none; border-color: var(--ink2); }
-.card .pair-tag { margin-left: 8px; padding: 2px 7px; border: 1px solid var(--line2); border-radius: 999px; font: 400 11px/1.4 var(--mono); letter-spacing: .04em; color: var(--ink2); vertical-align: middle; }
+.coin-head .pair-chip { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 999px; font: 400 12px/1 var(--mono); letter-spacing: .04em; color: var(--ink2); }
