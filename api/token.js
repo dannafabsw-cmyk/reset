@@ -15,7 +15,7 @@ import { route, send, query, HttpError } from './_lib/http.js';
 import { isAddress, solana, rpc as rpcDefault, b58encode } from './_lib/env.js';
 import { tokenInfo } from './_lib/token.js';
 import { getJson, solUsd, tokenUsd } from './_lib/price.js';
-import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints, TOKEN_PROGRAM, TOKEN_2022, unhealthy, stockPrices, assertHealthy, pooled } from './_lib/quote.js';
+import { readQuote, badgeChecker, curveIn, isSol, SOL_QUOTE, badgedMints, TOKEN_PROGRAM, TOKEN_2022, unhealthy, stockPrices, assertHealthy, poolless } from './_lib/quote.js';
 import { pumpGraduationSol } from './_lib/pump.js';
 import { RULES, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
 
@@ -82,7 +82,8 @@ export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get =
   const missing = pl.filter(m => !known.has(m));            // pump.fun pairs Jupiter hasn't verified: look them up
   for (let i = 0; i < missing.length; i += 20) for (const t of await search(missing.slice(i, i + 20).join(','), get).catch(() => [])) known.set(t.mint, t);
   const pairsOnMeteora = t => t.program === TOKEN_PROGRAM || badged.has(t.mint) || (t.program === TOKEN_2022 && /pump$/.test(t.mint));
-  const usable = t => t.usd > 0 && t.symbol && t.name && !t.name.startsWith(t.mint.slice(0, 4)) && pairsOnMeteora(t);
+  // a price, a name, and some liquidity somewhere (any amount: Jupiter lists none for a token with no pool, like BBx)
+  const usable = t => t.usd > 0 && t.liquidity > 0 && t.symbol && t.name && !t.name.startsWith(t.mint.slice(0, 4)) && pairsOnMeteora(t);
   const out = [];
   for (const t of known.values()) {
     if (!usable(t)) continue;
@@ -96,9 +97,8 @@ export async function pairs({ badges = badgedMints, pump = pumpQuoteMints, get =
   // only tokens people can trade: a pool of their own (checked for the stocks and the tokens only pump.fun or Meteora
   // list; Jupiter's verified big tokens all trade), and for stocks a price near the real share price
   const check = out.filter(t => t.kind === 'stock' || !t.verified).map(t => t.mint);
-  const [real, pools] = await Promise.all([stockPrices(out.filter(t => t.kind === 'stock').map(t => t.mint), get), pooled(check, get)]);
-  const checked = new Set(check);
-  const safe = out.filter(t => !unhealthy(t, real.get(t.mint), !checked.has(t.mint) || pools.has(t.mint)));
+  const [real, none] = await Promise.all([stockPrices(out.filter(t => t.kind === 'stock').map(t => t.mint), get), poolless(check, get)]);
+  const safe = out.filter(t => !unhealthy(t, real.get(t.mint), !none.has(t.mint)));
   safe.sort((a, b) => b.mcap - a.mcap);
   let memes = 0;
   const v = {
@@ -126,7 +126,9 @@ export async function pairCheck(mint, deps = {}) {
     curveCache.set(key, { fill: Number(params.migrationQuoteThreshold.toString()) / unit, maxDev: maxDevBuyLamports(S.L, S.client(), params, hi) / unit });
   }
   const c = curveCache.get(key);
-  return { ok: true, quote, usd: cv.usd, start: cv.start, end: cv.end, fill: c.fill, maxDev: c.maxDev };
+  const jup = isSol(quote) ? null : (await search(quote.mint).catch(() => [])).find(t => t.mint === quote.mint);
+  const images = [jup && jup.image, quote.image].filter(Boolean);
+  return { ok: true, quote: { ...quote, images }, usd: cv.usd, start: cv.start, end: cv.end, fill: c.fill, maxDev: c.maxDev };
 }
 
 export default route(async (req, res) => {
@@ -138,6 +140,7 @@ export default route(async (req, res) => {
     if (!text) return send(res, 200, { tokens: [] });
     // only tokens a curve could be set in: with a price and a real name (a pasted address is checked on its own)
     const found = (await search(text)).filter(t => t.mint === text || (t.usd > 0 && t.name && t.symbol));   // picking one checks its pool
+    found.sort((a, b) => (b.mint === text) - (a.mint === text) || b.verified - a.verified || b.liquidity - a.liquidity);   // the real one above copycats
     return send(res, 200, { tokens: found.slice(0, 20).map(t => ({ ...t, kind: kindOf(t), tags: undefined })) }, 'public, s-maxage=120');
   }
   if (pair != null) {

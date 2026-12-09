@@ -4,7 +4,7 @@
    "settles" the coin right after block0 (takes the block0 tax, hands the fees and rename rights to the dev) →
    the coin's page. */
 import CONFIG from './config.js';
-import { $, S, PREVIEW, T, el, fmtUsd, initPage, connect, onWallet, note, friendly, libs, siteConfig, api, fmtAmt, fmtTokUsd, showImage, links, refreshWallet, settleLaunch, liveStart, navigate } from './common.js';
+import { $, S, PREVIEW, T, el, fmtUsd, firstImage, initPage, connect, onWallet, note, friendly, libs, siteConfig, api, fmtAmt, fmtTokUsd, showImage, links, refreshWallet, settleLaunch, liveStart, navigate } from './common.js';
 import { mountFlaps, clean } from './flap.js';
 import * as SOL from './sol.js';
 import { mountSplits } from './split.js';
@@ -80,10 +80,20 @@ let pairBusy = false, tab = 'all', lists = {}, searchSeq = 0;
 let solToken = { mint: 'So11111111111111111111111111111111111111112', symbol: 'SOL', name: 'Solana', image: null };
 const P = { btn: $('#pairBtn'), panel: $('#pairPanel'), q: $('#pairQ'), list: $('#pairList'), hint: $('#pairHint') };
 const PAIR_HINT = P.hint.textContent;
+/* a token's logo: every picture it has, first that loads wins; its first letter shows until one does (or if none do) */
 function icon(node, t) {
-  node.textContent = (t.symbol || '?').slice(0, 1);       // until (or unless) its logo loads
-  node.classList.toggle('has', !!t.image);
-  showImage(node, t.image ? [t.image] : []);
+  const list = [...(t.images || []), t.image].filter((u, i, a) => u && a.indexOf(u) === i);
+  node.textContent = (t.symbol || '?').slice(0, 1);
+  node.classList.remove('has');
+  node.style.backgroundImage = 'none';
+  if (!list.length) return;
+  const want = list.join(' ');
+  node.dataset.want = want;
+  firstImage(list).then(u => {
+    if (!u || node.dataset.want !== want) return;          // nothing loaded, or the token changed meanwhile
+    showImage(node, [u]);
+    node.classList.add('has');
+  });
 }
 function openPanel(open) {
   P.panel.hidden = !open; P.btn.setAttribute('aria-expanded', String(open));
@@ -186,7 +196,7 @@ async function choose(t) {
     if (PREVIEW) throw new Error('Pairing checks turn on in the real site.');
     const r = await api('/api/token?pair=' + t.mint);
     if (!r.ok) throw new Error(r.reason || 'That token can’t be a pairing asset.');
-    applyPair({ ...r.quote, image: r.quote.image || t.image, name: r.quote.name || t.name, usd: r.usd, maxDev: r.maxDev });
+    applyPair({ ...r.quote, images: [t.image, ...(r.quote.images || []), r.quote.image], name: r.quote.name || t.name, usd: r.usd, maxDev: r.maxDev });
     P.hint.textContent = `Paired with ${r.quote.symbol}. It still opens at $5K and graduates where pump.fun’s coins do: about ${fmtAmt(r.fill, r.quote.symbol, 2)} fills the curve. Fees and holder payouts come in ${r.quote.symbol}. You still enter your dev buy in SOL: it’s swapped to ${r.quote.symbol} for you.`;
   } catch (e) {
     P.hint.classList.add('bad');

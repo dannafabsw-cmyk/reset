@@ -269,8 +269,8 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       p.on('pageerror', e => crashes.push(String(e)));
       const json = body => r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
       const SOLM = 'So11111111111111111111111111111111111111112', TSLA = 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB', BAD = 'Bad1111111111111111111111111111111111111111';
-      const tsla = { mint: TSLA, symbol: 'TSLAx', name: 'Tesla xStock', image: null, decimals: 8, usd: 361.58, verified: true, stock: true, kind: 'stock', mcap: 82.9e6, liquidity: 1.36e6, pump: true };
-      const sol = { mint: SOLM, symbol: 'SOL', name: 'Wrapped SOL', image: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E', usd: 150, decimals: 9, verified: true, kind: 'crypto', mcap: 35e9, liquidity: 7e8 };
+      const tsla = { mint: TSLA, symbol: 'TSLAx', name: 'Tesla xStock', image: 'https://broken.example/tsla.png', decimals: 8, usd: 361.58, verified: true, stock: true, kind: 'stock', mcap: 82.9e6, liquidity: 1.36e6, pump: true };
+      const sol = { mint: SOLM, symbol: 'SOL', name: 'Wrapped SOL', image: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%224%22 height=%224%22/%3E', usd: 150, decimals: 9, verified: true, kind: 'crypto', mcap: 35e9, liquidity: 7e8 };
       const meme = { mint: 'Meme111111111111111111111111111111111111pump', symbol: 'MEME', name: 'Some meme', usd: 0.01, decimals: 6, kind: 'meme', mcap: 5e6, liquidity: 2e5 };
       await p.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "export default { api: '', preview: false };" }));
       await p.route('https://**', r => r.abort());
@@ -303,6 +303,9 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.textContent('#devUnit'), 'SOL');                  // the dev buy stays in SOL
       assert.equal(await p.textContent('#kvPair'), 'TSLAx');
       assert.equal(await p.textContent('#pairUsd'), '$361.58');
+      await p.waitForTimeout(300);                                            // its logo doesn't load: the letter stays
+      assert.equal(await p.textContent('#pairImg'), 'T');
+      assert.equal(await p.evaluate(() => document.querySelector('#pairImg').classList.contains('has')), false);
       assert.match(await p.textContent('#pairHint'), /about 287\.5 TSLAx fills the curve/);
       await p.fill('#devBuy', '0.05');
       // 4% is 0.0123 TSLAx at $361.58 = $4.45 = 0.0296 SOL at $150, less 2% for the swap: 0.029 SOL

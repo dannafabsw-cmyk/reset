@@ -135,7 +135,8 @@ export function hasPool(j, mint) {
 /* t: { symbol, usd }. pooled: it has a pool of its own. stock: the real share price, for a tokenized stock Jupiter
    has one for. '' when it's fine, otherwise why not. */
 export function unhealthy(t, stock = null, pooled = true) {
-  const sym = t.symbol || 'That token';
+  const short = t.mint ? ` (${t.mint.slice(0, 4)}…${t.mint.slice(-4)})` : '';
+  const sym = (t.symbol || 'That token') + short;
   if (!pooled) return `${sym} has no pool on Solana to trade it in, so buying a coin paired with it would lose almost everything on the way in and out.`;
   if (stock > 0 && t.usd > 0 && Math.abs(t.usd / stock - 1) > MAX_DRIFT)
     return `${sym}’s price on Solana ($${fmtUsdShort(t.usd)}) is far from the real share price ($${fmtUsdShort(stock)}), so its market there is broken.`;
@@ -153,13 +154,34 @@ export async function stockPrices(mints, get) {
   return out;
 }
 
-/* which of these tokens have a pool of their own (Set), a few DexScreener calls at a time */
-export async function pooled(mints, get) {
+/* GeckoTerminal's pools for a token (its /tokens/{mint}/pools answer), the same test as hasPool */
+export function hasPoolGT(j, mint) {
+  const id = x => String((x && x.data && x.data.id) || '').replace(/^solana_/, '');
+  return ((j && j.data) || []).some(p => {
+    const r = (p && p.relationships) || {}, b = id(r.base_token), q = id(r.quote_token);
+    return b === mint || (q === mint && MAJORS.has(b));
+  });
+}
+
+/* Does this token have a pool of its own? true, false, or null when DexScreener didn't answer (a lookup that failed or
+   was rate-limited says nothing about the token, so it never counts as "no pool"). Either DexScreener or GeckoTerminal
+   finding a pool is enough; only DexScreener answering with none is a "no". */
+export async function poolStatus(mint, get) {
+  if (MAJORS.has(mint)) return true;
+  const ds = await get(`https://api.dexscreener.com/latest/dex/tokens/${mint}`).catch(() => null);
+  if (ds && Array.isArray(ds.pairs) && hasPool(ds, mint)) return true;
+  const gt = await get(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${mint}/pools`).catch(() => null);
+  if (gt && Array.isArray(gt.data) && hasPoolGT(gt, mint)) return true;
+  // only DexScreener's answer can say "no pool": GeckoTerminal only ever adds a yes (its answer could be read wrong)
+  const answered = ds && (Array.isArray(ds.pairs) || ds.pairs === null);
+  return answered ? false : null;
+}
+
+/* which of these tokens to drop for having no pool (Set): only a definite "no pool" drops one */
+export async function poolless(mints, get) {
   const out = new Set();
-  for (let i = 0; i < mints.length; i += 8) {
-    await Promise.all(mints.slice(i, i + 8).map(async m => {
-      if (MAJORS.has(m) || hasPool(await get(`https://api.dexscreener.com/latest/dex/tokens/${m}`).catch(() => null), m)) out.add(m);
-    }));
+  for (let i = 0; i < mints.length; i += 4) {
+    await Promise.all(mints.slice(i, i + 4).map(async m => { if ((await poolStatus(m, get)) === false) out.add(m); }));
   }
   return out;
 }
@@ -168,8 +190,10 @@ export async function pooled(mints, get) {
 export async function assertHealthy(quote, { get } = {}) {
   if (isSol(quote)) return;
   const g = get || (await import('./price.js')).getJson;
-  const [pools, s, stocks] = await Promise.all([pooled([quote.mint], g), g(`https://lite-api.jup.ag/tokens/v2/search?query=${quote.mint}`), stockPrices([quote.mint], g)]);
+  const [pool, s, stocks] = await Promise.all([poolStatus(quote.mint, g), g(`https://lite-api.jup.ag/tokens/v2/search?query=${quote.mint}`), stockPrices([quote.mint], g)]);
   const t = Array.isArray(s) && s.find(x => x && x.id === quote.mint);
-  const why = unhealthy({ symbol: quote.symbol, usd: t ? Number(t.usdPrice) || 0 : 0 }, stocks.get(quote.mint) || null, pools.has(quote.mint));
+  // DexScreener didn't answer: Jupiter listing no liquidity at all for it settles it
+  const has = pool === null && t && !(Number(t.liquidity) > 0) ? false : pool !== false;
+  const why = unhealthy({ symbol: quote.symbol, mint: quote.mint, usd: t ? Number(t.usdPrice) || 0 : 0 }, stocks.get(quote.mint) || null, has);
   if (why) throw bad(why);
 }

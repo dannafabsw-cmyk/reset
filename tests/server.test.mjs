@@ -793,3 +793,39 @@ test('pairing: the list drops tokens with no pool and stocks priced far from the
   assert.deepEqual(v.tokens.map(t => t.symbol), ['TSLAx']);
   assert.deepEqual(v.pump, { listed: 2, here: 1 });
 });
+
+test('pairing: a failed pool lookup never blocks a token (FLOAT), but a definite "no pool" still does (GILDx)', async () => {
+  const { poolStatus, assertHealthy } = await import('../api/_lib/quote.js');
+  const FLOAT = 'Bv1a7cEj5aRnJQhMw4kRQqAFesMSd5LwcDnUzq52BMmr', GILD = 'XsmAFboVqfDwGPgXfd7oCunvYAYSzzkuKE2BDRzwjGy', SOLM = 'So11111111111111111111111111111111111111112';
+  const floatDs = { pairs: [{ chainId: 'solana', dexId: 'raydium', baseToken: { address: FLOAT }, quoteToken: { address: SOLM }, liquidity: { usd: 191142.8 } }] };
+  assert.equal(await poolStatus(FLOAT, async () => floatDs), true);
+  // DexScreener rate-limited (getJson gives null), GeckoTerminal has its pool
+  const gtPools = { data: [{ relationships: { base_token: { data: { id: `solana_${FLOAT}` } }, quote_token: { data: { id: `solana_${SOLM}` } } } }] };
+  assert.equal(await poolStatus(FLOAT, async url => (url.includes('geckoterminal') ? gtPools : null)), true);
+  // both down: don't know, so it isn't blocked
+  assert.equal(await poolStatus(FLOAT, async () => null), null);
+  await assertHealthy({ mint: FLOAT, symbol: 'FLOAT' }, { get: async url => (url.includes('/price/v3') ? {} : url.includes('tokens/v2/search') ? [{ id: FLOAT, usdPrice: 0.001, liquidity: 120990.27 }] : null) });
+  // GILDx: both answered, and the only pair is a launch's curve using it
+  const curveOnly = { pairs: [{ chainId: 'solana', dexId: 'meteoradbc', baseToken: { address: 'BLACKmint' }, quoteToken: { address: GILD } }] };
+  assert.equal(await poolStatus(GILD, async url => (url.includes('geckoterminal') ? { data: [] } : curveOnly)), false);
+});
+
+test('pairing: real EURC has its pools; GeckoTerminal alone can never say "no pool"; the message names the address', async () => {
+  const { poolStatus, unhealthy } = await import('../api/_lib/quote.js');
+  const EURC = 'HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr', USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const ds = { pairs: [{ chainId: 'solana', dexId: 'orca', baseToken: { address: EURC }, quoteToken: { address: USDC }, liquidity: { usd: 418439.68 } }] };
+  assert.equal(await poolStatus(EURC, async url => (url.includes('dexscreener') ? ds : null)), true);
+  // DexScreener down, GeckoTerminal's answer shows nothing we can read: unknown, so not blocked
+  assert.equal(await poolStatus(EURC, async url => (url.includes('geckoterminal') ? { data: [{ id: 'odd shape' }] } : null)), null);
+  // a copycat ticker: the message says which token it is
+  assert.match(unhealthy({ symbol: 'EURC', mint: 'HNgmdjQLmz9ntmxzugVy5rbz17ycUKVnbvCWJ4ae3UZd', usd: 0.0000041 }, null, false), /^EURC \(HNgm…3UZd\) has no pool on Solana/);
+});
+
+test('pairing: BBx (no pool, no liquidity on Jupiter) is out of the list, and refused even when DexScreener doesn’t answer', async () => {
+  const { assertHealthy } = await import('../api/_lib/quote.js');
+  const T22 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', BB = 'XsBPCyiRanUFCw5zd3m9EUGWMZZRhtpavZ5SWPdTWM6';
+  const verified = [{ id: BB, symbol: 'BBx', name: 'BlackBerry xStock', decimals: 8, tokenProgram: T22, usdPrice: 11, mcap: 13.36e6, isVerified: true, tags: ['stocks'] }];
+  const v = await pairs({ badges: async () => [BB], pump: async () => [BB], get: async url => (url.includes('tag?query=verified') ? verified : null), now: 4 + 22 * 60_000 });
+  assert.deepEqual(v.tokens, []);
+  await assert.rejects(assertHealthy({ mint: BB, symbol: 'BBx' }, { get: async url => (url.includes('tokens/v2/search') ? verified : url.includes('/price/v3') ? {} : null) }), /BBx \(XsBP…TWM6\) has no pool/);
+});
