@@ -20,11 +20,12 @@
    "yours": "113719"
   },
   "AJy1GRdrpYCzY9TkSmnRS6MvCzZHYYnn76bBPkY4BPTM": {
-   "partnerClaimed": "19",
+   "partnerClaimed": "24",
    "holders": "19",
    "holderSigs": [
     "3QdtZEmgdJmyi6SzQXsTHrkPyHFnoSTgLtFtshdtk9fVsCDfo3HJyW7HRswhw61qWXRdkV7ijKKP1sRWqgGugyMj"
-   ]
+   ],
+   "yours": "5"
   },
   "7hcvemNwxg2FMHwhtyzDfrRv8pDJjpFhJEfQ4FgcpR6k": {
    "partnerClaimed": "2227",
@@ -32,6 +33,22 @@
   }
  },
  "log": [
+  {
+   "t": 1796804208200,
+   "mint": "AJy1GRdrpYCzY9TkSmnRS6MvCzZHYYnn76bBPkY4BPTM",
+   "symbol": "BLACK",
+   "lamports": "5",
+   "sig": "641jBYf5y1T79dQBuBYfcbvfojUU1Lt33sR2zj3o74G8SBXRrxx3u58gmicqazzGo88VDzQvPk7aTamz6gLAkKmc",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA",
+   "quote": {
+    "mint": "XsmAFboVqfDwGPgXfd7oCunvYAYSzzkuKE2BDRzwjGy",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 8,
+    "symbol": "GILDx",
+    "name": "Gilead Sciences xStock",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/GILDx.png"
+   }
+  },
   {
    "t": 1796804197731,
    "mint": "7hcvemNwxg2FMHwhtyzDfrRv8pDJjpFhJEfQ4FgcpR6k",
