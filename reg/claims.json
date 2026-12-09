@@ -6,9 +6,21 @@
   "9sGrC7Y1eYqMGpxPWtoQMUAAudzdWSj7zKtM2kzLqest": {
    "partnerClaimed": "317812596",
    "yours": "317812596"
+  },
+  "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY": {
+   "partnerClaimed": "1161335",
+   "yours": "1161335"
   }
  },
  "log": [
+  {
+   "t": 1796780946978,
+   "mint": "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY",
+   "symbol": "ABC",
+   "lamports": "1161335",
+   "sig": "XWrC2tMWhkJixFrRTPNvY8F7ucMMsWmyfqEoPEapb1bzp9jyDyVXCJnCoaux9mLJEgRD3gC7mQ7ZJR7RXC1FB1N",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA"
+  },
   {
    "t": 1796780944118,
    "mint": "9sGrC7Y1eYqMGpxPWtoQMUAAudzdWSj7zKtM2kzLqest",
