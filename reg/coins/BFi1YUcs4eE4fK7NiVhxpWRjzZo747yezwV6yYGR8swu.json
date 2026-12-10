@@ -1,0 +1,42 @@
+{
+ "mint": "BFi1YUcs4eE4fK7NiVhxpWRjzZo747yezwV6yYGR8swu",
+ "pool": "GAoTn2H3WRY1EmT6vTNMiDZ9zBKNvmnX6ZUjx6XgCPVi",
+ "config": "EpC3XdzuMHupu5WsNCqL19xxzsZymPTUB8s7hLKepLR2",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 36.4,
+ "quote": {
+  "mint": "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8",
+  "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "decimals": 8,
+  "symbol": "SPCXx",
+  "name": "SpaceX xStock",
+  "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/SPCXx.png"
+ },
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1796883229096,
+ "dev": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+ "feeWallet": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+ "name": "ape",
+ "symbol": "APE",
+ "uri": "https://reset-delta-bay.vercel.app/api/meta?i=mxh5ve449058",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@7a9a00c9021a86928aa0793c5a8f54226cc8aab1/coins/mxh5ve449058.jpg",
+ "links": {},
+ "launchSig": "4hcgi4aHNzFHhbzwF2cJ32B5AJa5DtnHcNkQ7xcbyr5MCsCfhfqztqQdGwa5TRQLEwUUUuCQLRSo138zftuzJy45",
+ "history": [
+  {
+   "t": 1796883229096,
+   "name": "ape",
+   "symbol": "APE",
+   "uri": "https://reset-delta-bay.vercel.app/api/meta?i=mxh5ve449058",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@7a9a00c9021a86928aa0793c5a8f54226cc8aab1/coins/mxh5ve449058.jpg",
+   "by": "launch",
+   "sig": "4hcgi4aHNzFHhbzwF2cJ32B5AJa5DtnHcNkQ7xcbyr5MCsCfhfqztqQdGwa5TRQLEwUUUuCQLRSo138zftuzJy45"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "4rLvsxhJyre43djMYyiBxSKyiCLJZurJhgT5MibbhNwSSsXte9puzPnvSVnvhYXTnqkFEkego7wUAGACjqZCpV5f"
+}
