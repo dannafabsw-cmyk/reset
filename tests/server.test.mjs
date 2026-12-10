@@ -233,9 +233,9 @@ test('a custom change: name and ticker checked, and the picture must be the one 
   const { customOf } = await import('../api/_lib/vamp.js');
   const crypto = await import('crypto');
   const coin = { mint: 'M', symbol: 'OLD', name: 'Old', image: 'https://x/y.png' };
-  await assert.rejects(customOf(coin, { name: '', symbol: 'NEW' }), /name needs/);
   await assert.rejects(customOf(coin, { name: 'New', symbol: '$$' }), /ticker needs/);
-  await assert.rejects(customOf(coin, { name: 'Old', symbol: 'OLD' }), /already this coin/);
+  await assert.rejects(customOf(coin, { name: 'Old', symbol: 'OLD' }), /Nothing would change/);
+  await assert.rejects(customOf(coin, {}), /Nothing would change/);                 // everything left empty
   const pic = Buffer.from([0x89, 0x50, 1, 2, 3]);
   await assert.rejects(customOf(coin, { name: 'New', symbol: 'NEW', picture: pic.toString('base64'), pictureType: 'image/svg+xml', pictureHash: 'x' }), /PNG, JPG/);
   await assert.rejects(customOf(coin, { name: 'New', symbol: 'NEW', picture: pic.toString('base64'), pictureType: 'image/png', pictureHash: 'not-it' }), /doesn’t match what you signed/);

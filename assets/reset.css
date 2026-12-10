@@ -519,6 +519,17 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .prop .kind.go { background: var(--green); color: #03140C; }
 .prop.ready .bar > i { background: var(--green); }
 .prop .tag { display: inline-block; padding: 5px 9px; border: 1px solid var(--line2); border-radius: 4px; font: 400 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); white-space: nowrap; }
+.picks { margin: -4px 0 18px; }
+.hint.sub { margin: 0 0 14px; }
+.picks .hint { margin: 0 0 8px; }
+.pick { display: grid; grid-template-columns: 18px 64px auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--tint); cursor: pointer; }
+.pick + .pick { margin-top: 6px; }
+.pick input { width: 16px; height: 16px; accent-color: var(--amber); margin: 0; }
+.pick .lab { margin: 0; }
+.pick .mini { width: 28px; height: 28px; border-radius: 5px; background: var(--card-s) center/cover no-repeat; border: 1px solid var(--line); }
+.pick .val { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick:not(:has(.mini)) { grid-template-columns: 18px 64px minmax(0, 1fr); }
+.prop .chg { margin-top: 3px; font: 400 12px var(--mono); color: var(--ink); }
 .look { margin-top: 6px; font-size: 13px; }
 .look summary { cursor: pointer; font: 400 11.5px var(--mono); color: var(--ink2); list-style: none; }
 .look summary::-webkit-details-marker { display: none; }

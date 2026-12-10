@@ -1,8 +1,9 @@
 /* Proposals: changes to a coin's name, ticker and picture.
    GET  /api/proposals?m=<mint>                                   the coin's proposals
    POST /api/proposals { action: 'create', payload, signature, picture? }
-        propose a change, with a reason: kind 'vamp' copies any Solana coin (source: its CA); kind 'custom' brings a
-        name, ticker and (optionally) a picture, sent as base64 in `picture` and bound by pictureHash in the payload
+        propose a change, with a reason: kind 'vamp' takes some or all of any Solana coin's name, ticker and picture
+        (source: its CA; take: { name, symbol, image }); kind 'custom' brings any of a new name, ticker and picture
+        (the picture as base64 in `picture`, bound by pictureHash in the payload). At least one has to change.
    POST /api/proposals { action: 'paid', mint, id, sig? }         the deposit for it has been sent
    POST /api/proposals { action: 'decide', payload, signature }   the dev approves or rejects one
    Anyone can propose. A proposal goes to the dev once its deposit lands in the proposals wallet (api/_lib/deposit.js),
@@ -83,7 +84,7 @@ export default route(async (req, res) => {
     const reason = cleanReason(p.reason);
     const id = p.kind === 'custom'
       ? await customOf(coin, { name: p.name, symbol: p.symbol, picture: body.picture, pictureType: p.pictureType, pictureHash: p.pictureHash })
-      : await vampOf(S, String(p.source || ''), coin);
+      : await vampOf(S, String(p.source || ''), coin, p.take && typeof p.take === 'object' ? { name: p.take.name !== false, symbol: p.take.symbol !== false, image: p.take.image !== false } : {});
     const look = await findLookalikes({ name: id.name, symbol: id.symbol, source: id.source || null, skip: [coin.mint] }).catch(() => []);
     const now = Date.now();
     const prop = { id: crypto.randomBytes(5).toString('hex'), ...id, lookalikes: look, reason, by: p.wallet, createdAt: now, endsAt: now + PAY_MS, status: 'unpaid',

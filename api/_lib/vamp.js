@@ -65,40 +65,61 @@ async function keep(coin, { name, symbol, description, img, imageUrl, why }) {
 const cleanName = s => String(s || '').trim().slice(0, 32);
 const cleanTicker = s => normTicker(s).slice(0, LIMIT.symbol);
 
-/* Copy any Solana coin's name, ticker and picture for `coin`. */
-export async function vampOf(S, source, coin) {
+/* what a proposal changes, against the coin as it is now: ['name', 'symbol', 'image'] (some of them) */
+const changed = (coin, x) => [x.name !== coin.name && 'name', x.symbol !== coin.symbol && 'symbol', x.image !== coin.image && 'image'].filter(Boolean);
+const before = coin => ({ name: coin.name, symbol: coin.symbol, image: coin.image || '' });
+/* the coin's own description, kept when its name isn't changing */
+const ownDescription = async coin => { const j = coin.uri ? await fetchJson(coin.uri).catch(() => ({})) : {}; return typeof j.description === 'string' ? j.description : ''; };
+
+/* Take some or all of any Solana coin's name, ticker and picture for `coin` (take: which ones; all by default). */
+export async function vampOf(S, source, coin, take = {}) {
+  const want = { name: take.name !== false, symbol: take.symbol !== false, image: take.image !== false };
+  if (!want.name && !want.symbol && !want.image) throw new HttpError(400, 'Pick at least one of the name, ticker and picture to take.');
   if (!isAddress(source)) throw new HttpError(400, 'Paste the CA of the coin to copy.');
   if (source === coin.mint) throw new HttpError(400, 'That’s this coin.');
   const md = await coinInfo(S, source);
   if (!md) throw new HttpError(404, 'No coin info found at that CA.');
-  const name = cleanName(md.name), symbol = cleanTicker(md.symbol);
-  if (!name || !symbol) throw new HttpError(400, 'That coin has no usable name or ticker to copy.');
-  const info = await fetchJson(md.uri);
-  if (typeof info.image !== 'string') throw new HttpError(400, 'That coin has no picture to copy.');
-  const img = await fetchImage(info.image);
-  const kept = await keep(coin, { name, symbol, description: typeof info.description === 'string' ? info.description : '', img, why: 'vamped' });
-  return { kind: 'vamp', name, symbol, ...kept, source };
+  const srcName = cleanName(md.name), srcTicker = cleanTicker(md.symbol);
+  if (want.name && !srcName) throw new HttpError(400, 'That coin has no usable name to copy.');
+  if (want.symbol && !srcTicker) throw new HttpError(400, 'That coin has no usable ticker to copy.');
+  const info = await fetchJson(md.uri).catch(() => ({}));
+  if (want.image && typeof info.image !== 'string') throw new HttpError(400, 'That coin has no picture to copy.');
+  const name = want.name ? srcName : coin.name, symbol = want.symbol ? srcTicker : coin.symbol;
+  const image = want.image ? 'new' : coin.image;
+  const diff = changed(coin, { name, symbol, image: want.image ? '\u0000' : coin.image });
+  if (!diff.length) throw new HttpError(400, 'That’s already this coin’s name and ticker. Take something that changes it.');
+  const description = want.name && typeof info.description === 'string' ? info.description : await ownDescription(coin);
+  const kept = want.image
+    ? await keep(coin, { name, symbol, description, img: await fetchImage(info.image), why: 'vamped' })
+    : await keep(coin, { name, symbol, description, imageUrl: coin.image, why: 'vamped' });
+  return { kind: 'vamp', name, symbol, ...kept, source, changes: diff, from: before(coin) };
 }
 
-/* A custom change: a name, ticker and picture brought by whoever proposes it. The picture comes in the request (base64)
-   and must match the hash in the signed proposal, so what the wallet signed is what gets kept. */
+/* Your own change: any of a new name, ticker and picture (left out: kept as it is). The picture comes in the request
+   (base64) and must match the hash in the signed proposal, so what the wallet signed is what gets kept. */
 const PIC_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
 export const CUSTOM_PIC_MAX = 2_000_000;
 export async function customOf(coin, { name, symbol, picture, pictureType, pictureHash }) {
-  const n = cleanName(name), t = cleanTicker(symbol);
+  const n = String(name || '').trim() ? cleanName(name) : coin.name;
+  const t = String(symbol || '').trim() ? cleanTicker(symbol) : coin.symbol;
   if (!n || bytes(n) > LIMIT.name) throw new HttpError(400, 'The name needs 1 to 32 characters.');
   if (!t) throw new HttpError(400, 'The ticker needs 1 to 10 letters or numbers.');
-  if (!picture) {                                           // name and ticker only: the picture stays as it is
-    if (n === coin.name && t === coin.symbol) throw new HttpError(400, 'That’s already this coin’s name and ticker.');
-    if (!coin.image) throw new HttpError(400, 'Add a picture: this coin has none to keep.');
-    return { kind: 'custom', name: n, symbol: t, ...(await keep(coin, { name: n, symbol: t, description: '', imageUrl: coin.image, why: 'proposed' })) };
+  let img = null;
+  if (picture) {
+    const ext = PIC_TYPES[pictureType];
+    if (!ext) throw new HttpError(400, 'Use a PNG, JPG, WebP or GIF picture.');
+    const buf = Buffer.from(String(picture), 'base64');
+    if (!buf.length || buf.length > CUSTOM_PIC_MAX) throw new HttpError(413, 'The picture has to be under 2 MB.');
+    if (crypto.createHash('sha256').update(buf).digest('hex') !== String(pictureHash || '')) throw new HttpError(400, 'The picture doesn’t match what you signed. Try again.');
+    img = { buf, ext };
   }
-  const ext = PIC_TYPES[pictureType];
-  if (!ext) throw new HttpError(400, 'Use a PNG, JPG, WebP or GIF picture.');
-  const buf = Buffer.from(String(picture), 'base64');
-  if (!buf.length || buf.length > CUSTOM_PIC_MAX) throw new HttpError(413, 'The picture has to be under 2 MB.');
-  if (crypto.createHash('sha256').update(buf).digest('hex') !== String(pictureHash || '')) throw new HttpError(400, 'The picture doesn’t match what you signed. Try again.');
-  return { kind: 'custom', name: n, symbol: t, ...(await keep(coin, { name: n, symbol: t, description: '', img: { buf, ext }, why: 'proposed' })) };
+  const diff = changed(coin, { name: n, symbol: t, image: img ? '\u0000' : coin.image });
+  if (!diff.length) throw new HttpError(400, 'Nothing would change. Add a new name, ticker or picture.');
+  if (!img && !coin.image) throw new HttpError(400, 'Add a picture: this coin has none to keep.');
+  const description = await ownDescription(coin);
+  const kept = img ? await keep(coin, { name: n, symbol: t, description, img, why: 'proposed' })
+    : await keep(coin, { name: n, symbol: t, description, imageUrl: coin.image, why: 'proposed' });
+  return { kind: 'custom', name: n, symbol: t, ...kept, changes: diff, from: before(coin) };
 }
 
 /* ---------- look-alikes: a hint for the dev, never a block ----------
