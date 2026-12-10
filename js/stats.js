@@ -26,7 +26,7 @@ function render() {
   if (!here() || !$('#cards')) return;
   const f = D.fees, h = D.holders, b = D.buyback;
   $('#cards').replaceChildren(
-    card('Lifetime revenue', D.revenue, D.revenue != null ? 'every fee $RESET has made' : 'once $RESET launches on reset'),
+    card('Lifetime revenue', D.revenue, D.revenue != null ? 'every fee $RESET has made' : 'once $RESET launches'),
     card('Paid to holders', h.paid, 'in wrapped SOL'),
     card('Earned by devs', f.dev, 'to their wallets'),
     card('Buyback & burn', f.burn, 'to buy and burn $RESET'),

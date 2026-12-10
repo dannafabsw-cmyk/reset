@@ -70,6 +70,7 @@ function render(d) {
   if (document.activeElement !== $('#depSol')) $('#depSol').value = set.depositSol != null ? String(set.depositSol) : '';
   say($('#depSet'), `New proposals pay ${set.depositSol} SOL. Proposals already made keep what they paid.`);
   renderReset(d, set);
+  renderHouse(d.house, set);
 
   renderFees(d.fees);
   renderPayouts(d.payouts);
@@ -130,6 +131,35 @@ $('#devForm').addEventListener('submit', ev => {
 $('#depForm').addEventListener('submit', ev => {
   ev.preventDefault();
   act(ev.submitter || $('#depForm .btn'), { action: 'deposit', sol: Number($('#depSol').value) }, $('#depSet'), 'Saved. New proposals pay this from now on.');
+});
+
+/* ---------- $RESET's creator fees, claimed by the deployer (RESET_DEPLOY_KEY) ---------- */
+function renderHouse(h, set) {
+  const box = $('#houseFees'), txt = $('#houseFeeTxt'), btn = $('#houseClaim');
+  box.hidden = !(set.houseMint && h);
+  btn.hidden = true;
+  if (box.hidden) return;
+  if (h.error) return say(txt, h.error, true);
+  if (h.missing) return say(txt, 'Not on Meteora’s bonding curve, so there are no creator fees to claim here.');
+  if (!h.sol) return say(txt, '$RESET isn’t paired with SOL. Claim its creator fees on Meteora.');
+  const waiting = BigInt(h.creatorWaiting || 0);
+  if (!h.deployer) return say(txt, `${sol(h.creatorWaiting)} waiting. Add RESET_DEPLOY_KEY in Vercel to claim it here.`);
+  if (h.creator !== h.deployer) return say(txt, `${sol(h.creatorWaiting)} waiting, but $RESET’s creator is ${short(h.creator)}, not your deployer wallet, so it can’t be claimed here.`);
+  say(txt, waiting > 0n ? `${sol(h.creatorWaiting)} waiting. It goes to your deployer wallet ${short(h.deployer)}.` : 'Nothing waiting right now.');
+  btn.hidden = waiting <= 0n;
+  btn.textContent = `Claim ${sol(h.creatorWaiting)}`;
+}
+$('#houseClaim').addEventListener('click', async ev => {
+  const btn = ev.currentTarget, msg = $('#houseClaimMsg');
+  btn.disabled = true; btn.textContent = 'Claiming…';
+  try {
+    const d = await call({ action: 'claimHouse' });
+    render(d);
+    say(msg, `Claimed ${sol(d.claimedHouse.lamports)} to your deployer wallet.`);
+  } catch (e) {
+    if (e.status === 401) return showLogin(true, e.message);
+    say(msg, e.message, true);
+  } finally { btn.disabled = false; }
 });
 
 /* ---------- start over: typed RESET, then a second click ---------- */

@@ -10,6 +10,7 @@ import { solUsd, tokenUsd, getJson } from './_lib/price.js';
 import { coinCard } from './_lib/card.js';
 import { STATS, tally, snapshot, daily, lastDays, volume24 } from './_lib/stats.js';
 import { BUYBACKS, buybackView } from './_lib/buyback.js';
+import { houseFees } from './_lib/house.js';
 
 const KEEP_MS = 3 * 60_000;
 const START_SUPPLY = 1_000_000_000;                         // every coin starts with a billion (reset's and pump.fun's)
@@ -76,6 +77,12 @@ async function work() {
   const [{ rows: all, unread }, vol24Usd, h] = await Promise.all([pools(coins, rate), vol(coins.map(c => c.mint)).catch(() => null), house(set.houseMint)]);
   // $RESET keeps all of its fees (no holders' or devs' split), so it's the owner's revenue, not part of the split
   const own = all.find(r => r.mint === set.houseMint) || null;
+  // launched somewhere else: still read straight from its pool on Meteora, found by its CA
+  let revenue = own ? String(BigInt(own.trading)) : null;
+  if (!own && isAddress(set.houseMint)) {
+    const hf = await solana().then(S => houseFees(S, set.houseMint, coins)).catch(e => { console.error('house fees', e); return null; });
+    if (hf && hf.sol) revenue = hf.trading;
+  }
   const rows = all.filter(r => r !== own);
   const t = tally(rows);
   const allT = tally(all);
@@ -99,8 +106,9 @@ async function work() {
   return {
     at: now, solUsd: sol,
     coins: { launched: coins.length, graduated: allT.graduated, bonding: all.length - allT.graduated, unread },
-    // lifetime revenue: every trading fee $RESET's pool has taken, less Meteora's part; null while $RESET isn't a coin launched here
-    revenue: own ? String(BigInt(own.trading)) : null,
+    // lifetime revenue: every trading fee $RESET's pool has taken, less Meteora's part (reset's side and the creator's,
+    // both the owner's); null until $RESET is on Meteora's bonding curve
+    revenue,
     fees: { total: allT.total, holders: t.holders, dev: t.dev, burn: t.burn, meteora: allT.meteora, block0: t.block0, last30: lastDays(rec, allT.total, 30, now) },
     holders: { paid: paid.toString(), waiting: waiting.toString(), on: rep.mode === 'on' },
     buyback: { claimed: claimed.toString(), house: h },

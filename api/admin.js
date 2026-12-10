@@ -11,6 +11,7 @@
    POST /api/admin { action: 'buyback-remove', id }        take one off the list
    POST /api/admin { action: 'refund', mint, id }          check, or send again, the refund of a closed proposal's deposit
    POST /api/admin { action: 'deposit', sol }              a new proposal's deposit, in SOL (proposals already made keep theirs)
+   POST /api/admin { action: 'claimHouse' }               the deployer (RESET_DEPLOY_KEY) claims $RESET's creator fees to itself
    POST /api/admin { action: 'houseDev', address }         the wallet that launches $RESET: an address only ('' clears it)
    POST /api/admin { action: 'resetAll', confirm: 'RESET' } clears every coin, proposal, claim record, payout report, buyback
                                                            and stat (kept in backups/<date>/ on the meta branch); settings stay
@@ -19,10 +20,11 @@
    and sending back a proposal's 3.5 SOL deposit, which can only go to the wallet that paid it. No secret is ever shown: reset's wallet appears by its address only. */
 import crypto from 'crypto';
 import { route, send, readBody, HttpError, signTicket, readTicket } from './_lib/http.js';
-import { solana, rpc, resetKey, depositKey, status, isAddress, treasuryAddress, rpcSlots, maskRpc, checkRpc, PUBLIC_RPC } from './_lib/env.js';
+import { solana, rpc, resetKey, depositKey, deployKey, status, isAddress, treasuryAddress, rpcSlots, maskRpc, checkRpc, PUBLIC_RPC } from './_lib/env.js';
 import { readJson, update, clearRegistry, INDEX, CLAIMS, PAYOUTS, coinPath, repo } from './_lib/store.js';
 import { MIN_CLAIM, ownerShare, buildPartnerClaim } from './_lib/core.js';
 import { settings, saveSettings, SETTINGS_PATH } from './_lib/settings.js';
+import { houseFees, claimHouseCreator } from './_lib/house.js';
 import { DEPOSITS, refund } from './_lib/deposit.js';
 import { BUYBACKS, SIG as TX_SIG, makeBuyback, buybackView } from './_lib/buyback.js';
 import { settle, findProp, closed, statusOf, stakeCoin } from './proposals.js';
@@ -318,6 +320,7 @@ async function overview() {
   /* the wallets, by job. Only addresses: private keys stay in Vercel and Railway. */
   const bal = a => (a ? rpc('getBalance', [a, { commitment: 'confirmed' }]).then(r => r.value / 1e9).catch(() => null) : Promise.resolve(null));
   const t = String(process.env.RESET_TREASURY || '').trim(), dk = depositKey(), ownDeposits = !!String(process.env.PROPOSALS_KEY || '').trim();
+  const hk = deployKey(), deployBad = !hk && !!String(process.env.RESET_DEPLOY_KEY || '').trim();
   const roles = [
     { id: 'launch', title: 'Launch wallet', env: 'RESET_KEY', where: 'Vercel and Railway', address: k ? k.address : null,
       text: !k ? 'Not set.' : 'Co-signs every launch and is each pool’s fee claimer: your share and the holders’ share both wait in the pool until claimed. Pays the small fees, so keep about 0.1 SOL in it.' },
@@ -327,14 +330,25 @@ async function overview() {
       text: report && report.wallet ? 'The bot claims the holders’ share into this wallet and pays holders from it. Address from the bot’s last report.' : 'Shows once the bot on Railway reports.' },
     { id: 'proposals', title: 'Proposals', env: 'PROPOSALS_KEY', where: 'Vercel', address: dk ? dk.address : null,
       text: !dk ? (ownDeposits ? 'PROPOSALS_KEY in Vercel isn’t a valid private key.' : 'Not set.') : `${ownDeposits ? 'Holds' : 'PROPOSALS_KEY isn’t set, so the launch wallet holds'} proposal deposits and sends them back.${deposits && !deposits.error && BigInt(deposits.held || 0) > 0n ? ` ${(Number(deposits.held) / 1e9).toFixed(3)} SOL of it is deposits.` : ''}` },
-    { id: 'deployer', title: '$RESET deployer', env: '', where: 'set below (address only)', address: set.houseDev || null,
-      text: set.houseDev ? 'The wallet that launches $RESET. It needs no key on any server.' : 'Paste it below once you have it.' },
+    hk ? { id: 'deployer', title: '$RESET deployer', env: 'RESET_DEPLOY_KEY', where: 'Vercel', address: hk.address,
+      text: 'The wallet $RESET is launched from. Its key lets you claim $RESET’s creator fees under $RESET below; they stay in this wallet.' }
+      : { id: 'deployer', title: '$RESET deployer', env: '', where: 'set below (address only)', address: set.houseDev || null,
+        text: deployBad ? 'RESET_DEPLOY_KEY in Vercel isn’t a valid private key.' : set.houseDev ? 'The wallet that launches $RESET. Add its key as RESET_DEPLOY_KEY in Vercel to claim its fees here.' : 'Paste it below, or add its key as RESET_DEPLOY_KEY in Vercel.' },
   ];
   const wallets = await Promise.all(roles.map(async r => ({ ...r, sol: await bal(r.address) })));
 
+  /* $RESET's own pool: what its creator side holds, for the deployer to claim */
+  let house = null;
+  if (set.houseMint) {
+    try {
+      const hf = await houseFees(await solana(), set.houseMint, coins);
+      house = hf ? { ...hf, deployer: hk ? hk.address : null } : { missing: true };
+    } catch (e) { house = { error: `Couldn’t read $RESET’s pool: ${e.message}` }; }
+  }
+
   const hidden = new Set(set.hidden);
   return {
-    wallets, rpcs,
+    wallets, rpcs, house,
     checks, fees, deposits, buybacks,
     payouts: { mode: set.payouts, report: report && { at: report.at, mode: report.mode, wallet: report.wallet, walletLamports: report.walletLamports, books: report.books, error: report.error || '', lastRoundAt: report.lastRoundAt || 0,
       coins: Object.entries(report.coins || {}).map(([mint, c]) => ({ mint, symbol: c.symbol, paid: c.paid, waiting: String(BigInt(c.owed || 0) + BigInt(c.pot || 0)), sending: c.sending || 0, error: c.error || '', quiet: !!c.quiet, preview: c.preview || null, last: (c.recent || [])[0] || null }))
@@ -434,6 +448,14 @@ export default route(async (req, res) => {
     const a = String(b.address || '').trim();
     if (a && !isAddress(a)) throw new HttpError(400, 'That isn’t a wallet address.');
     await saveSettings(s => ({ ...s, houseDev: a }), a ? 'Admin: $RESET deployer set' : 'Admin: $RESET deployer cleared');
+  } else if (b.action === 'claimHouse') {
+    const set = await settings();
+    if (!set.houseMint) throw new HttpError(409, 'Set $RESET’s CA first.');
+    const { data } = await readJson(INDEX);
+    let r;
+    try { r = await claimHouseCreator(await solana(), set.houseMint, (data && data.coins) || []); }
+    catch (e) { throw e instanceof HttpError ? e : new HttpError(e.status || 502, e.message); }
+    return send(res, 200, { ...(await overview()), claimedHouse: r });
   } else if (b.action === 'resetAll') {
     if (b.confirm !== 'RESET') throw new HttpError(400, 'Type RESET to confirm.');
     const r = await resetAll();

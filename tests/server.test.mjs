@@ -950,3 +950,50 @@ test('hand-over: pending launches are finished by the bot; ones that never lande
   assert.deepEqual(dropped.sort(), ['GONE', 'LANDED']);
   assert.deepEqual(r, { done: 1, waiting: 3, dropped: 1 });
 });
+
+/* ---------- $RESET's creator fees, claimed by its deployer ---------- */
+import { houseFees, claimHouseCreator } from '../api/_lib/house.js';
+
+function fakeHouse({ creator, creatorFee = 5_000_000n, quote = 'So11111111111111111111111111111111111111112', deployer = 'DEPLOY' } = {}) {
+  const sent = [];
+  class PK { constructor(s) { this.s = String(s); } toBase58() { return this.s; } }
+  const big = v => ({ toString: () => String(v) });
+  const S = {
+    L: { w3: { PublicKey: PK, Transaction: class { constructor() { this.ix = []; } add(...x) { this.ix.push(...x); return this; } sign() { this.signed = true; } },
+      ComputeBudgetProgram: { setComputeUnitLimit: () => ({ programId: new PK('ComputeBudget111111111111111111111111111111') }), setComputeUnitPrice: () => ({ programId: new PK('ComputeBudget111111111111111111111111111111') }) } },
+      BN: class { constructor(v) { this.v = v; } } },
+    client: () => ({
+      state: {
+        getPoolByBaseMint: async m => (m.s === 'RESETMINT' ? { publicKey: new PK('HOUSEPOOL'), account: {} } : null),
+        getPool: async p => ({ config: new PK('CFG'), creator: new PK(creator || deployer), creatorQuoteFee: big(creatorFee), partnerQuoteFee: big(7), metrics: { totalTradingQuoteFee: big(80_000_000n) } }),
+        getPoolConfig: async () => ({ quoteMint: new PK(quote) }),
+      },
+      creator: { claimCreatorTradingFee: async a => { sent.push(a); return { instructions: [{ programId: new PK('dbc') }] }; } },
+    }),
+    deployer: () => (deployer ? { publicKey: new PK(deployer) } : null),
+    conn: () => ({ getLatestBlockhash: async () => ({ blockhash: 'b', lastValidBlockHeight: 1 }) }),
+    sendAndConfirm: async () => 'SIG',
+  };
+  return { S, sent };
+}
+
+test('$RESET launched somewhere else: its pool is found by CA, and lifetime revenue is every fee it made', async () => {
+  const { S } = fakeHouse();
+  const h = await houseFees(S, 'RESETMINT', []);
+  assert.equal(h.pool, 'HOUSEPOOL');
+  assert.equal(h.trading, '80000000');
+  assert.equal(h.sol, true);
+  assert.equal(await houseFees(S, 'NOPOOL', []), null);
+});
+
+test('$RESET creator fees: claimed by the deployer into its own wallet, and only by it', async () => {
+  const ok = fakeHouse();
+  const r = await claimHouseCreator(ok.S, 'RESETMINT', []);
+  assert.deepEqual(r, { sig: 'SIG', lamports: '5000000' });
+  assert.equal(ok.sent[0].receiver.toBase58(), 'DEPLOY');
+  assert.equal(ok.sent[0].creator.toBase58(), 'DEPLOY');
+  await assert.rejects(claimHouseCreator(fakeHouse({ creator: 'SOMEONEELSE' }).S, 'RESETMINT', []), /creator is SOMEONEELSE/);
+  await assert.rejects(claimHouseCreator(fakeHouse({ deployer: null }).S, 'RESETMINT', []), /RESET_DEPLOY_KEY/);
+  await assert.rejects(claimHouseCreator(fakeHouse({ creatorFee: 0n }).S, 'RESETMINT', []), /Nothing to claim/);
+  await assert.rejects(claimHouseCreator(fakeHouse({ quote: 'USDCmint' }).S, 'RESETMINT', []), /isn’t paired with SOL/);
+});

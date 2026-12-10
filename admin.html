@@ -51,6 +51,9 @@
   .adm-inline + .hint:empty { display: none; }
   .adm-wal .env { display: block; margin-top: 3px; font: 400 12px var(--mono); color: var(--ink2); }
   .adm-checks .st.unset { color: var(--ink2); }
+  .adm-house { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .adm-house h4 { margin: 0 0 6px; }
+  .adm-house .hint:empty { display: none; }
   .btn.red { background: #F2452F; border-color: #F2452F; color: #fff; }
   .btn.red:hover:not(:disabled) { background: #ff5a43; border-color: #ff5a43; }
   .adm-danger { margin-top: 0; border-color: var(--red); max-width: 720px; }
@@ -158,6 +161,12 @@
         <p class="hint" id="houseFrom"></p>
         <div class="adm-btns"><button class="btn dark" type="submit">Save</button><button class="btn line" type="button" id="houseClear">Clear</button></div>
         <p class="hint" id="houseMsg" aria-live="polite"></p>
+        <div class="adm-house" id="houseFees" hidden>
+          <h4 class="lbl ink">Creator fees</h4>
+          <p class="hint" id="houseFeeTxt"></p>
+          <div class="adm-btns"><button class="btn dark" type="button" id="houseClaim" hidden>Claim</button></div>
+          <p class="hint" id="houseClaimMsg" aria-live="polite"></p>
+        </div>
       </form>
     </div>
 

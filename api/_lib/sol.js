@@ -5,7 +5,7 @@ import * as w3 from '@solana/web3.js';
 import * as d from '@meteora-ag/dynamic-bonding-curve-sdk';
 import BN from 'bn.js';
 import { HttpError } from './http.js';
-import { RPC_URL, rpcFetch, resetKey, treasuryAddress, depositKey } from './env.js';
+import { RPC_URL, rpcFetch, resetKey, treasuryAddress, depositKey, deployKey } from './env.js';
 
 export const L = { w3, d, BN };
 
@@ -19,6 +19,14 @@ let _dep;
 export function depositor() {
   if (_dep === undefined) { const k = depositKey(); _dep = k ? w3.Keypair.fromSecretKey(k.secret) : null; }
   return _dep;
+}
+
+/* the $RESET deployer's keypair (RESET_DEPLOY_KEY), or null */
+let _dk = { raw: undefined, v: null };
+export function deployer() {
+  const k = deployKey(), raw = k ? k.address : null;
+  if (_dk.raw !== raw) _dk = { raw, v: k ? w3.Keypair.fromSecretKey(k.secret) : null };
+  return _dk.v;
 }
 
 /* reset's keypair, or null when RESET_KEY is missing or invalid (env.js checks it) */

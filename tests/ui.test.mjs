@@ -125,7 +125,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.locator('#feeWallet').count(), 0);              // the dev's fees go to the wallet that launches
       assert.doesNotMatch(await p.textContent('form'), /Who can change it|Starting market cap|Trading fee|Fee wallet/);
       // the ticket: one short list (the split lives in the chart under it)
-      assert.deepEqual(await p.locator('.ticket .kv dt').allTextContents(), ['Pairs with', 'Dev buy', 'Opens at', 'Trading fee', 'Block0', 'Liquidity', 'Network rent']);
+      assert.deepEqual(await p.locator('.ticket .kv dt').allTextContents(), ['Pairs with', 'Dev buy', 'Opens at', 'Trading fee', 'Block0', 'Liquidity', 'Deployer shown', 'Network rent']);
       // where the 1% goes sits under the ticket, not in the form, and calls the dev "Dev"
       assert.equal(await p.locator('form .split').count(), 0);
       const fees = p.locator('.ticket .tk-fees .split');
@@ -572,10 +572,10 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
         const p = await browser.newPage({ viewport: { width: w, height: h } });   // the 401s below are expected, so no console check
         const crashes = [];
         p.on('pageerror', e => crashes.push(String(e)));
-        let authed = false, saved = null, pay = 'test', dep = 3.5, dev = '', reset = 0, resets = 0;
+        let authed = false, saved = null, pay = 'test', dep = 3.5, dev = '', reset = 0, resets = 0, hm = '', houseWaiting = '2500000';
         const view = () => ({
           checks: [{ id: 'code', title: 'Server code', state: 'ok', text: 'The Solana and Meteora code loads.' }, { id: 'launch', title: 'Launching', state: saved ? 'ok' : 'bad', text: saved ? 'Only one wallet can launch.' : 'Closed. Choose who can launch below.' }],
-          settings: { open: false, allowed: saved || [], houseMint: '', depositSol: dep, houseDev: dev, resetAt: reset, from: { open: saved ? 'panel' : 'vercel', allowed: saved ? 'panel' : 'vercel', houseMint: 'vercel' } },
+          settings: { open: false, allowed: saved || [], houseMint: hm, depositSol: dep, houseDev: dev, resetAt: reset, from: { open: saved ? 'panel' : 'vercel', allowed: saved ? 'panel' : 'vercel', houseMint: 'vercel' } },
           coins: reset ? [] : [{ mint: A, symbol: 'TEST', name: 'Test coin', createdAt: Date.now(), dev: A, hidden: false }], server: { node: 'v22.0.0' },
           wallets: [
             { id: 'launch', title: 'Launch wallet', env: 'RESET_KEY', where: 'Vercel and Railway', address: A, sol: 0.0421, text: 'Co-signs every launch.' },
@@ -584,6 +584,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
             { id: 'proposals', title: 'Proposals', env: 'PROPOSALS_KEY', where: 'Vercel', address: A, sol: 0.2, text: 'Holds proposal deposits.' },
             { id: 'deployer', title: '$RESET deployer', env: '', where: 'set below (address only)', address: dev || null, sol: dev ? 0 : null, text: 'The wallet that launches $RESET.' },
           ],
+          house: hm ? { pool: 'P', creator: 'DEP1111111111111111111111111111111111111111', deployer: 'DEP1111111111111111111111111111111111111111', sol: true, trading: '90000000', creatorWaiting: houseWaiting, partnerWaiting: '0' } : null,
           rpcs: [{ name: 'RPC_URL', link: 'mainnet.helius-rpc.com …wxyz', state: 'ok', text: 'Answers (120 ms).' }, { name: 'RPC_URL_2', link: 'mainnet.helius-rpc.com …abcd', state: 'bad', text: 'Out of credits or rate limited.' },
             ...[3, 4, 5, 6, 7, 8, 9].map(n => ({ name: `RPC_URL_${n}`, state: 'unset' }))],
           fees: { to: A, toWallet: true, min: 100000, total: '3887713', claimable: 1, log: [],
@@ -600,6 +601,8 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
           if (body.action === 'payouts') pay = body.mode;
           if (body.action === 'deposit') dep = body.sol;
           if (body.action === 'houseDev') dev = body.address;
+          if (body.action === 'house') hm = body.houseMint;
+          if (body.action === 'claimHouse') { const l = houseWaiting; houseWaiting = '0'; return json(200, { ...view(), claimedHouse: { sig: 'S', lamports: l } }); }
           if (body.action === 'resetAll') { if (body.confirm !== 'RESET') return json(400, { error: 'Type RESET to confirm.' }); resets++; reset = Date.now(); return json(200, { ...view(), reset: { removed: 7, backup: 'backups/T' } }); }
           return json(200, view());
         });
@@ -661,6 +664,16 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
         assert.equal(resets, 1);
         assert.equal(await p.inputValue('#resetWord'), '');
         assert.equal(await p.locator('.adm-coin:not(.head-row)').count(), 0);
+
+        // $RESET's creator fees: shown once its CA is set, claimed by the deployer
+        assert.equal(await p.isHidden('#houseFees'), true);
+        await p.fill('#houseMint', A); await p.click('#house .btn.dark');
+        await p.waitForSelector('#houseFees:not([hidden])');
+        assert.equal(await p.textContent('#houseClaim'), 'Claim 0.0025 SOL');
+        await p.click('#houseClaim');
+        await p.waitForFunction(() => /^Claimed 0\.0025 SOL/.test(document.querySelector('#houseClaimMsg').textContent));
+        assert.equal(await p.isHidden('#houseClaim'), true);
+        assert.match(await p.textContent('#houseFeeTxt'), /Nothing waiting/);
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `admin is too wide at ${w}px`);
         assert.deepEqual(crashes, []);
         await p.close();

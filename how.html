@@ -37,6 +37,7 @@
     <nav class="toc" aria-label="On this page">
       <a class="chip" href="#fees">Fees</a>
       <a class="chip" href="#fair">A fair start</a>
+      <a class="chip" href="#deployer">One deployer</a>
       <a class="chip" href="#changes">Changes</a>
       <a class="chip" href="#reset-coin">$RESET</a>
     </nav>
@@ -67,13 +68,6 @@
       <div class="spec-row"><div class="lbl ink">Starting market cap</div><div class="v">$5K<small>on every coin</small></div><div class="d">Every coin opens at a $5K market cap, set from SOL’s price the moment it launches.</div></div>
       <div class="spec-row"><div class="lbl ink">Graduation</div><div class="v">Same as pump.fun</div><div class="d">The curve fills at the same market cap as pump.fun’s, read from pump.fun itself, and the coin moves to a Meteora pool.</div></div>
       <div class="spec-row"><div class="lbl ink">Liquidity</div><div class="v">Locked forever</div><div class="d">After graduation the liquidity is locked for good, and its fees split the same way as the curve’s.</div></div>
-      <div class="spec-row"><div class="lbl ink">Deployer</div><div class="v">One wallet</div><div class="d">Every coin is deployed from reset’s wallet, so no launch can be picked out by who made it. The dev still gets everything a deployer gets.</div></div>
-    </div>
-    <div class="fill" aria-labelledby="h-deployer">
-      <h4 id="h-deployer">Why every coin shows the same deployer</h4>
-      <p>On most launchpads, the wallet that deploys a coin is public the moment it launches. Snipers and copy-trade bots watch known wallets and buy whatever they deploy before anyone else has seen the coin, and a big name’s wallet can pump a coin on its name alone.</p>
-      <p>On reset, every coin shows reset’s wallet as its deployer. A launch can’t be singled out by who made it, so every coin starts on the same footing and gets judged on its own. A copycat can’t borrow a known deployer’s name either.</p>
-      <p>Nothing else changes for the dev. Right after block0, reset hands them the coin’s creator rights: they claim their 30% on Meteora or Axiom whenever they like, and they still decide on every proposed change. reset’s wallet can’t mint more, freeze wallets, move the liquidity or touch the dev’s fees.</p>
     </div>
     <div class="fill" id="fill" hidden aria-labelledby="h-fill">
       <h4 id="h-fill">Filling the curve</h4>
@@ -85,6 +79,27 @@
         </table>
       </div>
       <p class="hint" id="fillNote"></p>
+    </div>
+  </section>
+
+  <section id="deployer" aria-labelledby="h-deployer">
+    <div class="sec-h"><h2 class="lbl ink" id="h-deployer"><span class="sq"></span>One deployer</h2></div>
+    <div class="sec-title"><h3 class="big">One wallet deploys every coin.</h3><p>Every launch on reset is deployed from the same wallet, to make launches as fair as possible and to cut down on vamps. Nothing changes for the dev.</p></div>
+    <div class="duo">
+      <div>
+        <h4>Why</h4>
+        <p>Whoever deploys a coin gets watched. People buy whatever a known wallet launches, snipers aim their bots at specific dev wallets, and vampers copy a coin the second it goes out. When every coin comes from the same wallet, nobody can tell who launched what, so no launch gets sniped or copied because of who made it. Every coin gets the same fair start.</p>
+      </div>
+      <div>
+        <h4>What the dev keeps</h4>
+        <p>Everything. It works just like deploying it yourself, it only shows reset’s wallet. You buy with your own wallet, claim your 30% of every fee on Meteora or Axiom any time, and have the final say on every change.</p>
+      </div>
+    </div>
+    <div class="spec">
+      <div class="spec-row"><div class="lbl ink">Shows as deployer</div><div class="v">reset’s wallet</div><div class="d">On Axiom, Solscan and every other site, for every coin.</div></div>
+      <div class="spec-row"><div class="lbl ink">Dev buy</div><div class="v">Your wallet</div><div class="d">Paid from and held in the wallet you launch with.</div></div>
+      <div class="spec-row"><div class="lbl ink">Creator fees</div><div class="v">Your wallet</div><div class="d">30% of every fee, yours to claim on Meteora or Axiom right after block0.</div></div>
+      <div class="spec-row"><div class="lbl ink">reset’s wallet can</div><div class="v">Nothing</div><div class="d">It can’t mint more, freeze wallets, move the liquidity, touch your fees or change the coin without your yes.</div></div>
     </div>
   </section>
 

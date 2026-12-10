@@ -10,6 +10,8 @@
                     limited, every call moves on to the next by itself (rpcFetch below).
    PROPOSALS_KEY    optional: the wallet that holds proposal deposits and sends them back, as a private key. Without
                     it, RESET_KEY's wallet does.
+   RESET_DEPLOY_KEY optional: the wallet $RESET is launched from, as a private key. Only used to claim $RESET's creator
+                    fees from the admin panel (they stay in that wallet).
    OPEN             set to 1 to let anyone launch. Until then only ALLOWED_WALLETS can.
    ALLOWED_WALLETS  wallet addresses allowed to launch and upload while OPEN isn't 1, separated by commas.
    HOUSE_MINT       optional: $RESET's address once it's live, for the Explore page.
@@ -162,6 +164,14 @@ export function depositKey() {
   if (!s) return resetKey();
   if (_dkey.raw !== s) _dkey = { raw: s, v: parseKey(s) };
   return _dkey.v;
+}
+/* the wallet $RESET is launched from: RESET_DEPLOY_KEY, or null */
+let _hkey = { raw: null, v: null };
+export function deployKey() {
+  const s = String(process.env.RESET_DEPLOY_KEY || '').trim();
+  if (!s) return null;
+  if (_hkey.raw !== s) _hkey = { raw: s, v: parseKey(s) };
+  return _hkey.v;
 }
 /* where the block0 tax and your claims go: RESET_TREASURY, or reset's own wallet */
 export function treasuryAddress() {

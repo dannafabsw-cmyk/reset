@@ -396,6 +396,8 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .kv .lead { flex: 1; border-bottom: 1px dotted var(--line2); transform: translateY(-4px); min-width: 12px; }
 .kv .tax { color: var(--red); }
 .tk-foot { padding: 14px 16px 16px; border-top: 1px solid var(--line); }
+.tk-note { margin: 12px 0 0; font: 400 12.5px/1.5 var(--sans); color: var(--ink2); }
+.tk-note a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .status { margin-top: 10px; font: 400 12.5px/1.6 var(--mono); color: var(--ink2); min-height: 1.6em; }
 .status.bad { color: var(--red); }
 .status.ok { color: var(--green); }
