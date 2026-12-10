@@ -1,7 +1,8 @@
 {
  "open": true,
  "allowed": [],
- "savedAt": 1796893752486,
+ "savedAt": 1796894083062,
  "payouts": "off",
- "houseMint": ""
+ "houseMint": "",
+ "depositSol": 0.01
 }
