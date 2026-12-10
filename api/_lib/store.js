@@ -16,6 +16,18 @@ export function repo() {
   return r;
 }
 export const cdnPrefix = () => `https://cdn.jsdelivr.net/gh/${repo()}@`;
+/* A coin's info link as short as it can be: <this API>/api/meta?i=<id>, which serves coins/<id>.json from the meta
+   branch. The link is written into the launch transaction, and every byte saved there leaves room for the checks a
+   wallet adds before signing (Phantom's need space, or it shows a warning). '' when this API's public address isn't
+   known (off Vercel): then the long jsDelivr link is used, as before. */
+export function infoPrefix(req) {
+  const set = String(process.env.PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+  const prod = String(process.env.VERCEL_PROJECT_PRODUCTION_URL || '').trim();
+  const host = process.env.VERCEL ? String((req && req.headers && req.headers.host) || '').trim() : '';
+  const base = /^https:\/\/[^\s/]+$/.test(set) ? set : /^[a-z0-9.-]+$/i.test(prod) ? `https://${prod}` : /^[a-z0-9.-]+$/i.test(host) ? `https://${host}` : '';
+  return base ? `${base}/api/meta?i=` : '';
+}
+export const INFO_ID = /^[A-Za-z0-9-]{6,40}$/;
 
 async function gh(path, opts = {}) {
   const token = process.env.GITHUB_TOKEN;

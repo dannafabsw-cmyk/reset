@@ -49,6 +49,7 @@ A Solana launchpad on Meteora's Dynamic Bonding Curve:
 | `RPC_URL_2` … `RPC_URL_9` | optional | Spare Helius links. When one runs out of credits or is rate limited, calls move to the next by themselves. Set the same ones on Railway. The admin panel shows each one's state, by its last 4 characters only. |
 | `PROPOSALS_KEY` | optional | A wallet's private key, used only to hold proposal deposits and send them back. Without it, the `RESET_KEY` wallet does. The deposit amount is set in the admin panel. |
 | `RESET_DEPLOY_KEY` | optional | The private key of the wallet you launch $RESET from. Only used to claim $RESET's creator fees from the admin panel (under $RESET); they stay in that wallet. |
+| `PUBLIC_API_URL` | optional | This API's public address (`https://…vercel.app`), for the short coin info links written on-chain. Vercel fills it in by itself; set it only if the links come out wrong. |
 | `HOUSE_MINT` | optional | $RESET's CA once it's live. Until then the site shows "CA soon". The admin panel can set this instead. |
 | `GITHUB_REPO` | optional | `owner/name`. Vercel fills this in itself when the repo is linked. |
 | `SESSION_SECRET` | optional | Any random text. Changing it (or `ADMIN_PASSWORD`) logs the admin panel out everywhere. |

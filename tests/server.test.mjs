@@ -997,3 +997,47 @@ test('$RESET creator fees: claimed by the deployer into its own wallet, and only
   await assert.rejects(claimHouseCreator(fakeHouse({ creatorFee: 0n }).S, 'RESETMINT', []), /Nothing to claim/);
   await assert.rejects(claimHouseCreator(fakeHouse({ quote: 'USDCmint' }).S, 'RESETMINT', []), /isn’t paired with SOL/);
 });
+
+/* ---------- the launch is test-run before the wallet is asked, and its info link is short ---------- */
+import { dryRun, whyFailed, unitsFor } from '../api/_lib/dryrun.js';
+import { infoPrefix, INFO_ID } from '../api/_lib/store.js';
+
+test('dry run: a launch that passes gets room for the wallet’s own checks; one that would fail says why', async () => {
+  const calls = [];
+  const good = await dryRun('TX', { rpc: async (m, p) => { calls.push([m, p]); return { value: { err: null, unitsConsumed: 231_456, logs: [] } }; } });
+  assert.deepEqual(good, { ok: true, units: 231_456 });
+  assert.equal(calls[0][0], 'simulateTransaction');
+  assert.equal(calls[0][1][1].sigVerify, false);                    // nobody has signed yet
+  assert.equal(unitsFor(good, true), 440_000);                      // what it used, rounded up, plus 200,000
+  assert.equal(unitsFor(null, true), 600_000);                      // no test run: fixed limits
+  assert.equal(unitsFor(null, false), 300_000);
+  assert.equal(unitsFor({ ok: true, units: 5_000_000 }, true), 1_200_000);
+
+  // a failure only counts if it's still failing a moment later (the RPC can be a beat behind a swap that just landed)
+  let n = 0;
+  const late = await dryRun('TX', { sleep: async () => {}, rpc: async () => (++n < 3 ? { value: { err: { InstructionError: [4, { Custom: 1 }] }, logs: ['Program log: Error: insufficient funds'] } } : { value: { err: null, unitsConsumed: 1000 } }) });
+  assert.equal(late.ok, true);
+  const bad = await dryRun('TX', { sleep: async () => {}, rpc: async () => ({ value: { err: { InstructionError: [7, { Custom: 6005 }] }, logs: ['Program log: AnchorError occurred. Error Code: ExceededSlippage. Error Number: 6005. Error Message: Exceeded slippage tolerance.'] } }) });
+  assert.deepEqual([bad.ok, bad.reason], [false, 'Exceeded slippage tolerance']);
+  assert.equal(whyFailed({ x: 1 }, ['Transfer: insufficient lamports 5, need 9']), 'your wallet doesn’t have enough SOL for it');
+
+  // the RPC not answering is not a failed launch
+  assert.equal(await dryRun('TX', { rpc: async () => { throw new Error('down'); } }), null);
+});
+
+test('the info link written on-chain is short on Vercel, and the long jsDelivr one anywhere else', () => {
+  const was = { ...process.env };
+  try {
+    delete process.env.PUBLIC_API_URL; delete process.env.VERCEL_PROJECT_PRODUCTION_URL; delete process.env.VERCEL;
+    assert.equal(infoPrefix({ headers: { host: 'localhost:3000' } }), '');
+    process.env.VERCEL = '1';
+    assert.equal(infoPrefix({ headers: { host: 'reset-delta-bay.vercel.app' } }), 'https://reset-delta-bay.vercel.app/api/meta?i=');
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'reset-delta-bay.vercel.app';
+    assert.equal(infoPrefix({ headers: { host: 'reset-abc123-preview.vercel.app' } }), 'https://reset-delta-bay.vercel.app/api/meta?i=');
+    const uri = infoPrefix({}) + 'mit0abcd1f2e';
+    assert.equal(uri.length, 58);                                   // the pinned jsDelivr link was about 122
+    assert.ok(INFO_ID.test('mit0abcd1f2e') && !INFO_ID.test('../x') && !INFO_ID.test('a?b=c'));
+  } finally {
+    for (const k of ['PUBLIC_API_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL']) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; }
+  }
+});

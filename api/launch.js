@@ -10,13 +10,14 @@
                                       add the coin to the Explore list. reset keeps the rename rights on every coin.
                                       If the tab closes first, the payout bot does it a minute later (_lib/handover.js). */
 import { route, send, readBody, HttpError, signTicket, readTicket, ticketSecret } from './_lib/http.js';
-import { solana, resetKey, status, gate, isAddress } from './_lib/env.js';
-import { RULES, LIMIT, buildLaunch, checkCosign, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
+import { solana, rpc, resetKey, status, gate, isAddress } from './_lib/env.js';
+import { RULES, LIMIT, buildLaunch, setUnits, checkCosign, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
 import { solUsd, getJson, postJson } from './_lib/price.js';
 import { sharedConfig } from './_lib/configs.js';
 import { pumpGraduationSol } from './_lib/pump.js';
 import { readQuote, tokenUsd, badgeChecker, isSol, SOL_QUOTE, curveIn, assertHealthy } from './_lib/quote.js';
-import { cdnPrefix } from './_lib/store.js';
+import { cdnPrefix, infoPrefix, INFO_ID } from './_lib/store.js';
+import { dryRun, unitsFor } from './_lib/dryrun.js';
 import { finishLaunch, remember, forget } from './_lib/handover.js';
 import { settings } from './_lib/settings.js';
 
@@ -59,7 +60,9 @@ export default route(async (req, res) => {
     if (!name || bytes(name) > LIMIT.name) throw new HttpError(400, 'The name needs 1 to 32 characters.');
     if (!/^[A-Z0-9]{1,10}$/.test(symbol)) throw new HttpError(400, 'The ticker needs 1 to 10 letters or numbers.');
     const pre = cdnPrefix();
-    if (!uri.startsWith(pre) || bytes(uri) > LIMIT.uri) throw new HttpError(400, 'Upload the picture and info first.');
+    const short = infoPrefix(req);
+    const ours = uri.startsWith(pre) || (!!short && uri.startsWith(short) && INFO_ID.test(uri.slice(short.length)));
+    if (!ours || bytes(uri) > LIMIT.uri) throw new HttpError(400, 'Upload the picture and info first.');
     if (image && !image.startsWith(pre)) throw new HttpError(400, 'The picture has to come from this site’s upload.');
     const mode = 'stake';                                   // every coin: holders propose, the dev approves
     // the pairing token (SOL unless the launcher picked another), checked before anything is built
@@ -97,6 +100,15 @@ export default route(async (req, res) => {
       payer: new w3.PublicKey(p.payer), mint: new w3.PublicKey(p.mint), config: new w3.PublicKey(config),
       name, symbol, uri, devLamports, startMcapSol, endMcapSol, quoteMint: quote.mint, quoteDecimals: quote.decimals,
     });
+    /* a test run on our own RPC before the wallet is asked: a launch that would fail stops here with the reason, and
+       one that passes gets a compute limit with room for the checks the wallet adds itself (_lib/dryrun.js) */
+    const dry = await dryRun(b64(b.tx), { rpc }).catch(() => null);
+    if (dry && !dry.ok) {
+      console.error('launch dry run failed', p.mint, dry.reason, dry.logs);
+      throw new HttpError(409, `This launch would fail on Solana: ${dry.reason}. Nothing was sent.`);
+    }
+    setUnits(L, b.tx, unitsFor(dry, devLamports > 0));
+    console.log('launch built', p.mint, { bytes: b.tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length, units: dry ? dry.units : null });
     const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startUsd: RULES.startUsd, startMcapSol, mode, links, devBuySol: isSol(quote) ? devBuySol : devLamports / unit, devLamports, quote: isSol(quote) ? null : quote }, secret);
     return send(res, 200, {
       ticket, pool: b.pool.toBase58(), config, expectedTokens: b.expectedTokens.toString(),

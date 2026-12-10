@@ -163,11 +163,17 @@ export async function buildLaunch(L, { conn, client, authority, payer, mint, con
   });
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
   const tx = new w3.Transaction();
-  tx.add(w3.ComputeBudgetProgram.setComputeUnitLimit({ units: devLamports > 0 ? 400_000 : 250_000 }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }),
+  // the compute limit starts high for the test run (api/launch.js), which then sets it from what the launch used
+  tx.add(w3.ComputeBudgetProgram.setComputeUnitLimit({ units: 1_000_000 }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }),
     ...made.instructions.filter(ix => ix.programId.toBase58() !== 'ComputeBudget111111111111111111111111111111'));
   tx.feePayer = payer; tx.recentBlockhash = blockhash;
   const pool = L.d.deriveDbcPoolAddress(new w3.PublicKey(quoteMint), mint, config);
   return { tx, pool, lastValidBlockHeight, expectedTokens };
+}
+/* set a launch's compute limit (its first instruction, see buildLaunch) */
+export function setUnits(L, tx, units) {
+  tx.instructions[0] = L.w3.ComputeBudgetProgram.setComputeUnitLimit({ units });
+  return tx;
 }
 
 /* the config transaction reset sends itself (it pays the rent): the fees, the block0 tax and the curve for one
