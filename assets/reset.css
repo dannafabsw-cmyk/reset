@@ -364,6 +364,12 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .duo > div + div { padding-left: 28px; border-left: 1px solid var(--line); }
 .duo h4 { margin: 0 0 8px; font: 600 24px/1.15 var(--disp); letter-spacing: -.02em; }
 .duo p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink2); max-width: 56ch; }
+.duo + .facts { margin-top: 36px; }
+.facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--card); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.facts li { display: flex; flex-direction: column; gap: 8px; padding: 22px 24px 24px; }
+.facts li + li { border-left: 1px solid var(--line); }
+.facts b { font: 500 24px/1.1 var(--disp); letter-spacing: -.02em; color: var(--ink); }
+.facts li > span:last-child { font-size: 13.5px; line-height: 1.5; color: var(--ink2); }
 .faq { margin: 0; border-top: 1.5px solid var(--rule); }
 .faq > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 28px; padding: 20px 0; border-bottom: 1px solid var(--line); }
 .faq dt { font-weight: 500; font-size: 16px; }
@@ -628,6 +634,10 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
   .st-row { grid-template-columns: 1fr 1fr; }
   .duo { grid-template-columns: 1fr; }
   .duo > div + div { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts li + li { border-left: 0; }
+  .facts li:nth-child(even) { border-left: 1px solid var(--line); }
+  .facts li:nth-child(n+3) { border-top: 1px solid var(--line); }
   .faq > div { grid-template-columns: 1fr; gap: 6px; }
   .hero { grid-template-columns: 1fr; }
   .stage { justify-self: center; max-width: 340px; }
@@ -635,6 +645,10 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
   .pill nav a.opt { display: none; }
 }
 @media (max-width: 640px) {
+  .facts { grid-template-columns: 1fr; }
+  .facts li:nth-child(even) { border-left: 0; }
+  .facts li + li { border-top: 1px solid var(--line); }
+  .facts li { padding: 18px 20px 20px; }
   .wrap { padding: 0 18px; }
   .top { padding: 0 10px; top: 8px; margin-top: 8px; }
   .pill { height: 54px; padding: 0 6px 0 10px; gap: 0; }
