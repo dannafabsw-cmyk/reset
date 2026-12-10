@@ -16,9 +16,14 @@
    "deposit": {
     "lamports": "10000000",
     "to": "GbDTGXxg7DrYZ1rr2ysQMNSshZQ7BDGCH4y6zaTsiEdz",
-    "state": "held",
+    "state": "sending",
     "paySig": "5VDPWGoknbUTy6sKbjShy5H67iEXCuHB9K8hgqwRBTG4qsFC4qqT5K9VNaPQV1Yx6SnqJ8gJx4obb6QwuAbhaRoR",
-    "paidAt": 1796894546871
+    "paidAt": 1796894546871,
+    "why": "rejected",
+    "sendingAt": 1796894644002,
+    "refundSig": "4HqGL4KmZv7qPHswHK3wchAnm14eKxLXoWmtN7wHBJR2sp7QeYGMBuQtPkGVMkhiskKadkrcj8aCPXaffCeLZSVY",
+    "lastValidBlockHeight": 457756053,
+    "error": null
    },
    "paidAt": 1796894546871,
    "decidedAt": 1796894642532
