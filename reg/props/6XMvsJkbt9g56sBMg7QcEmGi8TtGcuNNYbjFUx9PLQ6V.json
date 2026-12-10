@@ -1,0 +1,23 @@
+{
+ "proposals": [
+  {
+   "id": "16324a346b",
+   "kind": "vamp",
+   "name": "Qwanta",
+   "symbol": "QWANTA",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@c1e1d46f2eb501b6763af7fda8e079c16f4e6f72/coins/1796894537598-8986ac.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@bee3d37d7ff1aaeb0bf3c76fb85dedf90aed3e08/coins/1796894537598-8986ac.jpg",
+   "source": "BBrfbq5MpD2z6eurn9TrSsJWNEmgMEmdZYbRjZRXQRUr",
+   "reason": "dsadasd",
+   "by": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+   "createdAt": 1796894540063,
+   "endsAt": 1796895740063,
+   "status": "unpaid",
+   "deposit": {
+    "lamports": "10000000",
+    "to": "GbDTGXxg7DrYZ1rr2ysQMNSshZQ7BDGCH4y6zaTsiEdz",
+    "state": "unpaid"
+   }
+  }
+ ]
+}
