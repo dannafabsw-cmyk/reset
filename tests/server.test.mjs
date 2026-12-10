@@ -925,3 +925,28 @@ test('start over: reg/ is moved to backups/ in one commit, settings stay', async
     for (const [k, v] of [['GITHUB_TOKEN', was.t], ['GITHUB_REPO', was.r]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
+
+/* ---------- the hand-over to the dev happens even if the launch tab closes ---------- */
+import { finishPending } from '../api/_lib/handover.js';
+
+test('hand-over: pending launches are finished by the bot; ones that never landed are dropped later', async () => {
+  const now = 10_000_000;
+  const pending = {
+    LANDED: { t: { mint: 'LANDED', symbol: 'A', pool: 'P1' }, at: now - 60_000 },
+    FRESH: { t: { mint: 'FRESH', symbol: 'B', pool: 'P2' }, at: now - 5_000 },                    // the launch tab is still on it
+    GONE: { t: { mint: 'GONE', symbol: 'C', pool: 'P3' }, at: now - 30 * 60_000 },               // the wallet popup was closed
+    SLOW: { t: { mint: 'SLOW', symbol: 'D', pool: 'P4' }, at: now - 30 * 60_000 },               // landed, but the RPC isn't answering
+    EARLY: { t: { mint: 'EARLY', symbol: 'E', pool: 'P5' }, at: now - 60_000 },                  // not on-chain yet
+  };
+  const dropped = [], finished = [];
+  const S = { L: { w3: { PublicKey: class { constructor(s) { this.s = s; } } } },
+    conn: () => ({ getAccountInfo: async pk => (pk.s === 'P3' ? null : pk.s === 'P4' ? Promise.reject(new Error('rpc down')) : {}) }) };
+  const notLanded = () => Object.assign(new Error('The launch hasn’t landed yet.'), { status: 425, code: 'not_landed' });
+  const r = await finishPending(S, {
+    now, read: async () => pending, drop: async m => dropped.push(m),
+    finish: async (_S, t) => { if (t.mint === 'LANDED') { finished.push(t.mint); return { coin: {} }; } throw notLanded(); },
+  });
+  assert.deepEqual(finished, ['LANDED']);
+  assert.deepEqual(dropped.sort(), ['GONE', 'LANDED']);
+  assert.deepEqual(r, { done: 1, waiting: 3, dropped: 1 });
+});

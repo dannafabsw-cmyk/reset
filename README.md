@@ -141,6 +141,8 @@ The holders' 40% goes out in wrapped SOL (wSOL), every hour, by itself. A small 
 | `DATA_DIR` | `/data` |
 | `RESET_TREASURY` | The same as in Vercel, if you set it there, so that wallet is never paid as a holder. |
 
+The bot also finishes the hand-over after block0 for any launch whose tab closed too early: it checks `reg/pending.json` every 30 seconds, so a dev always ends up as the creator of their coin (and the coin gets listed) within about a minute.
+
 5. **Always on.** On Railway's Hobby plan the service keeps running. Leave Serverless (app sleeping) off.
 6. **Check the logs.** Deploy Logs should say `reset holder payouts: paying from <address>`, then a line every 10 minutes. If a variable is missing or wrong, the log says which.
 7. **Test, then On.** In the admin panel, under Holder payouts, pick Test and save. At the end of each coin's hour the table shows how many wallets it would pay and how much, and nothing is sent. When that looks right, pick On and save.

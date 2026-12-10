@@ -7,15 +7,17 @@
                                and sent before the launch); the launch then buys with what it gave
    { action: 'cosign', ticket, tx }  reset signs it as the pool's creator, after the wallet has signed
    { action: 'settle', ticket, sig } right after block0: take the block0 tax, hand the dev's fees to the dev's wallet, and
-                                      add the coin to the Explore list. reset keeps the rename rights on every coin. */
+                                      add the coin to the Explore list. reset keeps the rename rights on every coin.
+                                      If the tab closes first, the payout bot does it a minute later (_lib/handover.js). */
 import { route, send, readBody, HttpError, signTicket, readTicket, ticketSecret } from './_lib/http.js';
-import { solana, rpc, resetKey, status, gate, isAddress } from './_lib/env.js';
-import { RULES, LIMIT, buildLaunch, checkCosign, readPool, block0Inflow, block0Shares, buildSettle, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
+import { solana, resetKey, status, gate, isAddress } from './_lib/env.js';
+import { RULES, LIMIT, buildLaunch, checkCosign, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
 import { solUsd, getJson, postJson } from './_lib/price.js';
 import { sharedConfig } from './_lib/configs.js';
 import { pumpGraduationSol } from './_lib/pump.js';
 import { readQuote, tokenUsd, badgeChecker, isSol, SOL_QUOTE, curveIn, assertHealthy } from './_lib/quote.js';
-import { cdnPrefix, readJson, coinPath, saveCoin } from './_lib/store.js';
+import { cdnPrefix } from './_lib/store.js';
+import { finishLaunch, remember, forget } from './_lib/handover.js';
 import { settings } from './_lib/settings.js';
 
 const bytes = s => Buffer.byteLength(String(s || ''), 'utf8');
@@ -108,56 +110,16 @@ export default route(async (req, res) => {
     try { tx = w3.Transaction.from(Buffer.from(String(body.tx || ''), 'base64')); } catch { throw new HttpError(400, 'That transaction wasn’t readable.'); }
     checkCosign(L, { tx, ticket: t, authority: a.publicKey });
     tx.partialSign(a);
+    await remember(t).catch(e => console.error('pending launch', e));   // so the hand-over happens even if the tab closes
     return send(res, 200, { tx: b64(tx) });
   }
 
   if (body.action === 'settle') {
     const t = readTicket(body.ticket, secret, 7 * 24 * 60 * 60 * 1000);
-    const pool = new w3.PublicKey(t.pool);
-    const info = await readPool(L, client(), pool).catch(() => null);
-    if (!info) throw new HttpError(425, 'The launch hasn’t landed yet.');
-    if (info.config.toBase58() !== t.config || info.baseMint.toBase58() !== t.mint) throw new HttpError(400, 'That pool doesn’t match the ticket.');
-    const fresh = coinRecord(t, body.sig);
-    if (!info.creator.equals(a.publicKey)) {               // already handed over (a retry, or a second tab)
-      const have = (await readJson(coinPath(t.mint))).data;
-      if (have) return send(res, 200, { coin: have, already: true });
-      await saveCoin(fresh, `Listed $${t.symbol}`);
-      return send(res, 200, { coin: fresh, already: true });
-    }
-    const slot = await conn().getSlot('confirmed');
-    if (slot <= info.activationPoint) throw new HttpError(425, 'Block0 isn’t over yet.');
-    /* The block0 tax lands in both fee buckets: 38% in the creator's (claimed here, before the dev takes over) and
-       62% in the partner's, which is reset's anyway. The partner side is recorded so payouts leave it out. */
-    const inflow = await block0Inflow({ rpc, pool: t.pool, quoteVault: info.quoteVault.toBase58(), activationSlot: info.activationPoint, launchSig: body.sig }).catch(() => null);
-    let tax, partnerTax;
-    if (inflow === null) {                                  // RPC without history: right after launch, it's all block0
-      tax = slot - info.activationPoint < 150 ? info.creatorQuoteFee : 0n;
-      partnerTax = tax * BigInt(100 - RULES.creatorPct) / BigInt(RULES.creatorPct);
-    } else ({ creator: tax, partner: partnerTax } = block0Shares(inflow));
-    if (tax > info.creatorQuoteFee) tax = info.creatorQuoteFee;
-    if (partnerTax > info.partnerQuoteFee) partnerTax = info.partnerQuoteFee;
-    const claim = t.quote ? (tax > 0n ? tax : 0n) : tax >= BigInt(RULES.minTaxClaim) ? tax : 0n;   // another pairing token: any tax at all
-    const { tx, lastValidBlockHeight } = await buildSettle(L, {
-      conn: conn(), client: client(), authority: a.publicKey, treasury: treasury(), pool,
-      feeWallet: new w3.PublicKey(t.feeWallet), taxLamports: claim, quote: t.quote || null,
-    });
-    tx.sign(a);
-    const sig = await sendAndConfirm(tx, lastValidBlockHeight);
-    const coin = { ...fresh, taxLamports: claim.toString(), block0PartnerLamports: partnerTax.toString(), settleSig: sig };
-    await saveCoin(coin, `Launched $${t.symbol}`);
-    return send(res, 200, { coin, taxLamports: claim.toString(), sig });
+    const r = await finishLaunch({ L, conn, client, authority, treasury, sendAndConfirm }, t, body.sig);
+    await forget(t.mint).catch(() => {});
+    return send(res, 200, r);
   }
 
   throw new HttpError(400, 'Unknown action.');
 });
-
-function coinRecord(t, sig) {
-  return {
-    mint: t.mint, pool: t.pool, config: t.config, mode: t.mode, feeBps: t.feeBps, startUsd: t.startUsd, startMcapSol: t.startMcapSol,
-    ...(t.quote ? { quote: t.quote } : {}),                 // the pairing token, when it isn't SOL (its amounts are in it)
-    barUsd: RULES.barUsd, windowH: RULES.windowH,
-    createdAt: t.t, dev: t.payer, feeWallet: t.feeWallet, name: t.name, symbol: t.symbol, uri: t.uri, image: t.image, links: t.links || {},
-    launchSig: typeof sig === 'string' && /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sig) ? sig : null,
-    history: [{ t: t.t, name: t.name, symbol: t.symbol, uri: t.uri, image: t.image, by: 'launch', sig: typeof sig === 'string' ? sig : null }],
-  };
-}

@@ -18,6 +18,7 @@ import { coinUsd, solUsd, tokenUsd } from '../api/_lib/price.js';
 import { openStore } from './state.js';
 import { makeBot, TIMING } from './run.js';
 import { mergeHolderClaims } from './ledger.js';
+import { finishPending } from '../api/_lib/handover.js';
 
 function need(name, why) {
   const v = String(process.env[name] || '').trim();
@@ -76,6 +77,16 @@ async function main() {
   }).listen(port);
 
   console.log(`reset holder payouts: paying from ${payer.publicKey.toBase58()}, records in ${dir}. Ticks every ${TIMING.tickMs / 60_000} minutes.`);
+
+  /* every 30 seconds, whatever the payout mode: finish any launch whose tab closed before the hand-over to its dev */
+  (async () => {
+    for (;;) {
+      await new Promise(r => setTimeout(r, 30_000));
+      try { await finishPending(S, { log: m => console.log(`${new Date().toISOString()} ${m}`) }); }
+      catch (e) { console.error('pending launches:', e.message || e); }
+    }
+  })();
+
   for (;;) {
     await new Promise(r => setTimeout(r, TIMING.tickMs - (Date.now() % TIMING.tickMs)));
     try {
