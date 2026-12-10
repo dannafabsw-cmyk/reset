@@ -1,6 +1,33 @@
 {
  "coins": [
   {
+   "mint": "973GLMNg6CKkLSmBxmP1eADa4V5GPMFsNHG9FgQUrQFs",
+   "pool": "CaFvVtFU6Xruyt7r3kEEL3SGyhoZ7o7f4c8tUke5ShdL",
+   "config": "66gtV2zJzSUnGiV3zzQUdpcc9GcrsHXg4rTzLuvWCNEJ",
+   "mode": "stake",
+   "feeBps": 100,
+   "barUsd": 250,
+   "windowH": 24,
+   "startUsd": 5000,
+   "startMcapSol": 42200,
+   "createdAt": 1796879604536,
+   "dev": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
+   "feeWallet": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
+   "name": "dasda",
+   "symbol": "DASD",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@973a653b6d0170fd76b579838309a4a2b0606df5/coins/1796879590319-1216ea.jpg",
+   "links": {},
+   "block0PartnerLamports": "0",
+   "quote": {
+    "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "decimals": 6,
+    "symbol": "WIF",
+    "name": "dogwifhat",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://bafkreibk3covs5ltyqxa272uodhculbr6kea6betidfwy3ajsav2vjzyum.ipfs.nftstorage.link"
+   }
+  },
+  {
    "mint": "5JuXeXk1vVgRRwj1v1w9B2nau4syPNhmHcm9SKf6CqLJ",
    "pool": "9o6ASQvbKPPh18ACGWyGDfaLA4xB8XXA9wxBZDYQP1Ek",
    "config": "CTSTRgvuWhAoKqcoToXoJ8SnxqomkxFADmYtKnwLaqgM",
