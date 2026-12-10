@@ -270,29 +270,45 @@ async function launch() {
     // transaction, and the launch buys with what the swap gave at the least
     let devRaw;
     const devSol = parseSol(F.devBuy.value) || 0;
+    /* A transaction that didn't land before it expired is built again and the wallet asked once more, by itself.
+       Safe: an expired transaction can never land later, so nothing happens twice. */
+    const again = async (what, run) => {
+      try { return await run(); }
+      catch (e) {
+        if (!e || !e.expired) throw e;
+        status(`The network didn’t pick up your ${what} in time, so nothing was spent. Approve it once more…`);
+        return run();
+      }
+    };
     if (pair && devSol > 0) {
-      status(`Swapping ${fmtU(devSol, 3)} to ${pair.symbol} for your dev buy…`);
-      const sw = await api('/api/launch', { action: 'swap', payer: S.wallet.toBase58(), quoteMint: pair.mint, lamports: Math.round(devSol * 1e9) });
-      await SOL.signVersioned({ w3: S.w3, conn: S.conn, provider: S.provider, tx: sw.tx, lastValidBlockHeight: sw.lastValidBlockHeight,
-        onStatus: (t, sig) => status(t, '', sig ? ['View transaction', links.tx(sig)] : null) });
+      const sw = await again('swap', async () => {
+        status(`Swapping ${fmtU(devSol, 3)} to ${pair.symbol} for your dev buy…`);
+        const q = await api('/api/launch', { action: 'swap', payer: S.wallet.toBase58(), quoteMint: pair.mint, lamports: Math.round(devSol * 1e9) });
+        await SOL.signVersioned({ w3: S.w3, conn: S.conn, provider: S.provider, tx: q.tx, lastValidBlockHeight: q.lastValidBlockHeight,
+          onStatus: (t, sig) => status(t, '', sig ? ['View transaction', links.tx(sig)] : null) });
+        return q;
+      });
       swapped = `${fmtAmt(Number(sw.outMin) / 10 ** sw.quote.decimals, sw.quote.symbol, 4)}`;
       devRaw = sw.outMin;
     }
     const mint = S.w3.Keypair.generate();
-    status('Building the launch…');
-    const prep = await api('/api/launch', {
-      action: 'prepare', payer: S.wallet.toBase58(),
-      mint: mint.publicKey.toBase58(), name, symbol, uri: up.uri, image: up.image,
-      mode: 'stake',
-      devBuySol: pair ? 0 : devSol, devRaw, links: linkSet,
-      quoteMint: pair ? pair.mint : undefined,
-    });
     const onStatus = (t, sig) => status(t, '', sig ? ['View transaction', links.tx(sig)] : null);
     const m = mint.publicKey.toBase58();
-    SOL.keepTicket(m, prep.ticket);
-    const sigs = await SOL.signLaunch({
-      w3: S.w3, conn: S.conn, provider: S.provider, txs: prep.txs, signers: [mint], onStatus,
-      cosign: async tx => (await api('/api/launch', { action: 'cosign', ticket: prep.ticket, tx })).tx,
+    let prep;
+    const sigs = await again('launch', async () => {
+      status('Building the launch…');
+      prep = await api('/api/launch', {
+        action: 'prepare', payer: S.wallet.toBase58(),
+        mint: m, name, symbol, uri: up.uri, image: up.image,
+        mode: 'stake',
+        devBuySol: pair ? 0 : devSol, devRaw, links: linkSet,
+        quoteMint: pair ? pair.mint : undefined,
+      });
+      SOL.keepTicket(m, prep.ticket);
+      return SOL.signLaunch({
+        w3: S.w3, conn: S.conn, provider: S.provider, txs: prep.txs, signers: [mint], onStatus,
+        cosign: async tx => (await api('/api/launch', { action: 'cosign', ticket: prep.ticket, tx })).tx,
+      });
     });
     const launchSig = sigs[sigs.length - 1];
     SOL.keepTicket(m, prep.ticket, launchSig);

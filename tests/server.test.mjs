@@ -1041,3 +1041,52 @@ test('the info link written on-chain is short on Vercel, and the long jsDelivr o
     for (const k of ['PUBLIC_API_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL']) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; }
   }
 });
+
+/* ---------- sending: every link at once; "expired" only when it truly didn't land ---------- */
+import { rpcBroadcast, rpcAny } from '../api/_lib/env.js';
+import { waitFor } from '../js/sol.js';
+
+test('a send goes out through every RPC link (and the public one); the first that takes it answers', async () => {
+  const A = 'https://sa.example/?k=1', B = 'https://sb.example/?k=2', hit = [];
+  const fetchImpl = async (url, o) => {
+    hit.push(url);
+    if (url === A) return { status: 429, text: async () => '{}' };                 // out of credits
+    if (url === B) { await new Promise(r => setTimeout(r, 30)); return { status: 200, ok: true, text: async () => '{"jsonrpc":"2.0","id":1,"result":"SIG"}' }; }
+    return { status: 200, ok: true, text: async () => '{"jsonrpc":"2.0","id":1,"result":"SIG"}' };
+  };
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'sendTransaction', params: ['x'] });
+  const r = await rpcBroadcast(body, { fetchImpl, links: [A, B] });
+  assert.equal((await r.json()).result, 'SIG');
+  assert.ok(hit.includes(A) && hit.includes(B) && hit.includes('https://solana-rpc.publicnode.com'), 'all three were sent to');
+
+  // a refusal everywhere (the RPC's own test run failed) is passed on, not swallowed
+  const refuse = async () => ({ status: 200, ok: true, text: async () => '{"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"Transaction simulation failed"}}' });
+  const rr = await rpcBroadcast(body, { fetchImpl: refuse, links: ['https://sc.example/?k=3'] });
+  assert.match((await rr.json()).error.message, /simulation failed/);
+
+  // anything else still goes to one link
+  const one = [];
+  await rpcAny(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getSlot' }), { links: ['https://sd.example/?k=4', 'https://se.example/?k=5'], fetchImpl: async u => { one.push(u); return { status: 200, ok: true, text: async () => '{"result":1}' }; } });
+  assert.equal(one.length, 1);
+});
+
+test('waiting for a transaction: resends every 2 seconds, and one that lands at the very end isn’t called expired', async () => {
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn) => realTimeout(fn, 0);                     // no real waiting in the test
+  try {
+    // lands only on the last look after its blockhash ran out
+    let looks = 0, sends = 0, histLooks = 0;
+    const conn = {
+      getSignatureStatuses: async (_s, o) => { looks++; if (o && o.searchTransactionHistory) histLooks++; return { value: [histLooks >= 2 ? { confirmationStatus: 'confirmed' } : null] }; },
+      getBlockHeight: async () => (looks >= 3 ? 200 : 100),
+      sendRawTransaction: async () => { sends++; },
+    };
+    await waitFor(conn, 'SIG', 'RAW', 150);
+    assert.equal(histLooks, 2);
+    assert.ok(sends >= 2, 'resent while waiting');
+
+    // never lands: expired, marked so the launch page can ask once more
+    const never = { getSignatureStatuses: async () => ({ value: [null] }), getBlockHeight: async () => 999, sendRawTransaction: async () => {} };
+    await assert.rejects(waitFor(never, 'SIG', 'RAW', 150), e => e.expired === true && /expired/.test(e.message));
+  } finally { globalThis.setTimeout = realTimeout; }
+});

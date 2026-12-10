@@ -11,7 +11,7 @@
      RESET_TREASURY  optional, your wallet: left out of holder payouts, like reset's own wallets
    Payouts start off. Turn them to Test, then On, in the admin panel. */
 import http from 'http';
-import { solana, parseKey, rpcFetch } from '../api/_lib/env.js';
+import { solana, parseKey, rpcAny } from '../api/_lib/env.js';
 import { readJson, update, INDEX, CLAIMS, PAYOUTS, coinPath } from '../api/_lib/store.js';
 import { settings } from '../api/_lib/settings.js';
 import { coinUsd, solUsd, tokenUsd } from '../api/_lib/price.js';
@@ -28,7 +28,7 @@ function need(name, why) {
 
 /* RPC calls that fail loudly: an error page or a missing result is an error, never "nothing there" */
 export async function rpcStrict(method, params) {
-  const r = await rpcFetch(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }));   // spare links: RPC_URL_2 … 9
+  const r = await rpcAny(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }));   // spare links: RPC_URL_2 … 9; sends go out through all of them
   if (!r.ok) throw new Error(`RPC ${method}: HTTP ${r.status}`);
   const j = await r.json();
   if (j.error) throw new Error(`RPC ${method}: ${j.error.message}`);

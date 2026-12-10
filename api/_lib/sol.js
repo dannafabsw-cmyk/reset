@@ -5,13 +5,13 @@ import * as w3 from '@solana/web3.js';
 import * as d from '@meteora-ag/dynamic-bonding-curve-sdk';
 import BN from 'bn.js';
 import { HttpError } from './http.js';
-import { RPC_URL, rpcFetch, resetKey, treasuryAddress, depositKey, deployKey } from './env.js';
+import { RPC_URL, rpcAny, resetKey, treasuryAddress, depositKey, deployKey } from './env.js';
 
 export const L = { w3, d, BN };
 
 let _conn, _client, _auth;
 // every call goes through rpcFetch, so it moves on to a spare RPC link when one runs out (env.js)
-export const conn = () => (_conn ||= new w3.Connection(RPC_URL, { commitment: 'confirmed', fetch: (_url, init) => rpcFetch(init && init.body) }));
+export const conn = () => (_conn ||= new w3.Connection(RPC_URL, { commitment: 'confirmed', fetch: (_url, init) => rpcAny(init && init.body) }));
 export const client = () => (_client ||= new d.DynamicBondingCurveClient(conn(), 'confirmed'));
 
 /* the proposals wallet's keypair (PROPOSALS_KEY, else reset's own), or null */
@@ -51,7 +51,16 @@ export async function sendAndConfirm(tx, lastValidBlockHeight, ms = 45_000) {
     if (st && st.err) throw new HttpError(502, 'reset’s transaction failed on-chain: ' + JSON.stringify(st.err));
     if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) return sig;
     const h = await c.getBlockHeight('confirmed').catch(() => 0);
-    if (lastValidBlockHeight && h > lastValidBlockHeight) throw new HttpError(502, 'reset’s transaction expired. Try again.');
+    if (lastValidBlockHeight && h > lastValidBlockHeight) {
+      // a last look, in case it landed right at the end
+      for (let i = 0; i < 3; i++) {
+        await new Promise(r => setTimeout(r, 1500));
+        const late = (await c.getSignatureStatuses([sig], { searchTransactionHistory: true }).catch(() => ({ value: [null] }))).value[0];
+        if (late && late.err) throw new HttpError(502, 'reset’s transaction failed on-chain: ' + JSON.stringify(late.err));
+        if (late && (late.confirmationStatus === 'confirmed' || late.confirmationStatus === 'finalized')) return sig;
+      }
+      throw new HttpError(502, 'reset’s transaction expired. Try again.');
+    }
     c.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
   }
   throw new HttpError(504, 'reset’s transaction is still confirming. Try again in a minute.');

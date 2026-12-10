@@ -264,18 +264,26 @@ export function solUsd(fetchImpl = fetch) {
 }
 
 /* ---------- sending ---------- */
+export const EXPIRED = 'The transaction expired before it landed. Nothing was spent; try again.';
+/* Wait for a sent transaction to confirm, sending it again every 2 seconds until it does (the same signed
+   transaction can only land once). It counts as expired only once its blockhash is too old AND a last few looks,
+   history included, don't find it: so one that lands right at the end is never reported as failed. */
 export async function waitFor(conn, sig, raw, lastValidBlockHeight) {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const look = async (history = false) => (await conn.getSignatureStatuses([sig], history ? { searchTransactionHistory: true } : undefined).catch(() => ({ value: [null] }))).value[0];
+  const done = st => {
+    if (st && st.err) throw new Error('The transaction failed on-chain: ' + JSON.stringify(st.err));
+    return !!(st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized'));
+  };
   for (let i = 0; i < 60; i++) {
     await sleep(2000);
-    const st = (await conn.getSignatureStatuses([sig])).value[0];
-    if (st && st.err) throw new Error('The transaction failed on-chain: ' + JSON.stringify(st.err));
-    if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) return;
-    if (i % 3 === 2) {
-      const h = await conn.getBlockHeight('confirmed').catch(() => 0);
-      if (lastValidBlockHeight && h > lastValidBlockHeight) throw new Error('The transaction expired before it landed. Nothing was spent; try again.');
-      conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
+    if (done(await look())) return;
+    const h = lastValidBlockHeight ? await conn.getBlockHeight('confirmed').catch(() => 0) : 0;
+    if (lastValidBlockHeight && h > lastValidBlockHeight) {
+      for (let k = 0; k < 3; k++) { await sleep(1500); if (done(await look(true))) return; }
+      throw Object.assign(new Error(EXPIRED), { expired: true });
     }
+    conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
   }
   throw new Error('Still not confirmed after 2 minutes. Check the transaction link before trying again.');
 }

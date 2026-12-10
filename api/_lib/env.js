@@ -99,6 +99,37 @@ export async function rpcFetch(body, { fetchImpl = fetch, links = RPC_URLS } = {
   throw lastErr || new Error('No Solana RPC answered.');
 }
 
+/* Sending a transaction: to every working link at once, and the free public one too, so each send has several ways
+   to reach the validator that's producing blocks. Sending the same signed transaction more than once is harmless:
+   it can only land once. The first link that takes it answers; when none does, the first refusal is passed on (a
+   transaction the RPC refuses after its own test run gets the same answer everywhere). */
+export async function rpcBroadcast(body, { fetchImpl = fetch, links = RPC_URLS } = {}) {
+  const targets = [...new Set([...rpcOrder(Date.now(), links).filter(u => !((health.get(u) || {}).until > Date.now())), PUBLIC_RPC])];
+  if (targets.length < 2) return rpcFetch(body, { fetchImpl, links });
+  const answers = targets.map(url => fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(8000) })
+    .then(async r => {
+      const text = await r.text();
+      const ms = spent(r.status, text);
+      if (ms && url !== PUBLIC_RPC) rest(url, ms, `${r.status === 200 ? 'out of credits or rate limited' : `HTTP ${r.status}`}`);
+      let j = null;
+      try { j = JSON.parse(text); } catch { /* below */ }
+      return { url, status: r.status, text, took: !ms && r.ok && j && j.result !== undefined && !j.error, said: !ms && r.ok && j && j.error ? 1 : 0 };
+    }).catch(() => null));
+  // the first link that takes it
+  const first = await new Promise(done => {
+    let left = answers.length;
+    for (const a of answers) a.then(x => { if (x && x.took) done(x); if (--left === 0) done(null); });
+  });
+  if (first) return new Response(first.text, { status: first.status, headers: { 'Content-Type': 'application/json' } });
+  const all = (await Promise.all(answers)).filter(Boolean);
+  const said = all.find(x => x.said) || all[0];
+  if (said) return new Response(said.text, { status: said.status, headers: { 'Content-Type': 'application/json' } });
+  throw new Error('No Solana RPC answered.');
+}
+const isSend = body => { try { const j = JSON.parse(body); return !Array.isArray(j) && j && j.method === 'sendTransaction'; } catch { return false; } };
+/* any JSON-RPC body: a send goes out through every link (rpcBroadcast), anything else to the first working link */
+export const rpcAny = (body, opts) => (isSend(body) ? rpcBroadcast(body, opts) : rpcFetch(body, opts));
+
 export async function rpc(method, params) {
   const r = await rpcFetch(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }));
   const j = await r.json().catch(() => ({}));
