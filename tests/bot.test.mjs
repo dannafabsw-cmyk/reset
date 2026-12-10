@@ -342,3 +342,28 @@ test('after a reset from the admin panel the bot forgets the cleared coins and k
   assert.ok(fs.existsSync(path.join(dir, 'coins', 'MINTOLD.json.dropped')), 'its last record is kept aside');
   assert.equal((await openStore(dir)).get('MINTOLD'), undefined, 'and it stays forgotten after a restart');
 });
+
+test('a rejected proposal’s deposit goes into that coin’s holders’ pot, once', async () => {
+  const ch = fakeChain();
+  ch.pools.set('POOLB', { partner: 0, trading: 0 }); ch.setHolders('MINTB', { alice: 50e12 });
+  ch.lamports.set('payer', 10_000_000); ch.lamports.set('reset', 100_000_000);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reset-bot-'));
+  let clock = 1_700_000_400_000 - (1_700_000_400_000 % TIMING.tickMs);
+  const store = await openStore(dir);
+  let bonus = { p1: { mint: 'MINTB', lamports: '3500000000' }, p2: { mint: 'GONE', lamports: '1' } };
+  const bot = makeBot({
+    S: ch.S, rpc: ch.rpc, reset: ch.keyOf('reset'), payer: ch.keyOf('payer'), store,
+    coinUsd: async () => 0.0001, solUsd: async () => 1000, block0Of: async () => 0n, settings: async () => ({ payouts: 'test' }),
+    readIndex: async () => [{ mint: 'MINTB', pool: 'POOLB', symbol: 'B', dev: 'dev' }], readBonus: async () => bonus,
+    ledger: { coin: async () => ({}), record: async () => {} }, publish: async () => {}, now: () => clock, sleep: async () => {}, log: () => {},
+  });
+  await bot.tick();
+  const c = store.get('MINTB');
+  assert.equal(c.pot, 3_500_000_000n);                       // waiting to be shared at the next payout
+  assert.deepEqual(c.bonusDone, ['p1']);
+  assert.equal(store.get('GONE'), undefined);                 // not a coin it pays: left alone
+  clock += TIMING.tickMs;
+  await bot.tick();
+  assert.equal(store.get('MINTB').pot, 3_500_000_000n, 'never added twice');
+  assert.equal((await openStore(dir)).get('MINTB').bonusDone[0], 'p1', 'and remembered after a restart');
+});

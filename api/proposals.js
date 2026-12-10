@@ -1,18 +1,20 @@
 /* Proposals: changes to a coin's name, ticker and picture.
    GET  /api/proposals?m=<mint>                                   the coin's proposals
-   POST /api/proposals { action: 'create', payload, signature }   propose a vamp of a coin on Meteora, with a reason
-   POST /api/proposals { action: 'paid', mint, id, sig? }         the 3.5 SOL deposit for it has been sent
+   POST /api/proposals { action: 'create', payload, signature, picture? }
+        propose a change, with a reason: kind 'vamp' copies any Solana coin (source: its CA); kind 'custom' brings a
+        name, ticker and (optionally) a picture, sent as base64 in `picture` and bound by pictureHash in the payload
+   POST /api/proposals { action: 'paid', mint, id, sig? }         the deposit for it has been sent
    POST /api/proposals { action: 'decide', payload, signature }   the dev approves or rejects one
-   Anyone can propose. A proposal goes to the dev once its 3.5 SOL deposit lands in reset's wallet (api/_lib/deposit.js),
-   and the dev has 24 hours to approve it (reset applies the vamp on-chain) or reject it. Either way, or if the dev
-   doesn't decide in time, the deposit goes back to the wallet that paid it. A proposal not paid for within 20 minutes
-   is dropped. */
+   Anyone can propose. A proposal goes to the dev once its deposit lands in the proposals wallet (api/_lib/deposit.js),
+   and the dev has 24 hours to approve it (reset applies it on-chain) or reject it. Approved, or not decided in time:
+   the deposit goes back to the wallet that paid it. Rejected: it goes to the coin's holders. A proposal not paid for
+   within 20 minutes is dropped. Each proposal lists its look-alikes (coins with the same ticker or name) for the dev. */
 import crypto from 'crypto';
 import { route, send, readBody, query, HttpError, signedPayload } from './_lib/http.js';
 import { solana, resetKey, depositKey, isAddress, b58decode } from './_lib/env.js';
 import { RULES, cleanReason } from './_lib/core.js';
 import { readJson, update, coinPath, propsPath, saveCoin } from './_lib/store.js';
-import { vampOf, applyRename } from './_lib/vamp.js';
+import { vampOf, customOf, findLookalikes, applyRename } from './_lib/vamp.js';
 import { depositLamports, payMemo, verifyDeposit, refund, mirror } from './_lib/deposit.js';
 import { settings } from './_lib/settings.js';
 
@@ -31,7 +33,7 @@ export function statusOf(p, now = Date.now()) {
 export const closed = st => st === 'applied' || st === 'rejected' || st === 'expired';
 function view(p, now = Date.now()) {
   const { backers, counted, deposit, ...rest } = p;
-  const d = deposit ? { lamports: String(deposit.lamports), state: deposit.state || 'unpaid', paySig: deposit.paySig || null, refundSig: deposit.refundSig || null, ...(deposit.to ? { to: deposit.to } : {}) } : null;
+  const d = deposit ? { lamports: String(deposit.lamports), state: deposit.state || 'unpaid', paySig: deposit.paySig || null, refundSig: deposit.refundSig || null, toHolders: !!deposit.toHolders, ...(deposit.to ? { to: deposit.to } : {}) } : null;
   return { ...rest, status: statusOf(p, now), deposit: d };
 }
 export async function stakeCoin(mint) {
@@ -79,16 +81,19 @@ export default route(async (req, res) => {
     const p = signedPayload(body, 'Propose a change', decode);
     const coin = await stakeCoin(String(p.mint || ''));
     const reason = cleanReason(p.reason);
-    const id = await vampOf(S, String(p.source || ''), coin);
+    const id = p.kind === 'custom'
+      ? await customOf(coin, { name: p.name, symbol: p.symbol, picture: body.picture, pictureType: p.pictureType, pictureHash: p.pictureHash })
+      : await vampOf(S, String(p.source || ''), coin);
+    const look = await findLookalikes({ name: id.name, symbol: id.symbol, source: id.source || null, skip: [coin.mint] }).catch(() => []);
     const now = Date.now();
-    const prop = { id: crypto.randomBytes(5).toString('hex'), kind: 'vamp', ...id, reason, by: p.wallet, createdAt: now, endsAt: now + PAY_MS, status: 'unpaid',
+    const prop = { id: crypto.randomBytes(5).toString('hex'), ...id, lookalikes: look, reason, by: p.wallet, createdAt: now, endsAt: now + PAY_MS, status: 'unpaid',
       deposit: { lamports: depositLamports(await settings()).toString(), to: dep.publicKey.toBase58(), state: 'unpaid' } };
     await update(propsPath(coin.mint), data => {
       const list = (data && data.proposals) || [];
       const busy = list.filter(x => { const st = statusOf(x, now); return st === 'open' || st === 'unpaid'; }).length;
       if (busy >= MAX_OPEN) throw new HttpError(429, 'There are too many open proposals on this coin. Try again once the dev has decided on some.');
       return { proposals: [prop, ...list].slice(0, 200) };
-    }, `Proposal for $${coin.symbol}: vamp $${id.symbol} (waiting for the deposit)`);
+    }, `Proposal for $${coin.symbol}: ${id.kind === 'custom' ? 'change to' : 'vamp'} $${id.symbol} (waiting for the deposit)`);
     return send(res, 200, { proposal: view(prop), pay: { to: prop.deposit.to, lamports: prop.deposit.lamports, memo: payMemo(prop.id) } });
   }
 
@@ -116,7 +121,7 @@ export default route(async (req, res) => {
     return send(res, 200, { proposal: view(saved || await findProp(coin.mint, pid)) });
   }
 
-  if (body.action === 'back') throw new HttpError(410, 'Vouching was replaced by a 3.5 SOL deposit. Reload the page.');
+  if (body.action === 'back') throw new HttpError(410, 'Vouching was replaced by a deposit. Reload the page.');
 
   if (body.action === 'decide') {
     const p = signedPayload(body, 'Decide on a change', decode);
@@ -133,9 +138,9 @@ export default route(async (req, res) => {
     let sig = null;
     if (approve) {
       sig = await applyRename(S, coin, prop, a);
-      coin.history = [...(coin.history || []), { t: Date.now(), name: prop.name, symbol: prop.symbol, uri: prop.uri, image: prop.image, by: 'stake', source: prop.source, reason: prop.reason, proposal: prop.id, sig }];
+      coin.history = [...(coin.history || []), { t: Date.now(), name: prop.name, symbol: prop.symbol, uri: prop.uri, image: prop.image, by: 'stake', kind: prop.kind || 'vamp', source: prop.source || null, reason: prop.reason, proposal: prop.id, sig }];
       Object.assign(coin, { name: prop.name, symbol: prop.symbol, uri: prop.uri, image: prop.image || coin.image });
-      await saveCoin(coin, `Vamped to $${prop.symbol}; the dev approved`);
+      await saveCoin(coin, `${prop.kind === 'custom' ? 'Changed' : 'Vamped'} to $${prop.symbol}; the dev approved`);
     }
     await update(propsPath(coin.mint), d => {
       const list = (d && d.proposals) || [];
@@ -144,13 +149,14 @@ export default route(async (req, res) => {
       Object.assign(x, { status: approve ? 'applied' : 'rejected', decidedAt: Date.now(), ...(sig ? { sig } : {}) });
       return { proposals: list };
     }, approve ? `Applied a proposal on $${coin.symbol}` : `Rejected a proposal on $${coin.symbol}`);
-    // the deposit goes back either way; if it hasn't landed by the time this answers, it's checked again later
+    // approved: the deposit goes back; rejected: to the holders. If it hasn't landed by the time this answers, it's
+    // checked again later
     let deposit = null;
     const fresh = await findProp(coin.mint, pid);
     if (fresh && fresh.deposit && fresh.deposit.state === 'held') {
       try { deposit = await refund(S, coin, fresh, approve ? 'approved' : 'rejected', { waitMs: Math.max(0, 40_000 - (Date.now() - t0)) }); } catch (e) { console.error('refund', pid, e); }
     }
-    return send(res, 200, { applied: approve, rejected: !approve, sig, refund: deposit ? { state: deposit.state, sig: deposit.refundSig || null } : null });
+    return send(res, 200, { applied: approve, rejected: !approve, sig, refund: deposit ? { state: deposit.state, sig: deposit.refundSig || null, toHolders: !!deposit.toHolders, error: deposit.error || null } : null });
   }
 
   throw new HttpError(400, 'Unknown action.');

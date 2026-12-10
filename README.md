@@ -9,9 +9,9 @@ A Solana launchpad on Meteora's Dynamic Bonding Curve:
 - After block0 every trade pays 1%. Of that fee: 40% to holders, 30% to the dev (the wallet that launched), 10% buys back and burns $RESET, and 20% to Meteora (exactly: dev 30.4%, burn 9.6%; see "Fees" below).
 - Every coin starts at 55.92 SOL market cap (twice pump.fun's 27.96). It's set in SOL, so the site shows it in dollars at SOL's live price (about $4.5K with SOL at $80). Every coin graduates at 540 SOL.
 - The name, ticker and picture can change later, with the same CA:
-  1. Anyone proposes a vamp: the CA of a coin on Meteora, and a reason.
-  2. The proposer sends a 3.5 SOL deposit to reset's wallet (RESET_KEY). The dev then has 24 hours to approve or reject it, and the deposit goes back to the proposer either way (also if the dev doesn't decide). The admin panel lists every deposit; keep the held amount in reset's wallet.
-  3. reset applies approved changes, and the source CA and the reason stay on the coin's page as proof.
+  1. Anyone proposes a change with a reason: copy any Solana coin (its CA: pump.fun, Meteora, anywhere), or a custom name, ticker and picture. Each proposal lists its look-alikes (coins with the same ticker or name, biggest first) as a hint for the dev; nothing is blocked for its ticker or age.
+  2. The proposer sends the deposit (3.5 SOL unless the admin panel sets another amount) to the proposals wallet. The dev then has 24 hours to approve or reject it. Approved, or not decided in time: the deposit goes back to the proposer. Rejected: it goes to the holder payout wallet, is written to `reg/bonus.json`, and the payout bot adds it to that coin's holders' next payout (swapped into the pairing token first for coins not paired with SOL, once payouts are on). The admin panel lists every deposit; keep the held amount in the proposals wallet.
+  3. reset applies approved changes, and the source (or "custom change") and the reason stay on the coin's page as proof.
 - reset keeps the rename rights on every coin and applies each change itself. That's what enforces the rules.
 
 ## What's here
@@ -44,7 +44,7 @@ A Solana launchpad on Meteora's Dynamic Bonding Curve:
 | `ADMIN_PASSWORD` | yes | A long password for the admin panel. Only you should know it. |
 | `ALLOWED_WALLETS` | optional | Your wallet address(es), separated by commas. Only these can launch while launching isn't open to everyone. The admin panel can set this instead. |
 | `OPEN` | optional | `1` lets anyone launch. The admin panel can set this instead. |
-| `RPC_URL` | recommended | A Helius (or similar) mainnet RPC link. Without it, the free publicnode RPC is used. It also lets reset spot brand-new Meteora coins for vamps before DexScreener lists them. |
+| `RPC_URL` | recommended | A Helius (or similar) mainnet RPC link. Without it, the free publicnode RPC is used. |
 | `RESET_TREASURY` | recommended | Your own wallet. The block0 tax and your buyback & burn claims go here. Without it they stay in the `RESET_KEY` wallet. |
 | `RPC_URL_2` … `RPC_URL_9` | optional | Spare Helius links. When one runs out of credits or is rate limited, calls move to the next by themselves. Set the same ones on Railway. The admin panel shows each one's state, by its last 4 characters only. |
 | `PROPOSALS_KEY` | optional | A wallet's private key, used only to hold proposal deposits and send them back. Without it, the `RESET_KEY` wallet does. The deposit amount is set in the admin panel. |
@@ -58,7 +58,7 @@ A Solana launchpad on Meteora's Dynamic Bonding Curve:
 5. **Admin panel.** Open the Vercel address and log in with `ADMIN_PASSWORD`. Every line under Setup should say Done. Under Who can launch, pick Only these wallets, add your wallet and save.
 6. **Test launch.** With only your wallet allowed, launch a coin with a small dev buy. Then check:
    - The coin page loads.
-   - A change works: propose a vamp of a coin on Meteora with a reason, pay the 3.5 SOL deposit, then approve it from the dev wallet and check the deposit came back.
+   - A change works: propose a copy of any coin with a reason, pay the deposit, then approve it from the dev wallet and check the deposit came back. Reject another one and check its deposit went to the holder payout wallet.
    - The Trading fees box can claim.
    - The block0 tax and the hand-over show on Solscan. The settle transaction is on the coin's page, under On-chain and History.
 
@@ -159,7 +159,7 @@ stats.html shows where the fees go, from /api/stats: every coin's lifetime fees 
 
 ## Good to know
 
-- **What counts as on Meteora.** A coin launched on reset, a coin DexScreener lists on a Meteora pool (DLMM, DAMM or the bonding curve), or a coin found on Meteora's bonding curve on-chain.
+- **What a proposal can copy.** Any Solana coin with a name, ticker and picture: its Metaplex info, or (for Token-2022 coins such as pump.fun's newer ones) the info kept in the mint itself.
 - **Terminals may lag.** They can cache a coin's old name. The on-chain record is the proof: each change is listed on the coin's page with its transaction.
 - **Storage.** Pictures and info files live on the repo's `meta` branch and are served through jsDelivr. `vercel.json` turns off deploys for that branch.
 - **If something's broken.** The admin panel's Setup and the Launch page say what's missing: a key, storage, or why the server couldn't load its Solana code. Only launching, proposals and the launch settings use that code. The coin list, uploads and the RPC pass-through don't, so they keep working while it's fixed. Vercel → Logs has the full error.

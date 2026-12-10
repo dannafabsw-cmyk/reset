@@ -465,8 +465,10 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.locator('#change .prop >> nth=0').locator('button').count(), 2);   // approve and reject
       assert.doesNotMatch(await p.textContent('#change'), /vouch|\$250/i);
       assert.match(await p.textContent('#change .lede'), /3\.5 SOL deposit/);
-      assert.match(await p.textContent('#change .hist.closed'), /The dev said no · Deposit sent back/);
-      assert.match(await p.textContent('#change .who'), /3\.5 SOL deposit, always sent back/);
+      assert.match(await p.textContent('#change .hist.closed'), /The dev said no · Deposit went to holders/);
+      assert.match(await p.textContent('#change .prop >> nth=0'), /2 look-alikes · this one is the biggest/);   // the dev sees the copies
+      assert.match(await p.textContent('#change .prop >> nth=1'), /Custom change/);
+      assert.match(await p.textContent('#change .who'), /3\.5 SOL deposit, back unless the dev rejects it/);
       assert.deepEqual([await p.textContent('#modeL'), await p.textContent('#modeV')], ['Proposal deposit', '3.5 SOL']);
       assert.match(await p.textContent('#hist'), /Proposed, approved by the dev/);
       assert.equal(await p.isVisible('#claim'), true);
@@ -476,7 +478,10 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.match(await p.textContent('#statusL'), /Graduated/);
       assert.equal(await p.locator('#hist li').count(), 3);
       assert.match(await p.textContent('#change h2'), /Proposals/);            // every coin takes proposals
-      assert.equal(await p.locator('#change input').count(), 2);               // the CA to vamp and the reason
+      assert.equal(await p.locator('#change input:visible').count(), 2);       // the CA to copy and the reason
+      await p.click('#change .ptabs button >> text=Custom change');            // or a custom change
+      assert.equal(await p.locator('#change input:visible').count(), 4);       // name, ticker, the picture and the reason
+      assert.match(await p.textContent('#change'), /Choose picture/);
       assert.match(await p.textContent('#hist'), /Late is the bigger runner/);
     });
 

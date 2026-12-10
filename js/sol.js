@@ -65,8 +65,30 @@ export function decodeMetadata(w3, data) {
 export async function readCoin(w3, conn, mint) {
   const pda = metadataPda(w3, mint);
   const info = await conn.getAccountInfo(pda);
-  if (!info) return null;
-  return { pda, ...decodeMetadata(w3, info.data) };
+  if (info) return { pda, ...decodeMetadata(w3, info.data) };
+  // no Metaplex account: a Token-2022 coin may keep its info in the mint itself (pump.fun's newer coins do)
+  const acct = await conn.getAccountInfo(new w3.PublicKey(mint)).catch(() => null);
+  const t = acct && acct.owner && acct.owner.toBase58() === 'TokenzQdBNbLqP7VEhdkAS6EPFLC1PEnBb3dN4BpxSvc' ? token2022Meta(acct.data) : null;
+  return t ? { pda: null, ...t } : null;
+}
+/* a Token-2022 mint's metadata extension (type 19): { name, symbol, uri }, or null */
+export function token2022Meta(data) {
+  const b = data instanceof Uint8Array ? data : new Uint8Array(data || []);
+  if (b.length <= 166 || b[165] !== 1) return null;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let o = 166;
+  while (o + 4 <= b.length) {
+    const type = dv.getUint16(o, true), len = dv.getUint16(o + 2, true);
+    o += 4;
+    if (type === 0 && len === 0) break;
+    if (type === 19) {
+      let q = o + 64;
+      const str = () => { const n = dv.getUint32(q, true); q += 4; const v = new TextDecoder().decode(b.slice(q, q + n)).replace(/\0+$/, ''); q += n; return v; };
+      try { return { name: str(), symbol: str(), uri: str() }; } catch { return null; }
+    }
+    o += len;
+  }
+  return null;
 }
 
 /* many coins at once: one getMultipleAccounts call per 100 */

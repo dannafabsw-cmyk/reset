@@ -43,6 +43,7 @@ export function wire({ S, reset, payer, store }) {
     treasury: String(process.env.RESET_TREASURY || '').trim(),
     settings: () => settings(true),
     readIndex: async () => ((await readJson(INDEX)).data || {}).coins || [],
+    readBonus: async () => (await readJson('reg/bonus.json')).data || {},   // rejected proposals' deposits, for holders
     block0Of: async meta => {
       if (meta.block0PartnerLamports != null) return BigInt(meta.block0PartnerLamports);
       if (!b0.has(meta.mint)) { const { data } = await readJson(coinPath(meta.mint)); b0.set(meta.mint, BigInt((data && data.block0PartnerLamports) || 0)); }

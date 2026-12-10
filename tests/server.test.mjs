@@ -204,22 +204,43 @@ test('a vamp source has to be on Meteora', () => {
   assert.ok(!onMeteoraDex({ pairs: [pair('meteora', 'solana', 'Other11111111111111111111111111111111111111')] }, mint));
   assert.ok(!onMeteoraDex(null, mint));
 });
-test('a vamp copies something newer than the coin, and the original of its ticker', async () => {
-  const { bornAt, firstWithTicker, staleReason, normTicker } = await import('../api/_lib/vamp.js');
-  const ME = 'Mine1111111111111111111111111111111111111111', OG = 'Og111111111111111111111111111111111111111111', CP = 'Copy1111111111111111111111111111111111111111', OLD = 'Old11111111111111111111111111111111111111111';
-  const pair = (address, symbol, at, chainId = 'solana') => ({ chainId, baseToken: { address, symbol }, pairCreatedAt: at });
-  const since = 1_000;                                          // when this reset coin launched
-  const search = { pairs: [pair(OG, 'META', 5_000), pair(OG, 'META', 7_000), pair(CP, '$meta', 9_000), pair('Base11111', 'META', 1, 'base'), pair(OLD, 'OLDIE', 10)] };
-  assert.equal(normTicker('$meta '), 'META');
-  assert.equal(bornAt({ pairs: [pair(OG, 'META', 7_000), pair(OG, 'META', 5_000)] }, OG), 5_000);   // its first pool
-  assert.equal(bornAt({ pairs: [] }, OG), null);              // too new for DexScreener
-  const check = (source, born) => staleReason({ symbol: 'META', born, since, first: firstWithTicker(search, 'META', new Set([source, ME])), self: 'MINE' });
-  assert.equal(check(OG, 5_000), null);                        // the original, newer than this coin: fine
-  assert.match(check(CP, 9_000), /was a ticker before that coin launched \(the original is Og11…1111\)/);   // a copycat of it: no
-  assert.match(check(CP, null), /the original is Og11/);       // a brand-new copycat: no
-  assert.equal(staleReason({ symbol: 'NEW', born: null, since, first: null, self: 'MINE' }), null);   // brand new and the first: fine
-  assert.match(staleReason({ symbol: 'OLDIE', born: 10, since, first: null, self: 'MINE' }), /launched before \$MINE/);   // older than this coin: no
-  assert.equal(firstWithTicker(search, 'META', new Set([OG, CP])), null);   // other chains never count
+test('look-alikes: same ticker or same name on Solana, biggest first; a hint, never a block', async () => {
+  const { lookalikes, normTicker } = await import('../api/_lib/vamp.js');
+  const ME = 'Mine1111111111111111111111111111111111111111', OG = 'Og111111111111111111111111111111111111111111', CP = 'Copy1111111111111111111111111111111111111111', NM = 'Name1111111111111111111111111111111111111111';
+  const pair = (address, symbol, name, mcap, at, chainId = 'solana') => ({ chainId, baseToken: { address, symbol, name }, marketCap: mcap, pairCreatedAt: at });
+  const j = { pairs: [pair(OG, 'ABC', 'abc', 2_000_000, 5_000), pair(OG, 'ABC', 'abc', 1_900_000, 4_000), pair(CP, '$abc', 'abc bcd', 40_000, 9_000),
+    pair(NM, 'BCD', 'abc', 9_000, 8_000), pair('Base11111', 'ABC', 'abc', 9e9, 1, 'base'), pair(ME, 'ABC', 'abc', 1, 1), pair('Other111', 'XYZ', 'xyz', 5e6, 1)] };
+  assert.equal(normTicker('$abc '), 'ABC');
+  const list = lookalikes(j, { name: 'abc', symbol: 'ABC', source: CP, skip: [ME] });
+  assert.deepEqual(list.map(x => x.mint), [OG, CP, NM]);                 // biggest first; other chains and this coin left out
+  assert.equal(list[0].biggest, true);
+  assert.equal(list[0].at, 4_000);                                       // its first pool
+  assert.equal(list[1].source, true);                                    // the proposal's own coin is marked
+  assert.deepEqual(list.map(x => x.same), ['both', 'ticker', 'name']);
+  assert.deepEqual(lookalikes(null, { name: 'abc', symbol: 'ABC' }), []);
+});
+test('any Solana coin can be copied: a Token-2022 coin’s own info is read too', async () => {
+  const { token2022Meta } = await import('../api/_lib/vamp.js');
+  const bstr = v => { const b = Buffer.from(v); const n = Buffer.alloc(4); n.writeUInt32LE(b.length); return Buffer.concat([n, b]); };
+  const value = Buffer.concat([Buffer.alloc(64), bstr('Pump Coin'), bstr('PUMPY'), bstr('https://ipfs.io/ipfs/x'), Buffer.alloc(4)]);
+  const tlv = (type, v) => { const h = Buffer.alloc(4); h.writeUInt16LE(type); h.writeUInt16LE(v.length, 2); return Buffer.concat([h, v]); };
+  const mint = Buffer.concat([Buffer.alloc(165), Buffer.from([1]), tlv(18, Buffer.alloc(64)), tlv(19, value)]);
+  assert.deepEqual(token2022Meta(mint), { name: 'Pump Coin', symbol: 'PUMPY', uri: 'https://ipfs.io/ipfs/x' });
+  assert.equal(token2022Meta(Buffer.alloc(82)), null);                   // a plain mint has none
+  assert.equal(token2022Meta(Buffer.concat([Buffer.alloc(165), Buffer.from([1]), tlv(18, Buffer.alloc(64))])), null);
+});
+test('a custom change: name and ticker checked, and the picture must be the one the wallet signed', async () => {
+  const { customOf } = await import('../api/_lib/vamp.js');
+  const crypto = await import('crypto');
+  const coin = { mint: 'M', symbol: 'OLD', name: 'Old', image: 'https://x/y.png' };
+  await assert.rejects(customOf(coin, { name: '', symbol: 'NEW' }), /name needs/);
+  await assert.rejects(customOf(coin, { name: 'New', symbol: '$$' }), /ticker needs/);
+  await assert.rejects(customOf(coin, { name: 'Old', symbol: 'OLD' }), /already this coin/);
+  const pic = Buffer.from([0x89, 0x50, 1, 2, 3]);
+  await assert.rejects(customOf(coin, { name: 'New', symbol: 'NEW', picture: pic.toString('base64'), pictureType: 'image/svg+xml', pictureHash: 'x' }), /PNG, JPG/);
+  await assert.rejects(customOf(coin, { name: 'New', symbol: 'NEW', picture: pic.toString('base64'), pictureType: 'image/png', pictureHash: 'not-it' }), /doesn’t match what you signed/);
+  await assert.rejects(customOf(coin, { name: 'New', symbol: 'NEW', picture: Buffer.alloc(2_000_001).toString('base64'), pictureType: 'image/png',
+    pictureHash: crypto.createHash('sha256').update(Buffer.alloc(2_000_001)).digest('hex') }), /under 2 MB/);
 });
 test('backing is priced in dollars', () => {
   // 2,000,000 coins (6 decimals) at $0.0001 each = $200

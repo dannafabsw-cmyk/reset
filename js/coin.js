@@ -1,7 +1,8 @@
 /* A coin's page: who it is right now (read live from Solana), its market, how it changes, its fees and its history.
-   Every change is a vamp of a coin on Meteora, with a reason and a 3.5 SOL deposit: anyone proposes it, the dev checks
-   it's valid and approves or rejects it within 24 hours, and the deposit goes back either way. reset applies approved
-   changes with the rename rights it keeps.
+   Every change is proposed with a reason and a deposit: a vamp copies any Solana coin, a custom change brings its own
+   name, ticker and picture. The dev approves or rejects it within 24 hours. Approved or not decided in time, the
+   deposit goes back; rejected, it goes to the coin's holders. reset applies approved changes with the rename rights it
+   keeps. Each proposal lists its look-alikes (coins with the same ticker or name) to help the dev decide.
    Fees: the dev claims the coin's trading fees here, and the holders' payouts (sent every hour by reset's payout bot)
    show here too.
    If this browser launched the coin and the launch wasn't finished (tab closed right after sending), it's finished
@@ -224,10 +225,11 @@ function supply() {
   return C.outside && x && x.mcapUsd > 0 && x.priceUsd > 0 ? x.mcapUsd / x.priceUsd : 1e9;
 }
 
-/* the source of a vamp, as a link to it (the proof) */
-const sourceLink = src => !src ? null : isAddr(src) && !PREVIEW
-  ? el('a', { class: 'src', href: links.token(src), target: '_blank', rel: 'noopener', title: src, text: `Vamped from ${short(src)} ↗` })
-  : el('span', { class: 'src', text: 'Vamped from an example coin' });
+/* where a change came from (the proof): the copied coin, as a link, or a custom change */
+const sourceLink = (src, kind) => kind === 'custom' ? el('span', { class: 'src', text: 'Custom change' })
+  : !src ? null : isAddr(src) && !PREVIEW
+    ? el('a', { class: 'src', href: links.token(src), target: '_blank', rel: 'noopener', title: src, text: `Vamped from ${short(src)} ↗` })
+    : el('span', { class: 'src', text: 'Vamped from an example coin' });
 
 function renderHistory() {
   const h = (C.coin.history || []).slice().reverse();
@@ -238,7 +240,7 @@ function renderHistory() {
       el('div', { class: 'nm', text: `$${x.symbol} · ${x.name}` }),
       el('div', { class: 'when', text: `${by[x.by] || 'Changed'} · ${ago(x.t)}` }),
       x.reason ? el('div', { class: 'why', text: `“${x.reason}”` }) : null,
-      sourceLink(x.source)),
+      sourceLink(x.source, x.kind)),
     x.sig ? el('a', { href: links.tx(x.sig), target: '_blank', rel: 'noopener', text: 'Tx ↗' }) : el('span'),
   )) : [el('li', {}, el('span'), el('span', { class: 'when', text: 'No changes recorded yet.' }), el('span'))]));
 }
@@ -326,7 +328,7 @@ function renderPayouts() {
   );
 }
 
-/* ---------- change panel: every change is a vamp of a coin on Meteora, with a reason ---------- */
+/* ---------- change panel: a vamp of any Solana coin, or a custom change, with a reason ---------- */
 function field(label, input, count) {
   return el('label', { class: 'field' }, el('span', { class: 'lab' }, label, count || null), input);
 }
@@ -349,22 +351,27 @@ async function signed(prefix, obj) {
   return { payload, signature, plain: true };
 }
 
-/* the CA of the coin to vamp (loaded to show what it copies) and the reason */
-function vampPicker() {
-  const ca = el('input', { class: 'input', placeholder: 'Paste the CA of a coin on Meteora', spellcheck: 'false', autocomplete: 'off' });
-  const found = el('div', { class: 'who', hidden: true });
-  const reason = el('input', { class: 'input', maxlength: '140', placeholder: 'Why this vamp?', autocomplete: 'off' });
+/* the proposal form: copy a coin (its CA, loaded to show what it copies) or a custom change (name, ticker, picture),
+   and the reason */
+const PIC_MAX = 2_000_000;
+function proposalForm() {
+  let kind = 'vamp';
+  const st = statusEl();
+  const reason = el('input', { class: 'input', maxlength: '140', placeholder: 'Why this change?', autocomplete: 'off' });
   const n = el('span', { class: 'count', text: '0/140' });
   reason.addEventListener('input', () => { n.textContent = `${reason.value.length}/140`; });
-  const st = statusEl();
+
+  // copy a coin
+  const ca = el('input', { class: 'input', placeholder: 'Paste the CA of any Solana coin', spellcheck: 'false', autocomplete: 'off' });
+  const found = el('div', { class: 'who', hidden: true });
   let source = null;
   const show = async () => {
     source = null; found.hidden = true;
     const v = ca.value.trim();
     if (!v) return say(st, '');
     if (!isAddr(v)) return say(st, 'That isn’t a valid coin address.', 'bad');
-    if (v === MINT) return say(st, 'That’s this coin. Paste the coin to vamp.', 'bad');
-    if (PREVIEW) return say(st, 'Example coin: vamps load on the real site.');
+    if (v === MINT) return say(st, 'That’s this coin. Paste the coin to copy.', 'bad');
+    if (PREVIEW) return say(st, 'Example coin: copies load on the real site.');
     try {
       await libs();
       const m = await SOL.readCoin(S.w3, S.conn, v);
@@ -372,19 +379,83 @@ function vampPicker() {
       const info = await SOL.fetchInfo(m.uri, T.fetch || fetch);
       source = { mint: v, name: m.name, symbol: m.symbol, image: typeof info.image === 'string' ? info.image : '' };
       found.replaceChildren(el('span', { class: 'mini', style: bg(source.image) }),
-        el('span', {}, 'Copies ', el('b', { text: `${m.name} · $${m.symbol}` }), '. reset checks it’s on Meteora.'));
+        el('span', {}, 'Copies ', el('b', { text: `${m.name} · $${m.symbol}` }), ' with its picture.'));
       found.hidden = false; say(st, '');
     } catch (e) { say(st, friendly(e), 'bad'); }
   };
   ca.addEventListener('change', show);
   ca.addEventListener('paste', () => setTimeout(show, 0));
-  const node = el('div', {}, field('Coin to vamp, on Meteora', ca), found, field('Reason', reason, n));
-  return { node, reason, st, get source() { return source; } };
+  const copyBox = el('div', {}, field('Coin to copy', ca), found);
+
+  // custom change
+  const nm = el('input', { class: 'input', maxlength: '32', placeholder: 'New name', autocomplete: 'off', value: C.coin ? C.coin.name || '' : '' });
+  const tk = el('input', { class: 'input', maxlength: '10', placeholder: 'NEWTICKER', autocomplete: 'off', spellcheck: 'false', value: C.coin ? C.coin.symbol || '' : '' });
+  tk.addEventListener('input', () => { tk.value = tk.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); });
+  const pic = el('input', { type: 'file', class: 'sr', accept: 'image/png,image/jpeg,image/webp,image/gif' });
+  const picName = el('span', { class: 'hint', text: 'Leave it to keep the current picture.' });
+  const prev = el('span', { class: 'mini', style: bg(C.coin && C.coin.image) });
+  let file = null;
+  pic.addEventListener('change', () => {
+    file = pic.files && pic.files[0] || null;
+    if (file && file.size > PIC_MAX) { file = null; pic.value = ''; return say(st, 'The picture has to be under 2 MB.', 'bad'); }
+    picName.textContent = file ? file.name : 'Leave it to keep the current picture.';
+    if (file) prev.style.backgroundImage = `url("${URL.createObjectURL(file)}")`;
+    say(st, '');
+  });
+  const customBox = el('div', { hidden: true },
+    field('Name', nm), field('Ticker', tk),
+    el('div', { class: 'field' }, el('span', { class: 'lab', text: 'Picture (optional)' }),
+      el('div', { class: 'who' }, prev, el('span', {}, el('label', { class: 'btn-file' }, 'Choose picture', pic), ' ', picName))));
+
+  const tabs = el('div', { class: 'ptabs', role: 'tablist', 'aria-label': 'Kind of change' });
+  const tab = (k, label) => {
+    const b = el('button', { type: 'button', role: 'tab', 'aria-selected': String(k === kind), text: label });
+    b.addEventListener('click', () => {
+      kind = k;
+      for (const x of tabs.children) x.setAttribute('aria-selected', String(x === b));
+      copyBox.hidden = k !== 'vamp'; customBox.hidden = k !== 'custom'; say(st, '');
+    });
+    return b;
+  };
+  tabs.append(tab('vamp', 'Copy a coin'), tab('custom', 'Custom change'));
+  const node = el('div', {}, tabs, copyBox, customBox, field('Reason', reason, n));
+  return {
+    node, reason, st,
+    get kind() { return kind; }, get source() { return source; }, get file() { return file; },
+    get name() { return nm.value.trim(); }, get symbol() { return tk.value.trim(); },
+  };
 }
-function checkVamp(v) {
-  if (!v.source) return 'Paste the CA of a coin on Meteora first.';
+function checkForm(v) {
+  if (v.kind === 'vamp' && !v.source) return 'Paste the CA of the coin to copy first.';
+  if (v.kind === 'custom') {
+    if (!v.name) return 'Add a name.';
+    if (!v.symbol) return 'Add a ticker.';
+    if (!v.file && C.coin && v.name === C.coin.name && v.symbol === C.coin.symbol) return 'Change the name, ticker or picture first.';
+  }
   if (v.reason.value.trim().length < 3) return 'Add a reason for the change.';
   return '';
+}
+/* a picture file → { b64, type, hash (sha256 hex) } */
+async function readPicture(f) {
+  const buf = new Uint8Array(await f.arrayBuffer());
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(x => x.toString(16).padStart(2, '0')).join('');
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { b64: btoa(bin), type: f.type, hash };
+}
+
+/* other coins with the same ticker or name, biggest first: a hint for the dev */
+const usd0 = v => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${Math.round(v / 1e3)}K` : v > 0 ? `$${Math.round(v)}` : '—';
+function lookalikeList(p) {
+  const list = (p.lookalikes || []).filter(x => !x.source);
+  const self = (p.lookalikes || []).find(x => x.source);
+  if (!list.length) return null;
+  const row = x => el('li', {},
+    isAddr(x.mint) && !PREVIEW ? el('a', { href: links.token(x.mint), target: '_blank', rel: 'noopener', text: `$${x.symbol} · ${x.name}` }) : el('span', { text: `$${x.symbol} · ${x.name}` }),
+    el('span', { text: [usd0(x.mcap), x.at ? ago(x.at) : '', x.biggest ? 'biggest' : ''].filter(Boolean).join(' · ') }));
+  return el('details', { class: 'look' },
+    el('summary', { text: `${list.length} look-alike${list.length === 1 ? '' : 's'}${self && self.biggest ? ' · this one is the biggest' : list.some(x => x.biggest) ? ' · a bigger one exists' : ''}` }),
+    el('ul', {}, ...(self ? [el('li', { class: 'me' }, el('span', { text: `This proposal: $${self.symbol}` }), el('span', { text: [usd0(self.mcap), self.at ? ago(self.at) : ''].filter(Boolean).join(' · ') }))] : []), ...list.map(row)));
 }
 
 function renderChange() {
@@ -395,8 +466,8 @@ function renderChange() {
     : 'This coin wasn’t launched on reset, so it can’t be changed here.' }));
 }
 
-/* anyone proposes a vamp with a deposit (3.5 SOL unless the admin panel sets another amount); the dev has 24 hours to
-   approve or reject it, and the deposit goes back either way */
+/* anyone proposes a change with a deposit (3.5 SOL unless the admin panel sets another amount); the dev has 24 hours
+   to approve or reject it. Approved or not decided: the deposit goes back. Rejected: it goes to the coin's holders. */
 const DEP_SOL = 3.5;
 const depNow = () => (C.props && C.props.depositSol) || DEP_SOL;                       // what a new proposal costs
 const depOf = p => (p && p.deposit && Number(p.deposit.lamports) > 0 ? Number(p.deposit.lamports) / 1e9 : depNow());   // what this one was
@@ -404,6 +475,7 @@ const depKey = id => `reset:dep:${id}`;
 const remember = (id, v) => { try { if (v) localStorage.setItem(depKey(id), JSON.stringify(v)); else localStorage.removeItem(depKey(id)); } catch { /* private mode */ } };
 const recall = id => { try { return JSON.parse(localStorage.getItem(depKey(id)) || 'null'); } catch { return null; } };
 const DEP_TEXT = { held: 'Deposit held', sending: 'Deposit on its way back', failed: 'Deposit going back', refunded: 'Deposit sent back' };
+const HOLD_TEXT = { held: 'Deposit held', sending: 'Deposit on its way to holders', failed: 'Deposit going to holders', refunded: 'Deposit went to holders' };
 
 function renderStake(box) {
   const P = C.props || { proposals: [] };
@@ -429,9 +501,10 @@ function renderStake(box) {
     return el('li', { class: 'prop' },
       el('span', { class: 'img', style: bg(p.image) }),
       el('div', {},
-        el('div', { class: 'nm' }, el('span', { class: 'kind', text: 'Vamp' }), `${p.name} · $${p.symbol}`),
+        el('div', { class: 'nm' }, el('span', { class: 'kind', text: p.kind === 'custom' ? 'Custom' : 'Vamp' }), `${p.name} · $${p.symbol}`),
         p.reason ? el('div', { class: 'why', text: p.reason }) : null,
-        sourceLink(p.source),
+        sourceLink(p.source, p.kind),
+        lookalikeList(p),
         el('div', { class: 'lbl2' }, el('span', { text: `${depOf(p)} SOL deposit held` }), el('span', { text: `${timeLeft(p.endsAt)} for the dev` }))),
       acts);
   };
@@ -444,33 +517,33 @@ function renderStake(box) {
       el('span', { class: 'img', style: bg(p.image) }),
       el('div', {},
         el('div', { class: 'nm' }, el('span', { class: 'kind', text: 'Yours' }), `${p.name} · $${p.symbol}`),
-        el('div', { class: 'why', text: `Waiting for your ${dep} SOL deposit. It goes to the dev once it lands, and comes back to you whatever the dev decides.` })),
+        el('div', { class: 'why', text: `Waiting for your ${depOf(p)} SOL deposit. It goes to the dev once it lands. You get it back if the dev approves or doesn’t decide; if the dev rejects it, it goes to the coin’s holders.` })),
       el('div', { class: 'acts2' }, b, chk));
   };
   const ended = { applied: 'Went live', rejected: 'The dev said no', expired: 'The dev didn’t decide in time' };
-  const back = p => p.deposit && p.deposit.state && p.deposit.state !== 'unpaid' ? DEP_TEXT[p.deposit.state] : '';
+  const back = p => p.deposit && p.deposit.state && p.deposit.state !== 'unpaid' ? ((p.deposit.toHolders || p.status === 'rejected') ? HOLD_TEXT : DEP_TEXT)[p.deposit.state] : '';
   const closedList = closed.length ? [
     el('h3', { class: 'lbl ink', text: 'Closed' }),
     el('ul', { class: 'hist closed' }, ...closed.map(p => el('li', {},
       el('span', { class: 'img', style: bg(p.image) }),
       el('span', {}, el('div', { class: 'nm', text: `$${p.symbol} · ${p.name}` }), el('div', { class: 'when', text: [ended[p.status] || p.status, back(p)].filter(Boolean).join(' · ') })),
-      p.deposit && p.deposit.refundSig ? el('a', { href: links.tx(p.deposit.refundSig), target: '_blank', rel: 'noopener', text: 'Refund ↗' })
+      p.deposit && p.deposit.refundSig ? el('a', { href: links.tx(p.deposit.refundSig), target: '_blank', rel: 'noopener', text: p.deposit.toHolders ? 'To holders ↗' : 'Refund ↗' })
         : p.sig ? el('a', { href: links.tx(p.sig), target: '_blank', rel: 'noopener', text: 'Tx ↗' }) : el('span')))),
   ] : [];
 
-  const v = vampPicker();
+  const v = proposalForm();
   const go = el('button', { class: 'btn dark block', type: 'button', text: PREVIEW ? 'Propose it (off in the preview)' : `Propose it · ${dep} SOL deposit` });
   go.addEventListener('click', () => propose(v, go));
 
   box.replaceChildren(
     el('h2', { id: 'chH', text: 'Proposals' }),
-    el('p', { class: 'lede', text: `Anyone can propose a vamp of a coin on Meteora, with a reason and a ${dep} SOL deposit. The dev has ${win} hours to check it’s valid and approve or reject it. Approved, rejected or not decided in time, the deposit goes back to the wallet that paid it.` }),
-    el('div', { class: 'who' }, el('span', { class: 'dot amber' }), el('span', {}, el('b', { text: `${dep} SOL deposit` }), ', always sent back · the dev decides within ', el('b', { text: `${win} hours` }), isDev ? ' (that’s you)' : '')),
+    el('p', { class: 'lede', text: `Anyone can propose a new name, ticker and picture for this coin: copy any Solana coin, or bring your own. It takes a reason and a ${dep} SOL deposit, and the dev has ${win} hours to approve or reject it. Approved or not decided in time, the deposit goes back. Rejected, it goes to the coin’s holders.` }),
+    el('div', { class: 'who' }, el('span', { class: 'dot amber' }), el('span', {}, el('b', { text: `${dep} SOL deposit` }), ', back unless the dev rejects it · the dev decides within ', el('b', { text: `${win} hours` }), isDev ? ' (that’s you)' : '')),
     ...(mine.length ? [el('ul', { class: 'props' }, ...mine.map(waiting))] : []),
-    el('ul', { class: 'props' }, ...(live.length ? live.map(item) : [el('li', { class: 'empty', style: 'padding:22px 0' }, el('b', { text: 'No open proposals.' }), el('span', { text: 'Propose the next vamp below.' }))])),
+    el('ul', { class: 'props' }, ...(live.length ? live.map(item) : [el('li', { class: 'empty', style: 'padding:22px 0' }, el('b', { text: 'No open proposals.' }), el('span', { text: 'Propose the next change below.' }))])),
     st,
     ...closedList,
-    el('h3', { class: 'lbl ink', text: 'Propose a vamp' }),
+    el('h3', { class: 'lbl ink', text: 'Propose a change' }),
     v.node, go, v.st,
   );
 }
@@ -483,13 +556,23 @@ async function refreshProps() {
 async function propose(v, go) {
   if (PREVIEW) return say(v.st, 'This is a design preview. Proposals turn on in the real site.');
   if (!S.wallet) { await connect().catch(e => say(v.st, friendly(e), 'bad')); if (!S.wallet) return; }
-  const bad = checkVamp(v);
+  const bad = checkForm(v);
   if (bad) return say(v.st, bad, 'bad');
   go.disabled = true;
   try {
-    say(v.st, 'Sign the proposal in your wallet (no fee). reset checks the coin is on Meteora…');
-    const s = await signed('Propose a change', { mint: MINT, source: v.source.mint, reason: v.reason.value.trim() });
-    const r = await api('/api/proposals', { action: 'create', ...s });
+    let s, extra = {};
+    if (v.kind === 'custom') {
+      const pic = v.file ? await readPicture(v.file) : null;
+      say(v.st, 'Sign the proposal in your wallet (no fee)…');
+      s = await signed('Propose a change', { mint: MINT, kind: 'custom', name: v.name, symbol: v.symbol, reason: v.reason.value.trim(),
+        ...(pic ? { pictureType: pic.type, pictureHash: pic.hash } : {}) });
+      if (pic) extra = { picture: pic.b64 };
+      say(v.st, 'Saving the picture and info…');
+    } else {
+      say(v.st, 'Sign the proposal in your wallet (no fee). reset copies the coin’s info…');
+      s = await signed('Propose a change', { mint: MINT, kind: 'vamp', source: v.source.mint, reason: v.reason.value.trim() });
+    }
+    const r = await api('/api/proposals', { action: 'create', ...s, ...extra });
     await payFor(r.proposal, r.pay, go, v.st);
   } catch (e) { console.error(e); say(v.st, friendly(e), 'bad'); }
   finally { go.disabled = false; }
@@ -525,7 +608,7 @@ async function confirmPaid(p, sig, btn, st) {
     if (last) throw last;
     remember(p.id, null);
     await refreshProps();
-    note(`**Proposed.** Your ${depOf(p)} SOL deposit is in, so it’s the dev’s call now. You get it back either way.`);
+    note(`**Proposed.** Your ${depOf(p)} SOL deposit is in, so it’s the dev’s call now. You get it back if the dev approves or doesn’t decide; if the dev rejects it, it goes to the holders.`);
   } catch (e) { console.error(e); say(st, friendly(e), 'bad'); }
   finally { btn.disabled = false; }
 }
@@ -535,10 +618,13 @@ async function decide(p, approve, btn, st) {
   if (!S.wallet) { await connect().catch(e => say(st, friendly(e), 'bad')); if (!S.wallet) return; }
   btn.disabled = true;
   try {
-    say(st, approve ? 'Sign in your wallet to approve it (no fee). reset applies the vamp…' : 'Sign in your wallet to reject it (no fee)…');
+    say(st, approve ? 'Sign in your wallet to approve it (no fee). reset applies the change…' : 'Sign in your wallet to reject it (no fee)…');
     const s = await signed('Decide on a change', { mint: MINT, id: p.id, approve });
     const r = await api('/api/proposals', { action: 'decide', ...s });
-    const sent = r.refund && r.refund.state === 'refunded' ? ' The deposit went back to whoever proposed it.' : ' The deposit is on its way back to whoever proposed it.';
+    const landed = r.refund && r.refund.state === 'refunded';
+    const sent = approve
+      ? (landed ? ' The deposit went back to whoever proposed it.' : ' The deposit is on its way back to whoever proposed it.')
+      : (landed ? ' The deposit went to the coin’s holders.' : ' The deposit goes to the coin’s holders.');
     if (r.applied) { say(st, `Approved. The coin is now $${p.symbol}. Same CA.${sent}`, 'ok', r.sig ? ['View transaction', links.tx(r.sig)] : null); setTimeout(() => load(), 1500); return; }
     await refreshProps();
     note(`**Rejected** $${p.symbol}.${sent}`);

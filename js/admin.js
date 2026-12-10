@@ -305,12 +305,15 @@ function renderDeposits(dp) {
     ...list.map(r => {
       const closedYet = r.status !== 'open' || (r.endsAt && Date.now() > r.endsAt);
       const tx = r.refundSig || r.paySig;
-      const label = `${DEP[r.state] || r.state}${r.state === 'refunded' && WHY[r.why] ? ` (${WHY[r.why]})` : r.state === 'held' && !closedYet ? ' · waiting for the dev' : ''}`;
+      const toH = r.toHolders || r.why === 'rejected';
+      const label = toH && r.state !== 'held'
+        ? { sending: 'Sending to holders', failed: 'To holders failed', refunded: 'Sent to holders (rejected)' }[r.state] || r.state
+        : `${DEP[r.state] || r.state}${r.state === 'refunded' && WHY[r.why] ? ` (${WHY[r.why]})` : r.state === 'held' && !closedYet ? ' · waiting for the dev' : ''}`;
       const cell = el('span', { class: 'yours' + (r.state === 'failed' ? ' bad' : '') },
         tx ? el('a', { href: links.tx(tx), target: '_blank', rel: 'noopener', text: `${sol(r.lamports)} · ${label}` }) : `${sol(r.lamports)} · ${label}`);
       if (r.error && r.state === 'failed') cell.append(el('span', { class: 'hint bad', style: 'display:block', text: r.error }));
       if (closedYet && ['held', 'failed', 'sending'].includes(r.state)) {
-        const b = el('button', { class: 'btn sm line', type: 'button', text: r.state === 'sending' ? 'Check' : 'Send back now' });
+        const b = el('button', { class: 'btn sm line', type: 'button', text: r.state === 'sending' ? 'Check' : toH ? 'Send to holders now' : 'Send back now' });
         b.addEventListener('click', () => act(b, { action: 'refund', mint: r.mint, id: r.id }, $('#depMsg'), 'Done. Its state is shown above.'));
         cell.append(' ', b);
       }

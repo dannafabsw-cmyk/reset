@@ -8,6 +8,9 @@
       part from the pool to the payout wallet, share it out, and send it in wrapped SOL to every wallet owed $3 or
       more, up to 18 wallets per transaction (fewer when wSOL accounts have to be opened). A coin paired with another
       token (a stock, USDC, anything) is paid the same way in that token, as on Float.
+   4. Deposits of rejected proposals (reg/bonus.json, sent to the payout wallet by api/_lib/deposit.js) are added to
+      that coin's holders' pot, once each. For a coin paired with another token, the SOL is first swapped into that
+      token through Jupiter (only when payouts are on), and what the swap gave is what's added.
    Every money move is written to the coin's record before it's sent (state.js), and the payout wallet's balance is
    checked against what the records say it holds before anything is paid out of it. */
 import { PAYOUT, PAYOUT_TOKEN, minTokensFor, lamportsFor, unitsFor, allocate, payable, makeBatches } from './math.js';
@@ -27,6 +30,13 @@ const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0n);
 export function makeBot(d) {
   const { S, rpc, reset, payer, settings, readIndex, block0Of, ledger, publish, store, coinUsd, solUsd, treasury = '' } = d;
   const tokenUsd = d.tokenUsd || (m => (m === WSOL ? solUsd() : Promise.resolve(null)));
+  const readBonus = d.readBonus || (async () => ({}));
+  const jsonOf = async r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); };
+  const jup = d.jup || {
+    quote: (out, lamports) => fetch(`https://lite-api.jup.ag/swap/v1/quote?inputMint=${WSOL}&outputMint=${out}&amount=${lamports}&slippageBps=100&restrictIntermediateTokens=true`).then(jsonOf),
+    swap: (quoteResponse, user) => fetch('https://lite-api.jup.ag/swap/v1/swap', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quoteResponse, userPublicKey: user, wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true, prioritizationFeeLamports: 'auto' }) }).then(jsonOf),
+  };
   const now = d.now || Date.now, log = d.log || console.log, sleep = d.sleep || (ms => new Promise(r => setTimeout(r, ms)));
   const { w3 } = S.L;
   const conn = S.conn(), client = S.client();
@@ -259,6 +269,72 @@ export function makeBot(d) {
     }
   }
 
+  /* ---------- rejected deposits, for holders ---------- */
+  async function applyBonuses(index, house, mode) {
+    let list;
+    try { list = await readBonus(); } catch (e) { log(`couldn't read rejected deposits: ${e.message}`); return; }
+    for (const [id, b] of Object.entries(list || {})) {
+      if (!b || !b.mint || b.mint === house) continue;
+      let c = store.get(b.mint);
+      if (c && (c.bonusDone || []).includes(id)) continue;
+      const lam = BigInt(b.lamports || 0);
+      if (lam <= 0n) continue;
+      if (!c) {
+        const meta = index.find(m => m.mint === b.mint && m.pool);
+        if (!meta) continue;                                        // not a coin this bot pays (yet)
+        c = store.add(meta);
+      }
+      try {
+        if (!isTok(c)) {
+          c.pot = c.pot + lam;
+          c.bonusDone = [...(c.bonusDone || []), id].slice(-200);
+          c.bonusIn = str(BigInt(c.bonusIn || 0) + lam);
+          await store.save(c);
+          log(`added a rejected deposit (${Number(lam) / 1e9} SOL) to $${c.symbol}'s holders`);
+        } else if (mode === 'on') await swapBonus(c, id, lam);   // a swap is a real transaction: only when payouts are on
+      } catch (e) { log(`rejected deposit ${id} for $${c.symbol} waits: ${e.message}`); }
+    }
+  }
+  /* what a landed swap put in the payout wallet, in the token's raw units */
+  async function swapGot(sig, mint) {
+    const tx = await conn.getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 });
+    if (!tx || !tx.meta) return null;
+    const of = list => (list || []).filter(x => x.mint === mint && x.owner === payerAddr).reduce((a, x) => a + BigInt(x.uiTokenAmount.amount), 0n);
+    return of(tx.meta.postTokenBalances) - of(tx.meta.preTokenBalances);
+  }
+  /* one swap at a time per coin, written down before it's sent, so it's never counted or sent twice */
+  async function swapBonus(c, id, lam) {
+    const q = c.quote, sw0 = c.bonusSwap;
+    if (sw0) {
+      if (sw0.id !== id) return;                                    // another one is in flight: next tick
+      const st = (await conn.getSignatureStatuses([sw0.sig], { searchTransactionHistory: true })).value[0];
+      if (st && !st.err && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) {
+        const got = await swapGot(sw0.sig, q.mint);
+        if (got == null) return;                                    // not readable yet: next tick
+        c.pot = c.pot + (got > 0n ? got : 0n);
+        c.bonusDone = [...(c.bonusDone || []), id].slice(-200);
+        c.bonusSwap = null;
+        await store.save(c);
+        log(`swapped a rejected deposit into ${got} ${q.symbol} (raw) for $${c.symbol}'s holders`);
+        return;
+      }
+      const h = await conn.getBlockHeight('confirmed');
+      if ((st && st.err) || h > sw0.lastValidBlockHeight) { c.bonusSwap = null; await store.save(c); }   // didn't land: tried again next tick
+      return;
+    }
+    const quote = await jup.quote(q.mint, lam.toString());
+    if (!quote || !quote.outAmount || quote.error) throw new Error(`Jupiter has no route from SOL into ${q.symbol} right now`);
+    const sw = await jup.swap(quote, payerAddr);
+    if (!sw || !sw.swapTransaction) throw new Error('Jupiter didn’t build the swap');
+    const tx = w3.VersionedTransaction.deserialize(Buffer.from(sw.swapTransaction, 'base64'));
+    tx.sign([payer]);
+    const sig = b58encode(tx.signatures[0]);
+    const lastValidBlockHeight = Number(sw.lastValidBlockHeight) || (await conn.getBlockHeight('confirmed')) + 150;
+    c.bonusSwap = { id, sig, lastValidBlockHeight, lamports: str(lam), at: now() };
+    await store.save(c);
+    await conn.sendRawTransaction(tx.serialize(), { skipPreflight: false, maxRetries: 3 }).catch(e => log(`swap for $${c.symbol}'s rejected deposit wasn't sent: ${e.message}`));
+  }
+
   /* ---------- a coin's round ---------- */
   async function round(c, meta, pool, mode, t, weights) {
     const tok = isTok(c), q = c.quote;
@@ -389,6 +465,7 @@ export function makeBot(d) {
         if (!listed.has(c.mint) && (c.seenAt || 0) < resetAt && !c.inflight.length && !c.ledgerPending.length && !c.pendingClaim) await store.drop(c.mint);
       }
     }
+    if (all) await applyBonuses(all, house, mode);
     let busy = false;
     for (const c of store.all()) {                                 // whatever the mode: settle what's in flight first
       try { if (await settle(c)) { await store.save(c); busy = true; } } catch (e) { status.error = `Settling ${c.symbol}: ${e.message}`; }

@@ -23,9 +23,10 @@ export const DEMO = [
       { t: now - 1.2 * H, name: 'Night Train', symbol: 'NIGHT', image: pic('#1E2A78', '#F2A900', 'ring'), by: 'stake', source: 'example', reason: 'Trains are the meta tonight. Buses aren’t.' },
     ],
     proposals: [
-      { id: 'p1', kind: 'vamp', status: 'open', deposit: { lamports: '3500000000', state: 'held' }, name: 'Last Train', symbol: 'LAST', image: pic('#0F5132', '#F2EEE2', 'tri'), source: 'example', reason: 'The last-train meta is running. Same holders, new ticket.', endsAt: now + 14.4 * H },
-      { id: 'p2', kind: 'vamp', status: 'open', deposit: { lamports: '3500000000', state: 'held' }, name: 'Sleeper Car', symbol: 'SLEEP', image: pic('#2B2F3A', '#C8C3B5', 'bars'), source: 'example', reason: 'Slower meta, longer hold. Fits the night theme.', endsAt: now + 21.1 * H },
-      { id: 'p3', kind: 'vamp', status: 'rejected', deposit: { lamports: '3500000000', state: 'refunded' }, name: 'Ghost Bus', symbol: 'GHOST', image: pic('#5C5F66', '#F2EEE2', 'half'), source: 'example', reason: 'Back to buses, but spooky.', endsAt: now - 2 * H, decidedAt: now - 2.5 * H },
+      { id: 'p1', kind: 'vamp', status: 'open', deposit: { lamports: '3500000000', state: 'held' }, name: 'Last Train', symbol: 'LAST', image: pic('#0F5132', '#F2EEE2', 'tri'), source: 'example', reason: 'The last-train meta is running. Same holders, new ticket.', endsAt: now + 14.4 * H,
+        lookalikes: [{ mint: 'example', name: 'Last Train', symbol: 'LAST', mcap: 1_840_000, at: now - 9 * H, source: true, biggest: true }, { mint: 'example2', name: 'Last Train', symbol: 'LAST', mcap: 41_000, at: now - 7 * H }, { mint: 'example3', name: 'The Last Train', symbol: 'LAST', mcap: 8_200, at: now - 3 * H }] },
+      { id: 'p2', kind: 'custom', status: 'open', deposit: { lamports: '3500000000', state: 'held' }, name: 'Sleeper Car', symbol: 'SLEEP', image: pic('#2B2F3A', '#C8C3B5', 'bars'), reason: 'Slower meta, longer hold. Fits the night theme.', endsAt: now + 21.1 * H },
+      { id: 'p3', kind: 'vamp', status: 'rejected', deposit: { lamports: '3500000000', state: 'refunded', toHolders: true }, name: 'Ghost Bus', symbol: 'GHOST', image: pic('#5C5F66', '#F2EEE2', 'half'), source: 'example', reason: 'Back to buses, but spooky.', endsAt: now - 2 * H, decidedAt: now - 2.5 * H },
     ] },
   { mint: 'example-2', name: 'Platform Nine', symbol: 'NINE', image: pic('#F2A900', '#17191E', 'bars'), mode: 'stake', barUsd: 250, windowH: 24, feeBps: 100, curvePct: 18, mcapUsd: 8600, priceUsd: 0.0000086, createdAt: now - 0.7 * H, dev: 'example',
     description: 'Departing soon.', history: [{ t: now - 0.7 * H, name: 'Platform Nine', symbol: 'NINE', image: pic('#F2A900', '#17191E', 'bars'), by: 'launch' }] },

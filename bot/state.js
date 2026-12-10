@@ -18,6 +18,7 @@ export function freshCoin(meta) {
     ledgerPending: [],                // claims ({ sig, amount }) not yet written to the shared record on GitHub (retried every tick)
     inflight: [],                     // payout transactions sent (or about to be) and not yet settled
     rounds: [], preview: null, lastTrading: '', lastActiveAt: 0, error: '',
+    bonusDone: [], bonusSwap: null,   // rejected proposals' deposits added to the pot (by proposal id), and a swap in flight
   };
 }
 

@@ -519,6 +519,17 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .prop .kind.go { background: var(--green); color: #03140C; }
 .prop.ready .bar > i { background: var(--green); }
 .prop .tag { display: inline-block; padding: 5px 9px; border: 1px solid var(--line2); border-radius: 4px; font: 400 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); white-space: nowrap; }
+.look { margin-top: 6px; font-size: 13px; }
+.look summary { cursor: pointer; font: 400 11.5px var(--mono); color: var(--ink2); list-style: none; }
+.look summary::-webkit-details-marker { display: none; }
+.look summary::before { content: "▸ "; }
+.look[open] summary::before { content: "▾ "; }
+.look ul { list-style: none; margin: 6px 0 2px; padding: 0; border-left: 2px solid var(--line2); }
+.look li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0 3px 10px; color: var(--ink2); }
+.look li > span:last-child { font: 400 11.5px var(--mono); color: var(--mut); white-space: nowrap; }
+.look li.me { color: var(--ink); }
+.look a { color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look a:hover { text-decoration: underline; }
 .src { display: inline-block; margin-top: 4px; font: 400 11.5px var(--mono); color: var(--ink2); text-decoration: none; }
 a.src:hover { text-decoration: underline; color: var(--ink); }
 .who .mini { width: 36px; height: 36px; border-radius: 6px; flex: none; background: var(--card-s) center/cover no-repeat; border: 1px solid var(--line); }

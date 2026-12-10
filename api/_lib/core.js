@@ -15,8 +15,8 @@
      block0, "settle" claims the creator side of the block0 tax, records the partner side (it stays in reset's partner
      bucket), then hands the pool's creator rights (and so the dev's 30% of all later fees) to the dev's wallet.
    - reset keeps the rename rights (Metaplex update authority) on every coin, so every change follows the rules:
-     holders propose a vamp of a coin on Meteora with a reason and back it ($250 of the coin within 24 hours), then
-     the dev checks it's valid and approves or rejects it. Approved changes are applied by reset. */
+     anyone proposes a change (a copy of any Solana coin, or a custom name, ticker and picture) with a reason and a
+     deposit, and the dev approves or rejects it. Approved changes are applied by reset (api/proposals.js). */
 
 export const WSOL = 'So11111111111111111111111111111111111111112';
 export const MPL_ID = 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s';
