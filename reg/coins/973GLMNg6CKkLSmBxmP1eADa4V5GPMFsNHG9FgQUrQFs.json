@@ -1,0 +1,42 @@
+{
+ "mint": "973GLMNg6CKkLSmBxmP1eADa4V5GPMFsNHG9FgQUrQFs",
+ "pool": "CaFvVtFU6Xruyt7r3kEEL3SGyhoZ7o7f4c8tUke5ShdL",
+ "config": "66gtV2zJzSUnGiV3zzQUdpcc9GcrsHXg4rTzLuvWCNEJ",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 42200,
+ "quote": {
+  "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+  "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "decimals": 6,
+  "symbol": "WIF",
+  "name": "dogwifhat",
+  "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://bafkreibk3covs5ltyqxa272uodhculbr6kea6betidfwy3ajsav2vjzyum.ipfs.nftstorage.link"
+ },
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1796879604536,
+ "dev": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
+ "feeWallet": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
+ "name": "dasda",
+ "symbol": "DASD",
+ "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@50fcac00bbbc315e6497c28fd32c9b6010eb4fb9/coins/1796879590319-1216ea.json",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@973a653b6d0170fd76b579838309a4a2b0606df5/coins/1796879590319-1216ea.jpg",
+ "links": {},
+ "launchSig": "5k4w1t8RfKQKBsBKHyZXyNfYd1gSdCtYEzuuvmzeRY48o1hLXqiu3MtoF58Vpa5Y9piUSCiNQ58vduF4DGa9SA5P",
+ "history": [
+  {
+   "t": 1796879604536,
+   "name": "dasda",
+   "symbol": "DASD",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@50fcac00bbbc315e6497c28fd32c9b6010eb4fb9/coins/1796879590319-1216ea.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@973a653b6d0170fd76b579838309a4a2b0606df5/coins/1796879590319-1216ea.jpg",
+   "by": "launch",
+   "sig": "5k4w1t8RfKQKBsBKHyZXyNfYd1gSdCtYEzuuvmzeRY48o1hLXqiu3MtoF58Vpa5Y9piUSCiNQ58vduF4DGa9SA5P"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "44a6mB5c4XgVg8HEaGSjSKQtpnkgMaTNYBgejMxYL2Sz68bRUc361aPoiUipVzW7sZn3Xu3Ew8pQRir5WHdfGdQ9"
+}
