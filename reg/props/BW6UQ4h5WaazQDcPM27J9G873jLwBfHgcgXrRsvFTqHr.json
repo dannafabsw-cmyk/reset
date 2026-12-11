@@ -1,0 +1,32 @@
+{
+ "proposals": [
+  {
+   "id": "cd991fd3ea",
+   "kind": "custom",
+   "name": "bee",
+   "symbol": "BEES",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@08195fd78a3eb6e70eb8951843a167b508876f59/coins/mxid9g0h3d8c.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@6ede258aad4214074071ec721eff8146b1e2e11a/coins/mxid55kg0889.jpg",
+   "changes": [
+    "name",
+    "symbol"
+   ],
+   "from": {
+    "name": "vve",
+    "symbol": "VVE",
+    "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@6ede258aad4214074071ec721eff8146b1e2e11a/coins/mxid55kg0889.jpg"
+   },
+   "lookalikes": [],
+   "reason": "fsdada dasdadsa",
+   "by": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
+   "createdAt": 1796956095307,
+   "endsAt": 1796957295307,
+   "status": "unpaid",
+   "deposit": {
+    "lamports": "10000000",
+    "to": "GbDTGXxg7DrYZ1rr2ysQMNSshZQ7BDGCH4y6zaTsiEdz",
+    "state": "unpaid"
+   }
+  }
+ ]
+}
