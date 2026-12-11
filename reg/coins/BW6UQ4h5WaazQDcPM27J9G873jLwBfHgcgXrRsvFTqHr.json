@@ -1,0 +1,42 @@
+{
+ "mint": "BW6UQ4h5WaazQDcPM27J9G873jLwBfHgcgXrRsvFTqHr",
+ "pool": "2v6hp5jJ65N9boKa5GXqe3KozGAn6FHBpTryZFXypiay",
+ "config": "HZTwtdj2xstiWUgtxzyS7G1ZoBEz9t4ft8cQqjxnHxZN",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 110,
+ "quote": {
+  "mint": "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
+  "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "decimals": 8,
+  "symbol": "CRCLx",
+  "name": "Circle xStock",
+  "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/CRCLx.png"
+ },
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1796955927488,
+ "dev": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+ "feeWallet": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+ "name": "vve",
+ "symbol": "VVE",
+ "uri": "https://reset-delta-bay.vercel.app/api/meta?i=mxid55kg0889",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@6ede258aad4214074071ec721eff8146b1e2e11a/coins/mxid55kg0889.jpg",
+ "links": {},
+ "launchSig": "3wcf1Kowrpkd4LuSpDvfF2ECMpDuGi1rVE9pCtY7CjQ8AN92jQ5xYX16PZDdwLfGkhoZ36254RoWjegVJeiwEA9r",
+ "history": [
+  {
+   "t": 1796955927488,
+   "name": "vve",
+   "symbol": "VVE",
+   "uri": "https://reset-delta-bay.vercel.app/api/meta?i=mxid55kg0889",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@6ede258aad4214074071ec721eff8146b1e2e11a/coins/mxid55kg0889.jpg",
+   "by": "launch",
+   "sig": "3wcf1Kowrpkd4LuSpDvfF2ECMpDuGi1rVE9pCtY7CjQ8AN92jQ5xYX16PZDdwLfGkhoZ36254RoWjegVJeiwEA9r"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "5ABbB12yYtDGdLpMYP8Can8WDkYwLjG1dCdUeBMrtZmvfMi62QuZ16GFeJbPW9V4ZR5FD1QrAzg1GcVSbkZ6FJiR"
+}
