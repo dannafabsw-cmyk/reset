@@ -1,0 +1,42 @@
+{
+ "proposals": [
+  {
+   "id": "29e99e7e12",
+   "kind": "custom",
+   "name": "point",
+   "symbol": "APOINT",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@998263f787189c5f5299ef301cd045a32fbe2f34/coins/mxiagxqlc76e.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@9bad7107d208d09a5c06a1d4a458dce41dcf861a/coins/mxiagxqlc76e.png",
+   "changes": [
+    "name",
+    "symbol",
+    "image"
+   ],
+   "from": {
+    "name": "ape",
+    "symbol": "APE",
+    "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@7a9a00c9021a86928aa0793c5a8f54226cc8aab1/coins/mxh5ve449058.jpg"
+   },
+   "lookalikes": [
+    {
+     "mint": "Cx9j6zR2c9QWD8Ym5A89oGs6B6Qq1Su6UHco4PSyBH7b",
+     "name": "POINT",
+     "symbol": "POINT",
+     "mcap": 9064503,
+     "at": 1785558859000,
+     "same": "name"
+    }
+   ],
+   "reason": "adsad",
+   "by": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
+   "createdAt": 1796951407197,
+   "endsAt": 1796952607197,
+   "status": "unpaid",
+   "deposit": {
+    "lamports": "10000000",
+    "to": "GbDTGXxg7DrYZ1rr2ysQMNSshZQ7BDGCH4y6zaTsiEdz",
+    "state": "unpaid"
+   }
+  }
+ ]
+}
