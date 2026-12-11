@@ -33,6 +33,19 @@ export function minTokensFor(usd, priceUsd, decimals = 6) {
 
 /* Share the round's money. owed: Map wallet → lamports still owed from earlier rounds. Returns the new owed map, the
    pot left over, and what happened. */
+/* Who counts this round. A wallet gets in once it holds $20 or more of the coin (minTokens) at a payout; from then on
+   it keeps counting with whatever it still holds, even under $20 (a price drop or a partial sell doesn't kick it
+   out), until it sells out entirely. Returns the wallets that count, and `qualified` as it stands after this round
+   (wallets that sold out are dropped from it: to come back they need $20 again). */
+export function eligible(weights, minTokens, qualified = new Set()) {
+  const counts = new Map(), next = new Set();
+  for (const [w, v] of weights) {
+    if (!(v > 0n)) continue;
+    if (v >= minTokens || qualified.has(w)) { counts.set(w, v); next.add(w); }
+  }
+  return { counts, qualified: next };
+}
+
 export function allocate({ owed, pot = 0n, newMoney = 0n, weights, minTokens }) {
   const next = new Map(owed);
   const inRound = [...weights].filter(([, w]) => w > 0n && w >= minTokens);

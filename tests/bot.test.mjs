@@ -393,3 +393,20 @@ test('a payout counts only what was held for 3 minutes: a quick flip earns nothi
   const a = BigInt(top[W('alice')]), b = BigInt(top[W('bob')]);
   assert.ok(a - 2n * b <= 1n && 2n * b - a <= 1n, `${a} vs ${b}`);   // bob counts the 25 he still held, alice her 50 (to the lamport)
 });
+
+test('$20 to get in; after that, what’s left counts even under $20, until the wallet sells out', async () => {
+  const { eligible } = await import('../bot/math.js');
+  const M = o => new Map(Object.entries(o).map(([k, v]) => [k, BigInt(v)]));
+  // hour 1: ann holds $30 (in), ben $10 (not yet)
+  let r = eligible(M({ ann: 300, ben: 100 }), 200n);
+  assert.deepEqual([...r.counts.keys()], ['ann']);
+  // hour 2: ann sold half ($15) and still counts; ben is still under $20
+  r = eligible(M({ ann: 150, ben: 100 }), 200n, r.qualified);
+  assert.deepEqual(Object.fromEntries([...r.counts].map(([k, v]) => [k, Number(v)])), { ann: 150 });
+  // hour 3: ann sold out: out, and she'd need $20 again to come back
+  r = eligible(M({ ben: 100 }), 200n, r.qualified);
+  assert.equal(r.counts.size, 0);
+  assert.equal(r.qualified.has('ann'), false);
+  r = eligible(M({ ann: 150 }), 200n, r.qualified);
+  assert.equal(r.counts.size, 0);
+});

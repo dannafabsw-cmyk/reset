@@ -5,7 +5,8 @@
    2. If payouts are on (or in test), go through every coin. Nothing is read for a coin until its payout is due,
       once an hour; then, if it traded in the last 48 hours or still has money waiting, read who holds it, and again
       3 minutes later (TIMING.holdMs). Each wallet counts the smaller of the two: only what it held for 3 minutes or
-      more earns, so a buy sold within 3 minutes gets nothing and its share goes to the others.
+      more earns, so a buy sold within 3 minutes gets nothing and its share goes to the others. A wallet gets in once
+      it holds $20 or more at a payout, then keeps counting with whatever it holds, even under $20, until it sells out.
    3. Run its round: in test, only work out what would be paid; when on, claim the holders'
       part from the pool to the payout wallet, share it out, and send it in wrapped SOL to every wallet owed $3 or
       more, up to 18 wallets per transaction (fewer when wSOL accounts have to be opened). A coin paired with another
@@ -15,7 +16,7 @@
       token through Jupiter (only when payouts are on), and what the swap gave is what's added.
    Every money move is written to the coin's record before it's sent (state.js), and the payout wallet's balance is
    checked against what the records say it holds before anything is paid out of it. */
-import { PAYOUT, PAYOUT_TOKEN, minTokensFor, lamportsFor, unitsFor, allocate, payable, makeBatches } from './math.js';
+import { PAYOUT, PAYOUT_TOKEN, minTokensFor, lamportsFor, unitsFor, allocate, eligible, payable, makeBatches } from './math.js';
 import { readHolders, walletsOnly, complete, TOKEN_PROGRAM } from './holders.js';
 import { ownerShare, buildPartnerClaim, ataOf, openAtaIx, WSOL } from '../api/_lib/core.js';
 import { notRecorded } from './ledger.js';
@@ -355,7 +356,8 @@ export function makeBot(d) {
     }).reserved;
 
     if (mode === 'test') {                                          // what would happen: nothing claimed, nothing sent
-      const r = allocate({ owed: c.owed, pot: c.pot, newMoney: inPool, weights, minTokens });
+      const el = eligible(weights, minTokens, c.qualified || new Set());   // a preview: who qualifies isn't saved
+      const r = allocate({ owed: c.owed, pot: c.pot, newMoney: inPool, weights: el.counts, minTokens: 1n });
       const due = [...r.owed].filter(([, v]) => v >= minPay).map(([w]) => w);
       const dep = await deposits(), depUnits = tok ? solToUnits(dep.token) : dep.token;
       const list = payable(r.owed, { min: minPay, hasAccount: tok ? await withAccounts(due, q) : await withWsol(due), deposit: depUnits });
@@ -366,7 +368,9 @@ export function makeBot(d) {
 
     if (inPool >= CLAIM_MIN && !c.pendingClaim) await claim(c, meta, inPool);
     const newMoney = BigInt(c.newMoney || 0); c.newMoney = '0';   // whatever landed from claims since the last round
-    const r = allocate({ owed: c.owed, pot: c.pot, newMoney, weights, minTokens });
+    const el = eligible(weights, minTokens, c.qualified || new Set());
+    c.qualified = el.qualified;
+    const r = allocate({ owed: c.owed, pot: c.pot, newMoney, weights: el.counts, minTokens: 1n });
     c.owed = r.owed; c.pot = r.pot;
     const rec = { ...r0, holders: r.holders, claimed: str(newMoney), shared: str(r.shared), forfeited: str(r.forfeited) };
     c.rounds = [rec, ...c.rounds].slice(0, KEEP_ROUNDS);

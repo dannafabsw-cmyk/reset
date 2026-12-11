@@ -19,6 +19,7 @@ export function freshCoin(meta) {
     inflight: [],                     // payout transactions sent (or about to be) and not yet settled
     rounds: [], preview: null, lastTrading: '', lastActiveAt: 0, error: '',
     bonusDone: [], bonusSwap: null,   // rejected proposals' deposits added to the pot (by proposal id), and a swap in flight
+    qualified: new Set(),             // wallets that held $20+ at a payout: they keep counting below $20 until they sell out
   };
 }
 
@@ -26,6 +27,7 @@ export function serialize(c) {
   return JSON.stringify({
     ...c,
     owed: toObj(c.owed), pot: S(c.pot), claimed: S(c.claimed), paid: S(c.paid), fees: S(c.fees),
+    qualified: [...(c.qualified || [])],
     inflight: c.inflight.map(b => ({ ...b, gross: S(b.gross), fee: S(b.fee), deposits: S(b.deposits), wrap: S(b.wrap), lamports: S(b.lamports),
       items: b.items.map(i => ({ w: i.w, gross: S(i.gross), net: S(i.net), open: !!i.open, deposit: S(i.deposit) })) })),
   });
@@ -36,6 +38,7 @@ export function deserialize(text) {
   return {
     ...freshCoin(o), ...o,
     owed: toMap(o.owed), pot: B(o.pot), claimed: B(o.claimed), paid: B(o.paid), fees: B(o.fees),
+    qualified: new Set(o.qualified || []),
     ledgerPending: o.ledgerPending || [],
     inflight: (o.inflight || []).map(b => ({ ...b, gross: B(b.gross), fee: B(b.fee), deposits: B(b.deposits), wrap: B(b.wrap), lamports: B(b.lamports),
       items: b.items.map(i => ({ w: i.w, gross: B(i.gross), net: B(i.net), open: !!i.open, deposit: B(i.deposit) })) })),

@@ -113,13 +113,13 @@ The holders' 40% goes out in wrapped SOL (wSOL), every hour, by itself. A small 
 **How it works**
 
 - Once an hour per coin, the bot reads who holds it right then (if it traded in the last 48 hours, or still has SOL waiting for holders). How long a wallet has held doesn't matter.
-- Every wallet holding $20 or more of the coin gets a share of the hour's money, by how much it holds: your balance ÷ all qualifying wallets' balances. Wallets under $20 don't count.
+- A wallet gets in once it holds $20 or more of the coin at a payout. From then on it keeps getting a share with whatever it still holds, even under $20 (a price drop or a partial sell doesn't kick it out), until it sells out; to come back after that it needs $20 again. The share is by how much it holds: your balance ÷ all counted wallets' balances.
 - Only what was held for 3 minutes counts: the bot reads the holders, waits 3 minutes, reads them again, and each wallet counts the smaller of its two balances. A buy sold within 3 minutes earns nothing (its share goes to everyone who held), and a buy held longer counts in full from the next payout.
 - Left out: the pool and every other program account, the dev's wallet, reset's wallets (`RESET_KEY`, the payout wallet, `RESET_TREASURY`) and the burn address.
 - When a coin's hour ends, the bot claims the holders' part from the pool into the payout wallet, shares it by how much each wallet held, and pays every wallet owed $3 or more (at SOL's price then) in wSOL, so it shows in their wallet as its own token. Each transaction wraps exactly what it sends and pays up to 18 wallets. The wallets in a transaction split its exact network fee.
 - A wallet that has never held wSOL gets a wSOL account opened by its first payout (9 per transaction). The account's deposit, about 0.0015 SOL at today's rent, comes out of that payout, and goes back to the holder when they unwrap.
 - The bot works out the holders' part from the pool's own fee totals, the same way the admin panel works out yours, so neither claim can take the other's. Each claim is written to `reg/claims.json` once, by its transaction.
-- A share under $3 waits and adds up. A wallet that sells below $20, or out, loses what it was waiting for, and that goes back to the holders who stayed.
+- A share under $3 waits and adds up. A wallet that sells out loses what it was waiting for, and that goes back to the holders who stayed.
 - Holder lists come from Helius's paged lookup (1 credit per 10,000 holders), so a coin's hourly check costs about 4 credits; the payouts add about one credit per 18 wallets paid.
 - Every payout is written to the bot's disk before it's sent, and only sent again once Solana says the first one can never land, so nobody is paid twice, even through restarts. If the payout wallet ever holds less than the records say it should, payouts stop and the admin panel says so. A holder list that doesn't add up to the coin's supply is thrown away, never paid from.
 - Each coin's payouts show on its page, with their transactions. The bot's report is `reg/payouts.json` on the `meta` branch.

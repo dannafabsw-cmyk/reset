@@ -7,7 +7,7 @@ export const FEE_PCT = 1;
 export const METEORA_PCT = 20;
 export const EXACT = { dev: 30.4, burn: 9.6 };
 export const SPLIT = [
-  { k: 'holders', pct: 40, color: '#D09000', name: 'Holders', note: 'Paid every hour to wallets holding $20 or more for at least 3 minutes, by how much each holds', c: 'to holders' },
+  { k: 'holders', pct: 40, color: '#D09000', name: 'Holders', note: 'Paid every hour to everyone who bought $20 or more and held it 3 minutes, by how much each holds', c: 'to holders' },
   { k: 'dev', pct: 30, color: '#6A80F5', name: 'Dev', note: 'Goes to the dev, claimable any time on Meteora or Axiom', c: 'to the dev' },
   { k: 'burn', pct: 10, color: '#E9506A', name: '$RESET buyback & burn', note: 'Buys $RESET on the market and burns it', c: 'burns $RESET' },
   { k: 'meteora', pct: METEORA_PCT, color: '#5E7A80', name: 'Meteora', note: 'Meteora’s own fee for running the pools', c: 'to Meteora' },
