@@ -1,6 +1,33 @@
 {
  "coins": [
   {
+   "mint": "BW6UQ4h5WaazQDcPM27J9G873jLwBfHgcgXrRsvFTqHr",
+   "pool": "2v6hp5jJ65N9boKa5GXqe3KozGAn6FHBpTryZFXypiay",
+   "config": "HZTwtdj2xstiWUgtxzyS7G1ZoBEz9t4ft8cQqjxnHxZN",
+   "mode": "stake",
+   "feeBps": 100,
+   "barUsd": 250,
+   "windowH": 24,
+   "startUsd": 5000,
+   "startMcapSol": 110,
+   "createdAt": 1796955927488,
+   "dev": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+   "feeWallet": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+   "name": "vve",
+   "symbol": "VVE",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@6ede258aad4214074071ec721eff8146b1e2e11a/coins/mxid55kg0889.jpg",
+   "links": {},
+   "block0PartnerLamports": "0",
+   "quote": {
+    "mint": "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 8,
+    "symbol": "CRCLx",
+    "name": "Circle xStock",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/CRCLx.png"
+   }
+  },
+  {
    "mint": "BFi1YUcs4eE4fK7NiVhxpWRjzZo747yezwV6yYGR8swu",
    "pool": "GAoTn2H3WRY1EmT6vTNMiDZ9zBKNvmnX6ZUjx6XgCPVi",
    "config": "EpC3XdzuMHupu5WsNCqL19xxzsZymPTUB8s7hLKepLR2",
