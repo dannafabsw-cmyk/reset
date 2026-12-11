@@ -19,9 +19,9 @@
  "createdAt": 1796955927488,
  "dev": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
  "feeWallet": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
- "name": "vve",
- "symbol": "VVE",
- "uri": "https://reset-delta-bay.vercel.app/api/meta?i=mxid55kg0889",
+ "name": "bee",
+ "symbol": "BEES",
+ "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@08195fd78a3eb6e70eb8951843a167b508876f59/coins/mxid9g0h3d8c.json",
  "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@6ede258aad4214074071ec721eff8146b1e2e11a/coins/mxid55kg0889.jpg",
  "links": {},
  "launchSig": "3wcf1Kowrpkd4LuSpDvfF2ECMpDuGi1rVE9pCtY7CjQ8AN92jQ5xYX16PZDdwLfGkhoZ36254RoWjegVJeiwEA9r",
@@ -34,6 +34,19 @@
    "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@6ede258aad4214074071ec721eff8146b1e2e11a/coins/mxid55kg0889.jpg",
    "by": "launch",
    "sig": "3wcf1Kowrpkd4LuSpDvfF2ECMpDuGi1rVE9pCtY7CjQ8AN92jQ5xYX16PZDdwLfGkhoZ36254RoWjegVJeiwEA9r"
+  },
+  {
+   "t": 1796956120198,
+   "name": "bee",
+   "symbol": "BEES",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@08195fd78a3eb6e70eb8951843a167b508876f59/coins/mxid9g0h3d8c.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@6ede258aad4214074071ec721eff8146b1e2e11a/coins/mxid55kg0889.jpg",
+   "by": "stake",
+   "kind": "custom",
+   "source": null,
+   "reason": "fsdada dasdadsa",
+   "proposal": "cd991fd3ea",
+   "sig": "4r6f5iqGd17SHHGqZYHnL3fgKYMVpDoPecWbdMeDp2DYjR2gkNvF4DdE4jhTpZQJz1dyRsSFvSEZ3P7BTnhCYJSr"
   }
  ],
  "taxLamports": "0",
