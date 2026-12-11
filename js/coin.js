@@ -228,8 +228,8 @@ function supply() {
 /* where a change came from (the proof): the copied coin, as a link, or a custom change */
 const sourceLink = (src, kind) => kind === 'custom' ? el('span', { class: 'src', text: 'Their own change' })
   : !src ? null : isAddr(src) && !PREVIEW
-    ? el('a', { class: 'src', href: links.token(src), target: '_blank', rel: 'noopener', title: src, text: `Vamped from ${short(src)} ↗` })
-    : el('span', { class: 'src', text: 'Vamped from an example coin' });
+    ? el('a', { class: 'src', href: links.token(src), target: '_blank', rel: 'noopener', title: src, text: `Proof: ${short(src)} ↗` })
+    : el('span', { class: 'src', text: 'Proof: an example coin' });
 
 function renderHistory() {
   const h = (C.coin.history || []).slice().reverse();
@@ -351,9 +351,9 @@ async function signed(prefix, obj) {
   return { payload, signature, plain: true };
 }
 
-/* The proposal form, two ways in. From a coin: paste a CA, then tick which of its name, ticker and picture to take.
-   Your own: any of a new name, ticker and picture (left empty: kept as it is). Both need a reason, and at least one
-   thing has to change. */
+/* The proposal form. Both ways in have the change itself: any of a new name, ticker and picture (left empty: kept as
+   it is) and a reason. "From a coin" also needs the CA of the coin the change follows, as its proof; its name, ticker
+   and picture can be filled in from it with one click. At least one thing has to change. */
 const PIC_MAX = 2_000_000;
 function proposalForm() {
   let kind = 'vamp';
@@ -363,61 +363,63 @@ function proposalForm() {
   const n = el('span', { class: 'count', text: '0/140' });
   reason.addEventListener('input', () => { n.textContent = `${reason.value.length}/140`; });
 
-  // from a coin
-  const ca = el('input', { class: 'input', placeholder: 'Paste the CA of any Solana coin', spellcheck: 'false', autocomplete: 'off' });
-  const picks = el('div', { class: 'picks', hidden: true });
-  const take = { name: true, symbol: true, image: true };
-  let source = null;
-  const pickRow = (k, label, value, thumb) => {
-    const box = el('input', { type: 'checkbox', checked: true });
-    box.checked = true;
-    box.addEventListener('change', () => { take[k] = box.checked; });
-    return el('label', { class: 'pick' }, box, el('span', { class: 'lab', text: label }),
-      thumb ? el('span', { class: 'mini', style: bg(thumb) }) : null, el('span', { class: 'val', text: value }));
-  };
-  const show = async () => {
-    source = null; picks.hidden = true; take.name = take.symbol = take.image = true;
-    const v = ca.value.trim();
-    if (!v) return say(st, '');
-    if (!isAddr(v)) return say(st, 'That isn’t a valid coin address.', 'bad');
-    if (v === MINT) return say(st, 'That’s this coin. Paste the coin to copy.', 'bad');
-    if (PREVIEW) return say(st, 'Example coin: copies load on the real site.');
-    try {
-      await libs();
-      const m = await SOL.readCoin(S.w3, S.conn, v);
-      if (!m) return say(st, 'No coin info found at that address.', 'bad');
-      const info = await SOL.fetchInfo(m.uri, T.fetch || fetch);
-      source = { mint: v, name: m.name, symbol: m.symbol, image: typeof info.image === 'string' ? info.image : '' };
-      picks.replaceChildren(el('p', { class: 'hint', text: 'Tick what to take from it. Anything unticked stays as it is.' }),
-        pickRow('name', 'Name', m.name), pickRow('symbol', 'Ticker', `$${m.symbol}`),
-        source.image ? pickRow('image', 'Picture', 'its picture', source.image) : (take.image = false, null));
-      picks.hidden = false; say(st, '');
-    } catch (e) { say(st, friendly(e), 'bad'); }
-  };
-  ca.addEventListener('change', show);
-  ca.addEventListener('paste', () => setTimeout(show, 0));
-  const copyBox = el('div', {}, field('Coin CA', ca), picks);
-
-  // your own
+  // the change: name, ticker, picture
   const nm = el('input', { class: 'input', maxlength: '32', placeholder: `Keep: ${cur.name || 'current name'}`, autocomplete: 'off' });
   const tk = el('input', { class: 'input', maxlength: '10', placeholder: `Keep: ${cur.symbol || 'TICKER'}`, autocomplete: 'off', spellcheck: 'false' });
   tk.addEventListener('input', () => { tk.value = tk.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); });
   const pic = el('input', { type: 'file', class: 'sr', accept: 'image/png,image/jpeg,image/webp,image/gif' });
   const picName = el('span', { class: 'hint', text: 'Leave it to keep the current picture.' });
   const prev = el('span', { class: 'mini', style: bg(cur.image) });
-  let file = null;
+  const setPrev = url => { prev.setAttribute('style', bg(url)); };
+  let file = null, fromSource = false;
+  const clearPic = () => { file = null; fromSource = false; pic.value = ''; picName.textContent = 'Leave it to keep the current picture.'; setPrev(cur.image); };
   pic.addEventListener('change', () => {
     file = pic.files && pic.files[0] || null;
-    if (file && file.size > PIC_MAX) { file = null; pic.value = ''; return say(st, 'The picture has to be under 2 MB.', 'bad'); }
-    picName.textContent = file ? file.name : 'Leave it to keep the current picture.';
-    prev.style.backgroundImage = file ? `url("${URL.createObjectURL(file)}")` : bg(cur.image).replace(/^background-image:\s*/, '');
+    if (file && file.size > PIC_MAX) { clearPic(); return say(st, 'The picture has to be under 2 MB.', 'bad'); }
+    if (!file) return clearPic();
+    fromSource = false;
+    picName.textContent = file.name;
+    setPrev(URL.createObjectURL(file));
     say(st, '');
   });
-  const customBox = el('div', { hidden: true },
-    el('p', { class: 'hint sub', text: 'Change any of them. Anything left empty stays as it is.' }),
-    field('Name (optional)', nm), field('Ticker (optional)', tk),
-    el('div', { class: 'field' }, el('span', { class: 'lab', text: 'Picture (optional)' }),
+  const change = el('div', {},
+    field('New name (optional)', nm), field('New ticker (optional)', tk),
+    el('div', { class: 'field' }, el('span', { class: 'lab', text: 'New picture (optional)' }),
       el('div', { class: 'who' }, prev, el('span', {}, el('label', { class: 'btn-file' }, 'Choose picture', pic), ' ', picName))));
+
+  // the proof: the coin it follows
+  const ca = el('input', { class: 'input', placeholder: 'Paste the CA of the coin this follows', spellcheck: 'false', autocomplete: 'off' });
+  const found = el('div', { class: 'who', hidden: true });
+  let source = null;
+  const show = async () => {
+    source = null; found.hidden = true;
+    if (fromSource) clearPic();
+    const v = ca.value.trim();
+    if (!v) return say(st, '');
+    if (!isAddr(v)) return say(st, 'That isn’t a valid coin address.', 'bad');
+    if (v === MINT) return say(st, 'That’s this coin. Paste the coin this change follows.', 'bad');
+    if (PREVIEW) return say(st, 'Example coin: coins load on the real site.');
+    try {
+      await libs();
+      const m = await SOL.readCoin(S.w3, S.conn, v);
+      if (!m) return say(st, 'No coin info found at that address.', 'bad');
+      const info = await SOL.fetchInfo(m.uri, T.fetch || fetch);
+      source = { mint: v, name: m.name, symbol: m.symbol, image: typeof info.image === 'string' ? info.image : '' };
+      const fill = el('button', { class: 'btn line sm', type: 'button', text: 'Fill in from it' });
+      fill.addEventListener('click', () => {
+        nm.value = String(source.name || '').trim().slice(0, 32);
+        tk.value = String(source.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+        if (source.image) { file = null; pic.value = ''; fromSource = true; picName.textContent = 'Its picture'; setPrev(source.image); }
+        say(st, 'Filled in. Clear anything you want to keep as it is.');
+      });
+      found.replaceChildren(el('span', { class: 'mini', style: bg(source.image) }),
+        el('span', {}, 'Proof: ', el('b', { text: `${m.name} · $${m.symbol}` }), ' '), fill);
+      found.hidden = false; say(st, '');
+    } catch (e) { say(st, friendly(e), 'bad'); }
+  };
+  ca.addEventListener('change', show);
+  ca.addEventListener('paste', () => setTimeout(show, 0));
+  const proofBox = el('div', {}, field('Coin CA (the proof)', ca), found);
 
   const tabs = el('div', { class: 'ptabs', role: 'tablist', 'aria-label': 'Kind of change' });
   const tab = (k, label) => {
@@ -425,29 +427,25 @@ function proposalForm() {
     b.addEventListener('click', () => {
       kind = k;
       for (const x of tabs.children) x.setAttribute('aria-selected', String(x === b));
-      copyBox.hidden = k !== 'vamp'; customBox.hidden = k !== 'custom'; say(st, '');
+      proofBox.hidden = k !== 'vamp';
+      if (k !== 'vamp' && fromSource) clearPic();
+      say(st, '');
     });
     return b;
   };
   tabs.append(tab('vamp', 'From a coin'), tab('custom', 'Your own'));
-  const node = el('div', {}, tabs, copyBox, customBox, field('Reason', reason, n));
+  const node = el('div', {}, tabs, change, proofBox, field('Reason', reason, n));
   return {
     node, reason, st,
-    get kind() { return kind; }, get source() { return source; }, get take() { return { ...take }; }, get file() { return file; },
+    get kind() { return kind; }, get source() { return source; }, get file() { return file; }, get fromSource() { return fromSource && kind === 'vamp'; },
     get name() { return nm.value.trim(); }, get symbol() { return tk.value.trim(); },
   };
 }
 function checkForm(v) {
   const cur = C.coin || {};
-  if (v.kind === 'vamp') {
-    if (!v.source) return 'Paste the CA of the coin to take from first.';
-    const t = v.take;
-    if (!t.name && !t.symbol && !t.image) return 'Tick at least one of the name, ticker and picture.';
-    if (!t.image && (!t.name || v.source.name === cur.name) && (!t.symbol || v.source.symbol === cur.symbol)) return 'That wouldn’t change anything. Tick something that’s different.';
-  } else {
-    const nameNew = v.name && v.name !== cur.name, tickNew = v.symbol && v.symbol !== cur.symbol;
-    if (!nameNew && !tickNew && !v.file) return 'Add a new name, ticker or picture.';
-  }
+  const nameNew = v.name && v.name !== cur.name, tickNew = v.symbol && v.symbol !== cur.symbol;
+  if (!nameNew && !tickNew && !v.file && !v.fromSource) return 'Add a new name, ticker or picture.';
+  if (v.kind === 'vamp' && !v.source) return 'Paste the CA of the coin this change follows.';
   if (v.reason.value.trim().length < 3) return 'Add a reason for the change.';
   return '';
 }
@@ -590,17 +588,13 @@ async function propose(v, go) {
   go.disabled = true;
   try {
     let s, extra = {};
-    if (v.kind === 'custom') {
-      const pic = v.file ? await readPicture(v.file) : null;
-      say(v.st, 'Sign the proposal in your wallet (no fee)…');
-      s = await signed('Propose a change', { mint: MINT, kind: 'custom', name: v.name, symbol: v.symbol, reason: v.reason.value.trim(),
-        ...(pic ? { pictureType: pic.type, pictureHash: pic.hash } : {}) });
-      if (pic) extra = { picture: pic.b64 };
-      say(v.st, 'Saving the picture and info…');
-    } else {
-      say(v.st, 'Sign the proposal in your wallet (no fee). reset copies the coin’s info…');
-      s = await signed('Propose a change', { mint: MINT, kind: 'vamp', source: v.source.mint, take: v.take, reason: v.reason.value.trim() });
-    }
+    const pic = v.file ? await readPicture(v.file) : null;
+    say(v.st, v.kind === 'vamp' ? 'Sign the proposal in your wallet (no fee). reset checks the coin…' : 'Sign the proposal in your wallet (no fee)…');
+    s = await signed('Propose a change', { mint: MINT, kind: v.kind, ...(v.kind === 'vamp' ? { source: v.source.mint } : {}),
+      ...(v.name ? { name: v.name } : {}), ...(v.symbol ? { symbol: v.symbol } : {}), reason: v.reason.value.trim(),
+      ...(pic ? { pictureType: pic.type, pictureHash: pic.hash } : v.fromSource ? { pictureFromSource: true } : {}) });
+    if (pic) extra = { picture: pic.b64 };
+    say(v.st, 'Saving the picture and info…');
     const r = await api('/api/proposals', { action: 'create', ...s, ...extra });
     await payFor(r.proposal, r.pay, go, v.st);
   } catch (e) { console.error(e); say(v.st, friendly(e), 'bad'); }
