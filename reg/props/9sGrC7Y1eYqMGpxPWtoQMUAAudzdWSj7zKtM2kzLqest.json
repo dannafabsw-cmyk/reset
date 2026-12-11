@@ -1,0 +1,33 @@
+{
+ "proposals": [
+  {
+   "id": "7a499264ae",
+   "kind": "custom",
+   "name": "fda",
+   "symbol": "ADAS",
+   "uri": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@d70ed9457f8c4dcdca6ff73444bfb018f3a2aae8/coins/mxiac7z6e1be.json",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@de447be68a70f2e73aee57746612ca46f805c691/coins/mxiac7z6e1be.jpg",
+   "changes": [
+    "name",
+    "symbol",
+    "image"
+   ],
+   "from": {
+    "name": "sloppy",
+    "symbol": "SLOPPY",
+    "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@8f31b68d6d89e154aa45d3479e081d942ff5fd6a/coins/1796779794829-6b13dd.png"
+   },
+   "lookalikes": [],
+   "reason": "sad",
+   "by": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
+   "createdAt": 1796951187634,
+   "endsAt": 1796952387634,
+   "status": "unpaid",
+   "deposit": {
+    "lamports": "10000000",
+    "to": "GbDTGXxg7DrYZ1rr2ysQMNSshZQ7BDGCH4y6zaTsiEdz",
+    "state": "unpaid"
+   }
+  }
+ ]
+}
