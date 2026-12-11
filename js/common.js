@@ -405,15 +405,12 @@ export function copyButton(mint, { cls = 'chip cp' } = {}) {
   return b;
 }
 
+/* The top notice bar is switched off for good: nothing is ever shown there. Messages that matter sit next to the
+   button that caused them, and anything serious goes to the admin panel. What would have shown is only logged. */
 export function note(text) {
   const n = $('#note');
-  if (!n) return;
-  n.hidden = !text;
-  n.firstElementChild.textContent = '';
-  if (text) {
-    const parts = String(text).split(/\*\*(.+?)\*\*/);
-    parts.forEach((p, i) => n.firstElementChild.append(i % 2 ? el('b', { text: p }) : p));
-  }
+  if (n) n.hidden = true;
+  if (text) console.info('[reset]', String(text).replace(/\*\*/g, ''));
 }
 
 /* Every page's script starts with this. The first time it sets up what lives across pages (the menu, the wallet, the

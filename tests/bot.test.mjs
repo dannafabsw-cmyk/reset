@@ -367,3 +367,29 @@ test('a rejected proposal’s deposit goes into that coin’s holders’ pot, on
   assert.equal(store.get('MINTB').pot, 3_500_000_000n, 'never added twice');
   assert.equal((await openStore(dir)).get('MINTB').bonusDone[0], 'p1', 'and remembered after a restart');
 });
+
+test('a payout counts only what was held for 3 minutes: a quick flip earns nothing, a sell counts the smaller balance', async () => {
+  const ch = fakeChain();
+  ch.pools.set('POOLH', { partner: 62_000_000, trading: 0 });
+  ch.setHolders('MINTH', { alice: 50e12, bob: 50e12 });
+  ch.lamports.set('payer', 10_000_000); ch.lamports.set('reset', 100_000_000);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reset-bot-'));
+  let clock = 1_700_000_400_000 - (1_700_000_400_000 % TIMING.tickMs);
+  const waited = [];
+  const bot = makeBot({
+    S: ch.S, rpc: ch.rpc, reset: ch.keyOf('reset'), payer: ch.keyOf('payer'), store: await openStore(dir),
+    coinUsd: async () => 0.0001, solUsd: async () => 1000, block0Of: async () => 0n, settings: async () => ({ payouts: 'test' }),
+    readIndex: async () => [{ mint: 'MINTH', pool: 'POOLH', symbol: 'H', dev: 'dev' }],
+    ledger: { coin: async () => ({}), record: async () => {} }, publish: async () => {}, now: () => clock, log: () => {},
+    // during the 3 minutes: a flipper buys in, and bob sells half
+    sleep: async ms => { if (ms === TIMING.holdMs) { waited.push(ms); ch.setHolders('MINTH', { alice: 50e12, bob: 25e12, flipper: 400e12 }); } },
+  });
+  for (let i = 0; i < 7; i++) { if (i) clock += TIMING.tickMs; await bot.tick(); }
+  assert.equal(waited.length, 1, 'it waited the 3 minutes once, at the payout');
+  const pv = bot.summary().coins.MINTH.preview;
+  assert.equal(pv.holders, 2);                                       // alice and bob; the flipper wasn't there 3 minutes earlier
+  const W = n => ch.wallet(n).addr, top = Object.fromEntries(pv.top);
+  assert.equal(top[W('flipper')], undefined);
+  const a = BigInt(top[W('alice')]), b = BigInt(top[W('bob')]);
+  assert.ok(a - 2n * b <= 1n && 2n * b - a <= 1n, `${a} vs ${b}`);   // bob counts the 25 he still held, alice her 50 (to the lamport)
+});

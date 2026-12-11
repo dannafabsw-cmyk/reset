@@ -3,13 +3,15 @@
       longer land, put back. Nothing is ever sent twice: a batch is only retried after Solana has said it isn't there
       and its blockhash has expired, so the original can never land later.
    2. If payouts are on (or in test), go through every coin. Nothing is read for a coin until its payout is due,
-      once an hour; then, if it traded in the last 48 hours or still has money waiting, read who holds it right then.
+      once an hour; then, if it traded in the last 48 hours or still has money waiting, read who holds it, and again
+      3 minutes later (TIMING.holdMs). Each wallet counts the smaller of the two: only what it held for 3 minutes or
+      more earns, so a buy sold within 3 minutes gets nothing and its share goes to the others.
    3. Run its round: in test, only work out what would be paid; when on, claim the holders'
       part from the pool to the payout wallet, share it out, and send it in wrapped SOL to every wallet owed $3 or
       more, up to 18 wallets per transaction (fewer when wSOL accounts have to be opened). A coin paired with another
       token (a stock, USDC, anything) is paid the same way in that token, as on Float.
-   4. Deposits of rejected proposals (reg/bonus.json, sent to the payout wallet by api/_lib/deposit.js) are added to
-      that coin's holders' pot, once each. For a coin paired with another token, the SOL is first swapped into that
+   4. Deposits that went to a coin's holders under an earlier proposal rule (reg/bonus.json, sent to the payout wallet
+      by api/_lib/deposit.js; proposals now always refund) are added to that coin's holders' pot, once each. For a coin paired with another token, the SOL is first swapped into that
       token through Jupiter (only when payouts are on), and what the swap gave is what's added.
    Every money move is written to the coin's record before it's sent (state.js), and the payout wallet's balance is
    checked against what the records say it holds before anything is paid out of it. */
@@ -19,7 +21,7 @@ import { ownerShare, buildPartnerClaim, ataOf, openAtaIx, WSOL } from '../api/_l
 import { notRecorded } from './ledger.js';
 import { b58encode } from '../api/_lib/env.js';
 
-export const TIMING = { tickMs: 10 * 60_000, roundMs: 60 * 60_000, slackMs: 90_000, activeMs: 48 * 3600_000, confirmTries: 20, confirmEveryMs: 3_000, expiryMargin: 30 };
+export const TIMING = { tickMs: 10 * 60_000, roundMs: 60 * 60_000, slackMs: 90_000, holdMs: 3 * 60_000, activeMs: 48 * 3600_000, confirmTries: 20, confirmEveryMs: 3_000, expiryMargin: 30 };
 export const CLAIM_MIN = 1_000_000n;            // claim holders' money from a pool once 0.001 SOL or more is waiting
 const KEEP_ROUNDS = 48, PRIORITY = 100_000;      // micro-lamports per compute unit, for claims
 const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL', TX_MAX = 1232;
@@ -410,21 +412,36 @@ export function makeBot(d) {
     await payOut(c, makeBatches(list, { deposit: dep.token }), rec);
   }
 
-  /* ---------- one coin, every tick: nothing is read until its payout is due ---------- */
-  async function step(c, meta, t, mode) {
+  /* ---------- one coin, every tick: nothing is read until its payout is due ----------
+     A payout counts only what each wallet held for at least the last 3 minutes (TIMING.holdMs): holders are read
+     once (first look), again 3 minutes later, and each wallet counts the smaller of its two balances. So a buy sold
+     within 3 minutes earns nothing (its share goes to everyone who held), and a buy held longer counts in full from
+     the next payout on, the same as if it had been bought earlier. */
+  const excludeOf = meta => new Set([meta.dev, meta.feeWallet, resetAddr, payerAddr, treasury].filter(Boolean));
+  async function readPeople(meta) {
+    const [raw, supply] = await Promise.all([readHolders({ rpc, mint: meta.mint }), rpc('getTokenSupply', [meta.mint, { commitment: 'confirmed' }])]);
+    if (!complete(raw, supply.value.amount)) throw new Error('The holder list came back incomplete, so this payout waits for the next check.');
+    return walletsOnly(raw, { isWallet, exclude: excludeOf(meta) });
+  }
+  /* is this coin's payout due? Then its first look at the holders: { pool, first } (null when it isn't due) */
+  async function firstLook(c, meta, t) {
     // a new coin, or payouts were off (or the bot down) for over an hour: its first payout is an hour from now
-    if (!c.nextAt || t - c.nextAt > TIMING.roundMs) { c.nextAt = t + TIMING.roundMs; return; }
-    if (t < c.nextAt - TIMING.slackMs) return;
+    if (!c.nextAt || t - c.nextAt > TIMING.roundMs) { c.nextAt = t + TIMING.roundMs; return null; }
+    if (t < c.nextAt - TIMING.slackMs) return null;
     const pool = await poolOf(meta);
     const traded = pool.totalTrading.toString();
     if (traded !== c.lastTrading) { c.lastTrading = traded; c.lastActiveAt = t; }
     const waiting = c.owed.size > 0 || c.pot !== 0n || c.inflight.length > 0 || !!c.pendingClaim;
-    if (!waiting && t - c.lastActiveAt > TIMING.activeMs) { c.nextAt = t + TIMING.roundMs; return; }   // quiet for 48 hours, nothing owed
-    const [raw, supply] = await Promise.all([readHolders({ rpc, mint: meta.mint }), rpc('getTokenSupply', [meta.mint, { commitment: 'confirmed' }])]);
-    if (!complete(raw, supply.value.amount)) throw new Error('The holder list came back incomplete, so this payout waits for the next check.');
-    const people = walletsOnly(raw, { isWallet, exclude: new Set([meta.dev, meta.feeWallet, resetAddr, payerAddr, treasury].filter(Boolean)) });
+    if (!waiting && t - c.lastActiveAt > TIMING.activeMs) { c.nextAt = t + TIMING.roundMs; return null; }   // quiet for 48 hours, nothing owed
+    return { pool, first: await readPeople(meta) };
+  }
+  /* 3 minutes later: what each wallet held the whole time, then the payout */
+  async function payDue(c, meta, t, mode, look) {
+    const now2 = await readPeople(meta);
+    const people = new Map();
+    for (const [w, v] of now2) { const a = look.first.get(w); if (a) people.set(w, a < v ? a : v); }
     c.nextAt = t + TIMING.roundMs;
-    await round(c, meta, pool, mode, t, people);
+    await round(c, meta, look.pool, mode, t, people);
   }
 
   /* ---------- the public summary (reg/payouts.json) ----------
@@ -473,12 +490,19 @@ export function makeBot(d) {
     if (mode !== 'off') {
       // $RESET itself pays no holders: all of its fees are the owner's
       const index = (all || []).filter(m => m.pool && m.mint !== house);
-      for (const meta of index) {
+      const due = [];
+      for (const meta of index) {                                  // every coin whose payout is due: a first look at its holders
         const c = store.get(meta.mint) || store.add(meta);
         c.symbol = meta.symbol || c.symbol;
         if (meta.quote && !c.quote) c.quote = meta.quote;
+        try { const look = await firstLook(c, meta, t); if (look) due.push({ c, meta, look }); else c.error = ''; }
+        catch (e) { c.error = String((e && e.message) || e).slice(0, 300); log(`${c.symbol}: ${c.error}`); }
+        await store.save(c);
+      }
+      if (due.length) await sleep(TIMING.holdMs);                  // the 3 minutes a buy has to be held to count
+      for (const { c, meta, look } of due) {
         const before = c.rounds.length ? c.rounds[0].at : 0;
-        try { await step(c, meta, t, mode); c.error = ''; }
+        try { await payDue(c, meta, t, mode, look); c.error = ''; }
         catch (e) { c.error = String((e && e.message) || e).slice(0, 300); log(`${c.symbol}: ${c.error}`); }
         if ((c.rounds[0] && c.rounds[0].at !== before) || c.preview && c.preview.at === t) busy = true;
         await store.save(c);

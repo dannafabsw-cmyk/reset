@@ -131,12 +131,10 @@ function render() {
   const bonding = out ? !!x && x.dexId === 'pumpfun' : !grad && !!(C.pool || PREVIEW);
   $('#statusL').replaceChildren(el('span', { class: 'sq' + (bonding ? ' green' : ' ink') }),
     out ? (x && DEXES[x.dexId]) || 'On Solana' : grad ? 'Graduated' : C.pool || PREVIEW ? 'Bonding' : 'On Solana');
-  const renames = Math.max(0, (c.history || []).length - 1);
   const born = c.createdAt || (out && x && x.openedAt);
   $('#meta').textContent = [
     c.mode ? null : C.house ? 'reset’s own coin' : 'Not on reset',
     born ? `Launched ${ago(born)}` : null,
-    renames ? `Renamed ${renames}×` : null,
     PREVIEW ? 'Example coin' : null,
   ].filter(Boolean).join(' · ');
 
@@ -237,6 +235,8 @@ function renderWas() {
   if (!box) return;
   box.hidden = !past.length;
   if (!past.length) return;
+  // the page's address is the coin (#mint), so this scrolls to History instead of changing it
+  box.onclick = ev => { ev.preventDefault(); const h = $('#histP'); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const shown = past.slice(0, 4);
   box.replaceChildren(...[el('span', { class: 'lbl', text: 'Previously' }),
     ...shown.map(x => el('span', { class: 'was-chip', title: x.name }, el('span', { class: 'mini', style: bg(x.image) }), `$${x.symbol}`)),

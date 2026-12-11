@@ -73,16 +73,16 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.getAttribute('#heroFlap', 'aria-label'), 'RESET');
       await p.waitForFunction(() => document.querySelector('#heroFlap').getAttribute('aria-label') === 'THE', null, { timeout: 4000 });
       await p.waitForFunction(() => document.querySelector('#heroFlap').getAttribute('aria-label') === 'META', null, { timeout: 4000 });
-      assert.match(await p.textContent('#note'), /The coins and SOL’s price \(\$80\) here are examples/);
+      assert.equal(await p.isHidden('#note'), true);                      // the top notice bar never shows
       assert.equal(await p.getAttribute('#houseCopy', 'aria-disabled'), 'true');
       await p.click('#houseCopy', { force: true });          // aria-disabled, but it still explains itself
-      assert.match(await p.textContent('#note'), /isn’t live yet/);
+      assert.equal(await p.isHidden('#note'), true);
       // every coin opens at $5K; the curve's SOL target is never shown
       assert.match(await p.textContent('.strip'), /Starts at\s*\$5K/);
       assert.doesNotMatch(await p.textContent('body'), /\d\s*SOL market cap|to bond|540/);
       // the menu's $RESET link explains itself until $RESET's CA is set
       await p.click('header a[data-house]');
-      assert.match(await p.textContent('#note'), /isn’t live yet/);
+      assert.equal(await p.isHidden('#note'), true);
       assert.equal(new URL(p.url()).pathname, '/index.html');
       // the footer: the logo, the line, a few links
       assert.equal(await p.textContent('.foot .tag'), 'reset the trenches.');
@@ -188,7 +188,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.locator('header nav a[aria-current]').count(), 1);
       assert.equal(await p.evaluate(() => document.querySelectorAll('canvas.water[data-mark="kept"], canvas.snow').length), await p.evaluate(() => document.documentElement.classList.contains('gl') ? 2 : 1));
       assert.equal(await p.isVisible('.gauge'), false);                              // the depth gauge is Home's and How it works'
-      assert.match(await p.textContent('#note'), /Design preview/);
+      assert.equal(await p.isHidden('#note'), true);
       // a coin, then back
       await p.click('#coins .card >> nth=0');
       await p.waitForFunction(() => document.querySelector('#name') && document.querySelector('#name').textContent !== 'Loading…');

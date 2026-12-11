@@ -113,7 +113,8 @@ The holders' 40% goes out in wrapped SOL (wSOL), every hour, by itself. A small 
 **How it works**
 
 - Once an hour per coin, the bot reads who holds it right then (if it traded in the last 48 hours, or still has SOL waiting for holders). How long a wallet has held doesn't matter.
-- Every wallet holding $20 or more of the coin at that moment gets a share of the hour's money, by how much it holds: your balance ÷ all qualifying wallets' balances. Wallets under $20 don't count.
+- Every wallet holding $20 or more of the coin gets a share of the hour's money, by how much it holds: your balance ÷ all qualifying wallets' balances. Wallets under $20 don't count.
+- Only what was held for 3 minutes counts: the bot reads the holders, waits 3 minutes, reads them again, and each wallet counts the smaller of its two balances. A buy sold within 3 minutes earns nothing (its share goes to everyone who held), and a buy held longer counts in full from the next payout.
 - Left out: the pool and every other program account, the dev's wallet, reset's wallets (`RESET_KEY`, the payout wallet, `RESET_TREASURY`) and the burn address.
 - When a coin's hour ends, the bot claims the holders' part from the pool into the payout wallet, shares it by how much each wallet held, and pays every wallet owed $3 or more (at SOL's price then) in wSOL, so it shows in their wallet as its own token. Each transaction wraps exactly what it sends and pays up to 18 wallets. The wallets in a transaction split its exact network fee.
 - A wallet that has never held wSOL gets a wSOL account opened by its first payout (9 per transaction). The account's deposit, about 0.0015 SOL at today's rent, comes out of that payout, and goes back to the holder when they unwrap.
