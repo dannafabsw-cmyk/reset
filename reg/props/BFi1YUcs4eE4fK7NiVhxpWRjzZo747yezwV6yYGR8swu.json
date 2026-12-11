@@ -30,13 +30,16 @@
    "reason": "adsad",
    "by": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
    "createdAt": 1796951407197,
-   "endsAt": 1796952607197,
-   "status": "unpaid",
+   "endsAt": 1797037825139,
+   "status": "open",
    "deposit": {
     "lamports": "10000000",
     "to": "GbDTGXxg7DrYZ1rr2ysQMNSshZQ7BDGCH4y6zaTsiEdz",
-    "state": "unpaid"
-   }
+    "state": "held",
+    "paySig": "34NaFzKbipcNtKLkNZBqC8hHdr1HEbVXD24cHdRg1cZ7NU1AJyeQbihK5NZ7AsRnGXPX1jtRsXKBBwLH4cvuX42N",
+    "paidAt": 1796951425139
+   },
+   "paidAt": 1796951425139
   }
  ]
 }
