@@ -10,7 +10,7 @@ A Solana launchpad on Meteora's Dynamic Bonding Curve:
 - Every coin starts at 55.92 SOL market cap (twice pump.fun's 27.96). It's set in SOL, so the site shows it in dollars at SOL's live price (about $4.5K with SOL at $80). Every coin graduates at 540 SOL.
 - The name, ticker and picture can change later, with the same CA:
   1. Anyone proposes a change with a reason: any of a new name, ticker and picture (the rest stays). The CA of the coin it follows (any Solana coin: pump.fun, Meteora, anywhere) can be added as its proof (optional), and the change filled in from it. Each proposal lists its look-alikes (coins with the same ticker or name, biggest first) as a hint for the dev; nothing is blocked for its ticker or age.
-  2. The proposer sends the deposit (3.5 SOL unless the admin panel sets another amount) to the proposals wallet. The dev then has 24 hours to approve or reject it. Approved, or not decided in time: the deposit goes back to the proposer. Rejected: it goes to the holder payout wallet, is written to `reg/bonus.json`, and the payout bot adds it to that coin's holders' next payout (swapped into the pairing token first for coins not paired with SOL, once payouts are on). The admin panel lists every deposit; keep the held amount in the proposals wallet.
+  2. The proposer sends the deposit (3.5 SOL unless the admin panel sets another amount) to the proposals wallet. The dev then has 24 hours to approve or reject it, and the deposit goes back to the proposer either way (also if the dev doesn't decide). The admin panel lists every deposit; keep the held amount in the proposals wallet.
   3. reset applies approved changes, and the source (or "custom change") and the reason stay on the coin's page as proof.
 - reset keeps the rename rights on every coin and applies each change itself. That's what enforces the rules.
 
@@ -58,7 +58,7 @@ A Solana launchpad on Meteora's Dynamic Bonding Curve:
 5. **Admin panel.** Open the Vercel address and log in with `ADMIN_PASSWORD`. Every line under Setup should say Done. Under Who can launch, pick Only these wallets, add your wallet and save.
 6. **Test launch.** With only your wallet allowed, launch a coin with a small dev buy. Then check:
    - The coin page loads.
-   - A change works: propose a copy of any coin with a reason, pay the deposit, then approve it from the dev wallet and check the deposit came back. Reject another one and check its deposit went to the holder payout wallet.
+   - A change works: propose a copy of any coin with a reason, pay the deposit, then approve it from the dev wallet and check the deposit came back. Reject another one and check its deposit came back too.
    - The Trading fees box can claim.
    - The block0 tax and the hand-over show on Solscan. The settle transaction is on the coin's page, under On-chain and History.
 

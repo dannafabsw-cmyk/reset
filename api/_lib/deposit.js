@@ -1,11 +1,9 @@
 /* The deposit behind every proposal (3.5 SOL unless the admin panel sets another amount).
    Whoever proposes a change sends it to the proposals wallet (PROPOSALS_KEY, or reset's own wallet RESET_KEY when
    that isn't set), with a memo naming the proposal. Each proposal remembers the wallet it was paid to and the amount,
-   so changing either later never touches deposits already held. The deposit goes back to the wallet that paid it
-   when the dev approves or doesn't decide in time. When the dev rejects, it goes to the coin's holders instead: it's
-   sent to the holder payout wallet and written to reg/bonus.json, and the payout bot adds it to that coin's next
-   hourly payout (bot/run.js). Only a wallet the server can sign for can send it by itself, so its key has to be set
-   (in Vercel).
+   so changing either later never touches deposits already held. The deposit always goes back to the wallet that
+   paid it: when the dev approves, when the dev rejects, or when the dev doesn't decide in time. Only a wallet the
+   server can sign for can send it back by itself, so its key has to be set (in Vercel).
 
    A refund is sent at most once. Its transaction is signed first, and its signature is saved on the proposal (a
    write that only one request can win) before it goes out. A later check reads that signature: landed → refunded;
@@ -122,8 +120,7 @@ async function sentState(S, d) {
   return d.lastValidBlockHeight && h > d.lastValidBlockHeight ? 'failed' : 'pending';
 }
 
-/* Send a proposal's deposit on, once: back to the wallet that paid it, or to the coin's holders when the dev rejected
-   it. `why`: approved, rejected, expired or admin.
+/* Send a proposal's deposit back to the wallet that paid it, once. `why`: approved, rejected, expired or admin.
    waitMs: how long to wait for it to land before answering (it's checked again later either way). resend: false
    only reads where an earlier one stands.
    Returns the deposit as it ends up, or null if there's nothing to send back. Never sends twice. */
@@ -150,8 +147,9 @@ export async function refund(S, coin, prop, why, { waitMs = 20_000, resend = tru
   }
   if (d.state !== 'held' && d.state !== 'failed') return d;
 
-  // where it goes: rejected → the coin's holders (through the payout wallet); otherwise back to whoever paid it
-  const toHolders = (d.why || why) === 'rejected';
+  // back to whoever paid it, whatever the dev decided (toHolders only for one already on its way to the holders'
+  // payout wallet under an earlier rule, so it's finished the same way)
+  const toHolders = !!d.toHolders;
   const memo = toHolders ? holdersMemo(id) : refundMemo(id);
   const dest = toHolders ? await holdersWallet() : prop.by;
   if (!dest) return { ...d, error: 'The holder payout bot hasn’t reported its wallet yet, so this rejected deposit waits for it. It goes out once the bot on Railway is running.' };

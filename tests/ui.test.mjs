@@ -465,12 +465,13 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.locator('#change .prop >> nth=0').locator('button').count(), 2);   // approve and reject
       assert.doesNotMatch(await p.textContent('#change'), /vouch|\$250/i);
       assert.match(await p.textContent('#change .lede'), /3\.5 SOL deposit/);
-      assert.match(await p.textContent('#change .hist.closed'), /The dev said no · Deposit went to holders/);
+      assert.match(await p.textContent('#change .hist.closed'), /Rejected · Deposit sent back/);
       assert.match(await p.textContent('#change .prop >> nth=0'), /2 look-alikes · this one is the biggest/);   // the dev sees the copies
-      assert.match(await p.textContent('#change .prop >> nth=1'), /Their own change/);
+      assert.equal(await p.locator('#change .prop .kind').count(), 0);         // no tags: the change line says it all
+      assert.match(await p.textContent('#was'), /^Previously\$BUS$/);            // earlier names, under the title
       assert.match(await p.textContent('#change .prop >> nth=1'), /Ticker: \$NIGHT → \$SLEEP · same name and picture/);   // only the ticker changes
       assert.match(await p.textContent('#change .prop >> nth=0'), /Name: Night Train → Last Train · Ticker: \$NIGHT → \$LAST · Picture: new/);
-      assert.match(await p.textContent('#change .who'), /3\.5 SOL deposit, back unless the dev rejects it/);
+      assert.match(await p.textContent('#change .who'), /3\.5 SOL deposit, always sent back/);
       assert.deepEqual([await p.textContent('#modeL'), await p.textContent('#modeV')], ['Proposal deposit', '3.5 SOL']);
       assert.match(await p.textContent('#hist'), /Proposed, approved by the dev/);
       assert.equal(await p.isVisible('#claim'), true);
@@ -481,7 +482,7 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.equal(await p.locator('#hist li').count(), 3);
       assert.match(await p.textContent('#change h2'), /Proposals/);            // every coin takes proposals
       assert.equal(await p.locator('#change .ptabs').count(), 0);                // one section
-      assert.match(await p.textContent('#change .pform'), /Coin it follows optional · the proof/);
+      assert.match(await p.textContent('#change .pform'), /CA optional/);
       assert.match(await p.textContent('#change .pf-line'), /nothing changes yet/);
       await p.fill('#change input[maxlength="10"]', 'zz9');                      // the live line follows what's typed
       assert.match(await p.textContent('#change .pf-line'), /→.*\$ZZ9/);

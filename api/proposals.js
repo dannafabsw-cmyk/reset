@@ -8,9 +8,8 @@
    POST /api/proposals { action: 'paid', mint, id, sig? }         the deposit for it has been sent
    POST /api/proposals { action: 'decide', payload, signature }   the dev approves or rejects one
    Anyone can propose. A proposal goes to the dev once its deposit lands in the proposals wallet (api/_lib/deposit.js),
-   and the dev has 24 hours to approve it (reset applies it on-chain) or reject it. Approved, or not decided in time:
-   the deposit goes back to the wallet that paid it. Rejected: it goes to the coin's holders. A proposal not paid for
-   within 20 minutes is dropped. Each proposal lists its look-alikes (coins with the same ticker or name) for the dev. */
+   and the dev has 24 hours to approve it (reset applies it on-chain) or reject it. The deposit goes back to the wallet
+   that paid it either way, also if the dev doesn't decide. A proposal not paid for within 20 minutes is dropped. Each proposal lists its look-alikes (coins with the same ticker or name) for the dev. */
 import crypto from 'crypto';
 import { route, send, readBody, query, HttpError, signedPayload } from './_lib/http.js';
 import { solana, resetKey, depositKey, isAddress, b58decode } from './_lib/env.js';
@@ -150,8 +149,7 @@ export default route(async (req, res) => {
       Object.assign(x, { status: approve ? 'applied' : 'rejected', decidedAt: Date.now(), ...(sig ? { sig } : {}) });
       return { proposals: list };
     }, approve ? `Applied a proposal on $${coin.symbol}` : `Rejected a proposal on $${coin.symbol}`);
-    // approved: the deposit goes back; rejected: to the holders. If it hasn't landed by the time this answers, it's
-    // checked again later
+    // the deposit goes back either way; if it hasn't landed by the time this answers, it's checked again later
     let deposit = null;
     const fresh = await findProp(coin.mint, pid);
     if (fresh && fresh.deposit && fresh.deposit.state === 'held') {

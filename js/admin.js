@@ -305,7 +305,7 @@ function renderDeposits(dp) {
     ...list.map(r => {
       const closedYet = r.status !== 'open' || (r.endsAt && Date.now() > r.endsAt);
       const tx = r.refundSig || r.paySig;
-      const toH = r.toHolders || r.why === 'rejected';
+      const toH = !!r.toHolders;
       const label = toH && r.state !== 'held'
         ? { sending: 'Sending to holders', failed: 'To holders failed', refunded: 'Sent to holders (rejected)' }[r.state] || r.state
         : `${DEP[r.state] || r.state}${r.state === 'refunded' && WHY[r.why] ? ` (${WHY[r.why]})` : r.state === 'held' && !closedYet ? ' · waiting for the dev' : ''}`;

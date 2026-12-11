@@ -1,7 +1,6 @@
 /* A coin's page: who it is right now (read live from Solana), its market, how it changes, its fees and its history.
    Every change is proposed with a reason and a deposit: a vamp copies any Solana coin, a custom change brings its own
-   name, ticker and picture. The dev approves or rejects it within 24 hours. Approved or not decided in time, the
-   deposit goes back; rejected, it goes to the coin's holders. reset applies approved changes with the rename rights it
+   name, ticker and picture. The dev approves or rejects it within 24 hours, and the deposit goes back either way. reset applies approved changes with the rename rights it
    keeps. Each proposal lists its look-alikes (coins with the same ticker or name) to help the dev decide.
    Fees: the dev claims the coin's trading fees here, and the holders' payouts (sent every hour by reset's payout bot)
    show here too.
@@ -226,12 +225,26 @@ function supply() {
 }
 
 /* where a change came from (the proof): the copied coin, as a link, or a custom change */
-const sourceLink = (src, kind) => kind === 'custom' ? el('span', { class: 'src', text: 'Their own change' })
-  : !src ? null : isAddr(src) && !PREVIEW
+const sourceLink = (src, kind) => kind === 'custom' || !src ? null : isAddr(src) && !PREVIEW
     ? el('a', { class: 'src', href: links.token(src), target: '_blank', rel: 'noopener', title: src, text: `Proof: ${short(src)} ↗` })
     : el('span', { class: 'src', text: 'Proof: an example coin' });
 
+/* "Previously": the coin's earlier names, newest first, under its title (the full list is in History) */
+function renderWas() {
+  const past = (C.coin.history || []).slice(0, -1).reverse()
+    .filter((x, i, a) => !(x.symbol === C.coin.symbol && x.name === C.coin.name) && a.findIndex(y => y.symbol === x.symbol && y.name === x.name) === i);
+  const box = $('#was');
+  if (!box) return;
+  box.hidden = !past.length;
+  if (!past.length) return;
+  const shown = past.slice(0, 4);
+  box.replaceChildren(...[el('span', { class: 'lbl', text: 'Previously' }),
+    ...shown.map(x => el('span', { class: 'was-chip', title: x.name }, el('span', { class: 'mini', style: bg(x.image) }), `$${x.symbol}`)),
+    past.length > shown.length ? el('span', { class: 'lbl', text: `+${past.length - shown.length}` }) : null].filter(Boolean));
+}
+
 function renderHistory() {
+  renderWas();
   const h = (C.coin.history || []).slice().reverse();
   const by = { launch: 'Launched as', dev: 'Vamped by the dev', stake: 'Proposed, approved by the dev' };   // "dev": older records
   $('#hist').replaceChildren(...(h.length ? h.map(x => el('li', {},
@@ -396,7 +409,7 @@ function proposalForm() {
   preview();
 
   // the proof (optional): the coin it follows
-  const ca = el('input', { class: 'input', placeholder: 'Paste the CA of the coin this follows', spellcheck: 'false', autocomplete: 'off' });
+  const ca = el('input', { class: 'input', placeholder: 'Paste a CA', spellcheck: 'false', autocomplete: 'off' });
   const found = el('div', { class: 'pf-found', hidden: true });
   let source = null;
   const show = async () => {
@@ -436,7 +449,7 @@ function proposalForm() {
       el('div', { class: 'pf-fields' }, field('New name', nm), field('New ticker', tk))),
     el('p', { class: 'hint sub', text: 'Change one, two or all three. Whatever you leave stays as it is.' }),
     line,
-    el('div', { class: 'pf-proof' }, field(el('span', {}, 'Coin it follows ', el('span', { class: 'optl', text: 'optional · the proof' })), ca), found),
+    el('div', { class: 'pf-proof' }, field(el('span', {}, 'CA ', el('span', { class: 'optl', text: 'optional' })), ca), found),
     field('Reason', reason, n));
   return {
     node, reason, st,
@@ -497,7 +510,7 @@ function renderChange() {
 }
 
 /* anyone proposes a change with a deposit (3.5 SOL unless the admin panel sets another amount); the dev has 24 hours
-   to approve or reject it. Approved or not decided: the deposit goes back. Rejected: it goes to the coin's holders. */
+   to approve or reject it, and the deposit goes back either way */
 const DEP_SOL = 3.5;
 const depNow = () => (C.props && C.props.depositSol) || DEP_SOL;                       // what a new proposal costs
 const depOf = p => (p && p.deposit && Number(p.deposit.lamports) > 0 ? Number(p.deposit.lamports) / 1e9 : depNow());   // what this one was
@@ -505,7 +518,6 @@ const depKey = id => `reset:dep:${id}`;
 const remember = (id, v) => { try { if (v) localStorage.setItem(depKey(id), JSON.stringify(v)); else localStorage.removeItem(depKey(id)); } catch { /* private mode */ } };
 const recall = id => { try { return JSON.parse(localStorage.getItem(depKey(id)) || 'null'); } catch { return null; } };
 const DEP_TEXT = { held: 'Deposit held', sending: 'Deposit on its way back', failed: 'Deposit going back', refunded: 'Deposit sent back' };
-const HOLD_TEXT = { held: 'Deposit held', sending: 'Deposit on its way to holders', failed: 'Deposit going to holders', refunded: 'Deposit went to holders' };
 
 function renderStake(box) {
   const P = C.props || { proposals: [] };
@@ -531,7 +543,7 @@ function renderStake(box) {
     return el('li', { class: 'prop' },
       el('span', { class: 'img', style: bg(p.image) }),
       el('div', {},
-        el('div', { class: 'nm' }, el('span', { class: 'kind', text: p.kind === 'custom' ? 'Own' : 'From a coin' }), `${p.name} · $${p.symbol}`),
+        el('div', { class: 'nm', text: `${p.name} · $${p.symbol}` }),
         whatChanges(p),
         p.reason ? el('div', { class: 'why', text: p.reason }) : null,
         sourceLink(p.source, p.kind),
@@ -548,17 +560,17 @@ function renderStake(box) {
       el('span', { class: 'img', style: bg(p.image) }),
       el('div', {},
         el('div', { class: 'nm' }, el('span', { class: 'kind', text: 'Yours' }), `${p.name} · $${p.symbol}`),
-        el('div', { class: 'why', text: `Waiting for your ${depOf(p)} SOL deposit. It goes to the dev once it lands. You get it back if the dev approves or doesn’t decide; if the dev rejects it, it goes to the coin’s holders.` })),
+        el('div', { class: 'why', text: `Waiting for your ${depOf(p)} SOL deposit. It goes to the dev once it lands, and comes back to you whatever the dev decides.` })),
       el('div', { class: 'acts2' }, b, chk));
   };
-  const ended = { applied: 'Went live', rejected: 'The dev said no', expired: 'The dev didn’t decide in time' };
-  const back = p => p.deposit && p.deposit.state && p.deposit.state !== 'unpaid' ? ((p.deposit.toHolders || p.status === 'rejected') ? HOLD_TEXT : DEP_TEXT)[p.deposit.state] : '';
+  const ended = { applied: 'Went live', rejected: 'Rejected', expired: 'The dev didn’t decide in time' };
+  const back = p => p.deposit && p.deposit.state && p.deposit.state !== 'unpaid' ? DEP_TEXT[p.deposit.state] : '';
   const closedList = closed.length ? [
     el('h3', { class: 'lbl ink', text: 'Closed' }),
     el('ul', { class: 'hist closed' }, ...closed.map(p => el('li', {},
       el('span', { class: 'img', style: bg(p.image) }),
       el('span', {}, el('div', { class: 'nm', text: `$${p.symbol} · ${p.name}` }), el('div', { class: 'when', text: [ended[p.status] || p.status, back(p)].filter(Boolean).join(' · ') })),
-      p.deposit && p.deposit.refundSig ? el('a', { href: links.tx(p.deposit.refundSig), target: '_blank', rel: 'noopener', text: p.deposit.toHolders ? 'To holders ↗' : 'Refund ↗' })
+      p.deposit && p.deposit.refundSig ? el('a', { href: links.tx(p.deposit.refundSig), target: '_blank', rel: 'noopener', text: 'Refund ↗' })
         : p.sig ? el('a', { href: links.tx(p.sig), target: '_blank', rel: 'noopener', text: 'Tx ↗' }) : el('span')))),
   ] : [];
 
@@ -568,8 +580,8 @@ function renderStake(box) {
 
   box.replaceChildren(
     el('h2', { id: 'chH', text: 'Proposals' }),
-    el('p', { class: 'lede', text: `Anyone can propose a new name, ticker or picture for this coin, with a reason, and the CA of the coin it follows as proof if there is one. It takes a ${dep} SOL deposit, and the dev has ${win} hours to approve or reject it. Approved or not decided in time, the deposit goes back. Rejected, it goes to the coin’s holders.` }),
-    el('div', { class: 'who' }, el('span', { class: 'dot amber' }), el('span', {}, el('b', { text: `${dep} SOL deposit` }), ', back unless the dev rejects it · the dev decides within ', el('b', { text: `${win} hours` }), isDev ? ' (that’s you)' : '')),
+    el('p', { class: 'lede', text: `Anyone can propose a new name, ticker or picture for this coin, with a reason, and a CA as proof if there is one. It takes a ${dep} SOL deposit, and the dev has ${win} hours to approve or reject it. The deposit goes back to whoever paid it either way.` }),
+    el('div', { class: 'who' }, el('span', { class: 'dot amber' }), el('span', {}, el('b', { text: `${dep} SOL deposit` }), ', always sent back · the dev decides within ', el('b', { text: `${win} hours` }), isDev ? ' (that’s you)' : '')),
     ...(mine.length ? [el('ul', { class: 'props' }, ...mine.map(waiting))] : []),
     el('ul', { class: 'props' }, ...(live.length ? live.map(item) : [el('li', { class: 'empty', style: 'padding:22px 0' }, el('b', { text: 'No open proposals.' }), el('span', { text: 'Propose the next change below.' }))])),
     st,
@@ -635,7 +647,7 @@ async function confirmPaid(p, sig, btn, st) {
     if (last) throw last;
     remember(p.id, null);
     await refreshProps();
-    note(`**Proposed.** Your ${depOf(p)} SOL deposit is in, so it’s the dev’s call now. You get it back if the dev approves or doesn’t decide; if the dev rejects it, it goes to the holders.`);
+    note(`**Proposed.** Your ${depOf(p)} SOL deposit is in, so it’s the dev’s call now. You get it back whatever the dev decides.`);
   } catch (e) { console.error(e); say(st, friendly(e), 'bad'); }
   finally { btn.disabled = false; }
 }
@@ -649,9 +661,7 @@ async function decide(p, approve, btn, st) {
     const s = await signed('Decide on a change', { mint: MINT, id: p.id, approve });
     const r = await api('/api/proposals', { action: 'decide', ...s });
     const landed = r.refund && r.refund.state === 'refunded';
-    const sent = approve
-      ? (landed ? ' The deposit went back to whoever proposed it.' : ' The deposit is on its way back to whoever proposed it.')
-      : (landed ? ' The deposit went to the coin’s holders.' : ' The deposit goes to the coin’s holders.');
+    const sent = landed ? ' The deposit went back to whoever proposed it.' : ' The deposit is on its way back to whoever proposed it.';
     if (r.applied) { say(st, `Approved. The coin is now $${p.symbol}. Same CA.${sent}`, 'ok', r.sig ? ['View transaction', links.tx(r.sig)] : null); setTimeout(() => load(), 1500); return; }
     await refreshProps();
     note(`**Rejected** $${p.symbol}.${sent}`);

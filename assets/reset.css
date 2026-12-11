@@ -549,6 +549,12 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .pf-found-t span { font: 400 11.5px var(--mono); color: var(--mut); }
 .pf-proof + .field { margin-top: 2px; }
 @media (max-width: 520px) { .pf-top { grid-template-columns: 84px minmax(0, 1fr); gap: 16px; } .pf-pic { width: 84px; height: 84px; } }
+.was { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; text-decoration: none; color: inherit; }
+.was[hidden] { display: none; }
+.was .lbl { margin-right: 2px; }
+.was-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--tint); font: 400 12.5px var(--mono); color: var(--ink2); }
+.was-chip .mini { width: 20px; height: 20px; border-radius: 50%; background: var(--card-s) center/cover no-repeat; }
+.was:hover .was-chip { border-color: var(--line2); color: var(--ink); }
 .picks { margin: -4px 0 18px; }
 .hint.sub { margin: 0 0 14px; }
 .picks .hint { margin: 0 0 8px; }
