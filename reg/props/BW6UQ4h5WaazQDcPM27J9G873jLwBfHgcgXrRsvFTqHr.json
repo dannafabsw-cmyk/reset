@@ -21,7 +21,7 @@
    "by": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
    "createdAt": 1796956095307,
    "endsAt": 1797042501177,
-   "status": "open",
+   "status": "applied",
    "deposit": {
     "lamports": "10000000",
     "to": "GbDTGXxg7DrYZ1rr2ysQMNSshZQ7BDGCH4y6zaTsiEdz",
@@ -29,7 +29,9 @@
     "paySig": "4vHDEE5eSgr3JFugobghTyV4v2UHyuEcMeZBPPxiFS4Bgq3RdbK3uzSVLUtdrn5y1Gw6thfKEQ84eoGvkpEC1VJq",
     "paidAt": 1796956101177
    },
-   "paidAt": 1796956101177
+   "paidAt": 1796956101177,
+   "decidedAt": 1796956122780,
+   "sig": "4r6f5iqGd17SHHGqZYHnL3fgKYMVpDoPecWbdMeDp2DYjR2gkNvF4DdE4jhTpZQJz1dyRsSFvSEZ3P7BTnhCYJSr"
   }
  ]
 }
