@@ -351,45 +351,53 @@ async function signed(prefix, obj) {
   return { payload, signature, plain: true };
 }
 
-/* The proposal form. Both ways in have the change itself: any of a new name, ticker and picture (left empty: kept as
-   it is) and a reason. "From a coin" also needs the CA of the coin the change follows, as its proof; its name, ticker
-   and picture can be filled in from it with one click. At least one thing has to change. */
+/* The proposal form, one section: any of a new name, ticker and picture (left empty: kept as it is), the CA of the
+   coin it follows as proof (optional; its name, ticker and picture can be filled in from it with one click) and a
+   reason. A live line shows the coin as it is now and as it would be. At least one thing has to change. */
 const PIC_MAX = 2_000_000;
 function proposalForm() {
-  let kind = 'vamp';
   const cur = C.coin || {};
   const st = statusEl();
   const reason = el('input', { class: 'input', maxlength: '140', placeholder: 'Why this change?', autocomplete: 'off' });
   const n = el('span', { class: 'count', text: '0/140' });
   reason.addEventListener('input', () => { n.textContent = `${reason.value.length}/140`; });
 
-  // the change: name, ticker, picture
-  const nm = el('input', { class: 'input', maxlength: '32', placeholder: `Keep: ${cur.name || 'current name'}`, autocomplete: 'off' });
-  const tk = el('input', { class: 'input', maxlength: '10', placeholder: `Keep: ${cur.symbol || 'TICKER'}`, autocomplete: 'off', spellcheck: 'false' });
-  tk.addEventListener('input', () => { tk.value = tk.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); });
+  // the change: picture tile, name, ticker
+  const nm = el('input', { class: 'input', maxlength: '32', placeholder: cur.name || 'Name', autocomplete: 'off' });
+  const tk = el('input', { class: 'input', maxlength: '10', placeholder: cur.symbol || 'TICKER', autocomplete: 'off', spellcheck: 'false' });
   const pic = el('input', { type: 'file', class: 'sr', accept: 'image/png,image/jpeg,image/webp,image/gif' });
-  const picName = el('span', { class: 'hint', text: 'Leave it to keep the current picture.' });
-  const prev = el('span', { class: 'mini', style: bg(cur.image) });
-  const setPrev = url => { prev.setAttribute('style', bg(url)); };
-  let file = null, fromSource = false;
-  const clearPic = () => { file = null; fromSource = false; pic.value = ''; picName.textContent = 'Leave it to keep the current picture.'; setPrev(cur.image); };
+  const tile = el('label', { class: 'pf-pic', title: 'Choose a new picture' }, pic, el('span', { class: 'pf-pic-t', text: 'New picture' }));
+  const undo = el('button', { class: 'pf-undo', type: 'button', 'aria-label': 'Keep the current picture', text: '×', hidden: true });
+  let file = null, fromSource = false, newPic = '';
+  const setTile = url => { tile.setAttribute('style', bg(url || cur.image)); tile.classList.toggle('is-new', !!url); undo.hidden = !url; };
+  const clearPic = () => { file = null; fromSource = false; newPic = ''; pic.value = ''; setTile(''); preview(); };
+  undo.addEventListener('click', ev => { ev.preventDefault(); clearPic(); });
   pic.addEventListener('change', () => {
-    file = pic.files && pic.files[0] || null;
-    if (file && file.size > PIC_MAX) { clearPic(); return say(st, 'The picture has to be under 2 MB.', 'bad'); }
-    if (!file) return clearPic();
-    fromSource = false;
-    picName.textContent = file.name;
-    setPrev(URL.createObjectURL(file));
-    say(st, '');
+    const f = pic.files && pic.files[0] || null;
+    if (!f) return;
+    if (f.size > PIC_MAX) { pic.value = ''; return say(st, 'The picture has to be under 2 MB.', 'bad'); }
+    file = f; fromSource = false; newPic = URL.createObjectURL(f);
+    setTile(newPic); preview(); say(st, '');
   });
-  const change = el('div', {},
-    field('New name (optional)', nm), field('New ticker (optional)', tk),
-    el('div', { class: 'field' }, el('span', { class: 'lab', text: 'New picture (optional)' }),
-      el('div', { class: 'who' }, prev, el('span', {}, el('label', { class: 'btn-file' }, 'Choose picture', pic), ' ', picName))));
+  setTile('');
 
-  // the proof: the coin it follows
+  // the live line: as it is → as it would be
+  const was = el('span', { class: 'pf-id' }, el('span', { class: 'mini', style: bg(cur.image) }), el('span', { text: `${cur.name || ''} · $${cur.symbol || ''}` }));
+  const will = el('span', { class: 'pf-id' });
+  const line = el('div', { class: 'pf-line' }, was, el('span', { class: 'pf-arrow', 'aria-hidden': 'true', text: '→' }), will);
+  function preview() {
+    const name = nm.value.trim() || cur.name || '', sym = tk.value.trim() || cur.symbol || '';
+    const same = name === cur.name && sym === cur.symbol && !newPic;
+    will.replaceChildren(el('span', { class: 'mini', style: bg(newPic || cur.image) }), el('span', { text: same ? 'nothing changes yet' : `${name} · $${sym}` }));
+    line.classList.toggle('idle', same);
+  }
+  nm.addEventListener('input', preview);
+  tk.addEventListener('input', () => { tk.value = tk.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); preview(); });
+  preview();
+
+  // the proof (optional): the coin it follows
   const ca = el('input', { class: 'input', placeholder: 'Paste the CA of the coin this follows', spellcheck: 'false', autocomplete: 'off' });
-  const found = el('div', { class: 'who', hidden: true });
+  const found = el('div', { class: 'pf-found', hidden: true });
   let source = null;
   const show = async () => {
     source = null; found.hidden = true;
@@ -409,43 +417,39 @@ function proposalForm() {
       fill.addEventListener('click', () => {
         nm.value = String(source.name || '').trim().slice(0, 32);
         tk.value = String(source.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
-        if (source.image) { file = null; pic.value = ''; fromSource = true; picName.textContent = 'Its picture'; setPrev(source.image); }
+        if (source.image) { file = null; pic.value = ''; fromSource = true; newPic = source.image; setTile(newPic); }
+        preview();
         say(st, 'Filled in. Clear anything you want to keep as it is.');
       });
       found.replaceChildren(el('span', { class: 'mini', style: bg(source.image) }),
-        el('span', {}, 'Proof: ', el('b', { text: `${m.name} · $${m.symbol}` }), ' '), fill);
+        el('span', { class: 'pf-found-t' }, el('b', { text: `${m.name} · $${m.symbol}` }), el('span', { text: short(v) })), fill);
       found.hidden = false; say(st, '');
     } catch (e) { say(st, friendly(e), 'bad'); }
   };
   ca.addEventListener('change', show);
   ca.addEventListener('paste', () => setTimeout(show, 0));
-  const proofBox = el('div', {}, field('Coin CA (the proof)', ca), found);
+  ca.addEventListener('input', () => { if (!ca.value.trim()) { source = null; found.hidden = true; if (fromSource) clearPic(); } });
 
-  const tabs = el('div', { class: 'ptabs', role: 'tablist', 'aria-label': 'Kind of change' });
-  const tab = (k, label) => {
-    const b = el('button', { type: 'button', role: 'tab', 'aria-selected': String(k === kind), text: label });
-    b.addEventListener('click', () => {
-      kind = k;
-      for (const x of tabs.children) x.setAttribute('aria-selected', String(x === b));
-      proofBox.hidden = k !== 'vamp';
-      if (k !== 'vamp' && fromSource) clearPic();
-      say(st, '');
-    });
-    return b;
-  };
-  tabs.append(tab('vamp', 'From a coin'), tab('custom', 'Your own'));
-  const node = el('div', {}, tabs, change, proofBox, field('Reason', reason, n));
+  const node = el('div', { class: 'pform' },
+    el('div', { class: 'pf-top' },
+      el('div', { class: 'pf-picwrap' }, tile, undo),
+      el('div', { class: 'pf-fields' }, field('New name', nm), field('New ticker', tk))),
+    el('p', { class: 'hint sub', text: 'Change one, two or all three. Whatever you leave stays as it is.' }),
+    line,
+    el('div', { class: 'pf-proof' }, field(el('span', {}, 'Coin it follows ', el('span', { class: 'optl', text: 'optional · the proof' })), ca), found),
+    field('Reason', reason, n));
   return {
     node, reason, st,
-    get kind() { return kind; }, get source() { return source; }, get file() { return file; }, get fromSource() { return fromSource && kind === 'vamp'; },
+    get kind() { return source ? 'vamp' : 'custom'; }, get source() { return source; }, get file() { return file; }, get fromSource() { return fromSource && !!source; },
     get name() { return nm.value.trim(); }, get symbol() { return tk.value.trim(); },
+    get caTyped() { return ca.value.trim(); },
   };
 }
 function checkForm(v) {
   const cur = C.coin || {};
   const nameNew = v.name && v.name !== cur.name, tickNew = v.symbol && v.symbol !== cur.symbol;
   if (!nameNew && !tickNew && !v.file && !v.fromSource) return 'Add a new name, ticker or picture.';
-  if (v.kind === 'vamp' && !v.source) return 'Paste the CA of the coin this change follows.';
+  if (v.caTyped && !v.source) return 'That coin CA didn’t load. Fix it or clear it.';
   if (v.reason.value.trim().length < 3) return 'Add a reason for the change.';
   return '';
 }
@@ -564,7 +568,7 @@ function renderStake(box) {
 
   box.replaceChildren(
     el('h2', { id: 'chH', text: 'Proposals' }),
-    el('p', { class: 'lede', text: `Anyone can propose a new name, ticker and picture for this coin: copy any Solana coin, or bring your own. It takes a reason and a ${dep} SOL deposit, and the dev has ${win} hours to approve or reject it. Approved or not decided in time, the deposit goes back. Rejected, it goes to the coin’s holders.` }),
+    el('p', { class: 'lede', text: `Anyone can propose a new name, ticker or picture for this coin, with a reason, and the CA of the coin it follows as proof if there is one. It takes a ${dep} SOL deposit, and the dev has ${win} hours to approve or reject it. Approved or not decided in time, the deposit goes back. Rejected, it goes to the coin’s holders.` }),
     el('div', { class: 'who' }, el('span', { class: 'dot amber' }), el('span', {}, el('b', { text: `${dep} SOL deposit` }), ', back unless the dev rejects it · the dev decides within ', el('b', { text: `${win} hours` }), isDev ? ' (that’s you)' : '')),
     ...(mine.length ? [el('ul', { class: 'props' }, ...mine.map(waiting))] : []),
     el('ul', { class: 'props' }, ...(live.length ? live.map(item) : [el('li', { class: 'empty', style: 'padding:22px 0' }, el('b', { text: 'No open proposals.' }), el('span', { text: 'Propose the next change below.' }))])),

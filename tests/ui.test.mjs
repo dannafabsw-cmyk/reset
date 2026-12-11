@@ -480,12 +480,11 @@ test('pages in a browser', { skip: !chromium && 'Playwright isn’t installed' }
       assert.match(await p.textContent('#statusL'), /Graduated/);
       assert.equal(await p.locator('#hist li').count(), 3);
       assert.match(await p.textContent('#change h2'), /Proposals/);            // every coin takes proposals
-      assert.equal(await p.locator('#change input:visible').count(), 5);       // name, ticker, picture, the coin CA as proof, the reason
-      assert.match(await p.textContent('#change'), /Coin CA \(the proof\)/);
-      await p.click('#change .ptabs button >> text=Your own');                 // or your own
-      assert.equal(await p.locator('#change input:visible').count(), 4);       // name, ticker, the picture and the reason, all but the reason optional
-      assert.match(await p.getAttribute('#change input[maxlength="10"]', 'placeholder'), /^Keep: /);
-      assert.match(await p.textContent('#change'), /Choose picture/);
+      assert.equal(await p.locator('#change .ptabs').count(), 0);                // one section
+      assert.match(await p.textContent('#change .pform'), /Coin it follows optional · the proof/);
+      assert.match(await p.textContent('#change .pf-line'), /nothing changes yet/);
+      await p.fill('#change input[maxlength="10"]', 'zz9');                      // the live line follows what's typed
+      assert.match(await p.textContent('#change .pf-line'), /→.*\$ZZ9/);
       assert.match(await p.textContent('#hist'), /Late is the bigger runner/);
     });
 

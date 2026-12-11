@@ -519,6 +519,36 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .prop .kind.go { background: var(--green); color: #03140C; }
 .prop.ready .bar > i { background: var(--green); }
 .prop .tag { display: inline-block; padding: 5px 9px; border: 1px solid var(--line2); border-radius: 4px; font: 400 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); white-space: nowrap; }
+/* the proposal form: picture tile beside name and ticker, a live "now → after" line, the proof, the reason */
+.pform { margin-top: 14px; }
+.pf-top { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 22px; align-items: start; }
+.pf-picwrap { position: relative; }
+.pf-pic { position: relative; display: block; width: 112px; height: 112px; border-radius: 10px; border: 1px dashed var(--line2); background: var(--card-s) center/cover no-repeat; cursor: pointer; overflow: hidden; transition: border-color .12s; }
+.pf-pic:hover, .pf-pic:focus-within { border-color: var(--ink2); }
+.pf-pic.is-new { border-style: solid; border-color: var(--amber); }
+.pf-pic-t { position: absolute; inset: auto 0 0 0; padding: 6px 0 7px; text-align: center; font: 400 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); background: linear-gradient(transparent, rgba(4, 20, 28, .85)); }
+.pf-pic.is-new .pf-pic-t { opacity: 0; }
+.pf-pic:hover .pf-pic-t { opacity: 1; }
+.pf-undo { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line2); background: var(--bg, #06222c); color: var(--ink); font-size: 15px; line-height: 1; cursor: pointer; }
+.pf-undo:hover { border-color: var(--ink); }
+.pf-fields .field { margin-bottom: 14px; }
+.pf-fields .field:last-child { margin-bottom: 0; }
+.pform > .hint.sub { margin: 12px 0 14px; }
+.pf-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 22px; border: 1px solid var(--line); border-radius: 8px; background: var(--tint); font-size: 14.5px; }
+.pf-line.idle .pf-id:last-child { color: var(--mut); }
+.pf-line.idle .pf-id:last-child .mini { opacity: .4; }
+.pf-id { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.pf-id > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-line .mini { width: 26px; height: 26px; flex: none; border-radius: 5px; background: var(--card-s) center/cover no-repeat; border: 1px solid var(--line); }
+.pf-arrow { color: var(--amber); font-family: var(--mono); }
+.pf-proof .field { margin-bottom: 10px; }
+.pf-found { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 8px; }
+.pf-found .mini { width: 34px; height: 34px; border-radius: 6px; background: var(--card-s) center/cover no-repeat; border: 1px solid var(--line); }
+.pf-found-t { display: flex; flex-direction: column; min-width: 0; }
+.pf-found-t b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-found-t span { font: 400 11.5px var(--mono); color: var(--mut); }
+.pf-proof + .field { margin-top: 2px; }
+@media (max-width: 520px) { .pf-top { grid-template-columns: 84px minmax(0, 1fr); gap: 16px; } .pf-pic { width: 84px; height: 84px; } }
 .picks { margin: -4px 0 18px; }
 .hint.sub { margin: 0 0 14px; }
 .picks .hint { margin: 0 0 8px; }
