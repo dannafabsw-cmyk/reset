@@ -21,13 +21,16 @@
    "reason": "sad",
    "by": "EikkR14bASr144XpnE6ZVBo1e7foRfbmXkm8svu5MbXq",
    "createdAt": 1796951187634,
-   "endsAt": 1796952387634,
-   "status": "unpaid",
+   "endsAt": 1797037595188,
+   "status": "open",
    "deposit": {
     "lamports": "10000000",
     "to": "GbDTGXxg7DrYZ1rr2ysQMNSshZQ7BDGCH4y6zaTsiEdz",
-    "state": "unpaid"
-   }
+    "state": "held",
+    "paySig": "5LA4UPtYphwWLfkPr5EedAnFWTafc8TmK46pW2U5reEyKpyd2yBcUurRELrKp4DZaexmTWTM5pqm8rCArqWkMb4b",
+    "paidAt": 1796951195188
+   },
+   "paidAt": 1796951195188
   }
  ]
 }
