@@ -1,6 +1,7 @@
 /* The ring. Behind every page: a dark room with a cold teal undertone, slow drifting haze, fine grain, and one big
    ring of light with a light sweeping round it, like a restart spinner (the same background as the intro video).
-   At the top of a page the ring is a horizon low on the screen. As you scroll it rises straight up the middle,
+   At the top of a page the ring is a horizon low on the screen: a planet's edge with a soft atmosphere and two
+   orbs of light drifting in the corners, which fade away as you scroll. As you scroll it rises straight up the middle,
    closing from a horizon into a whole ring, and by the footer it has drawn in to a power symbol (a gap at the top,
    lit amber) behind "reset the trenches." Scrolling gives the sweeping light a push. Specks of dust drift through
    it all, a few glowing, and the pointer turns the ring's light a little towards itself.
@@ -36,6 +37,7 @@ uniform float uGap;     // 0 a full ring, 1 a power symbol (gap at the top)
 uniform float uI;       // brightness
 uniform float uAmb;     // 0 teal, 1 amber
 uniform float uSpin;    // where the sweeping light is (radians, 0 at the top)
+uniform float uEcho;    // 1 at the top of the page: the planet's edge, its atmosphere and two light orbs; 0 once you scroll
 
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
@@ -66,6 +68,17 @@ void main() {
   float core = exp(-pow(dist / lw, 2.)), g1 = exp(-dist / 10.), g2 = exp(-dist / 70.), g3 = exp(-dist / 320.);
   col += rc * lit * (gap * (core * 1.25 + g1 * .42) + mix(.35, 1., gap) * g2 * .16) + rc * uI * g3 * .07;
   col += rc * uI * .05 * smoothstep(.2, .9, f) * exp(-dist / 260.);
+  // at the top of the page the ring is a planet's edge: the body below it a shade darker and a soft atmosphere
+  // glowing up off it, with two big soft orbs of light drifting in the corners, teal on the left, amber on the right
+  if (uEcho > 0.) {
+    float out_ = r - uR;
+    col *= 1. - uEcho * .28 * smoothstep(0., 60., -out_);
+    col += teal * uEcho * (.10 * exp(-max(out_, 0.) / 170.) * step(0., out_) + .05 * exp(-max(out_, 0.) / 520.));
+    vec2 o1 = view * vec2(.08 + .02 * sin(uT * .13), .38 + .03 * cos(uT * .11));
+    vec2 o2 = view * vec2(.92 + .02 * cos(uT * .12), .30 + .03 * sin(uT * .1));
+    float b1 = exp(-pow(length(px - o1) / (view.y * .26), 2.)), b2 = exp(-pow(length(px - o2) / (view.y * .22), 2.));
+    col += teal * uEcho * b1 * .34 + amber * uEcho * b2 * .26;
+  }
   // a camera, not an eye: vignette, tone and grain
   vec2 v = (px - view * .5) / (view * vec2(.6, .76)); col *= 1. - .38 * dot(v, v);
   col = 1. - exp(-col * 1.5);
@@ -90,7 +103,7 @@ function placeAt(p, W, H) {
   const L = Math.max(W, H), phone = W < 720;
   const e = ease(Math.min(1, Math.max(0, p)));
   const R = mix(1.05, .24, e) * L * (phone ? 1.3 : 1);
-  const top = mix(.80, .20, ease(Math.min(1, p * 1.15))) * H;          // where the ring's top edge sits
+  const top = mix(.84, .20, ease(Math.min(1, p * 1.15))) * H;          // where the ring's top edge sits
   const late = Math.min(1, Math.max(0, (p - .62) / .38));
   return { x: W / 2, y: top + R, r: R, gap: ease(late), i: mix(.80, .52, Math.sin(Math.min(1, p) * Math.PI)) + .28 * late, amb: mix(.22, .72, ease(late)) };
 }
@@ -114,7 +127,7 @@ function ring() {
   gl.enableVertexAttribArray(at);
   gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
   const U = {};
-  for (const k of ['uRes', 'uS', 'uT', 'uC', 'uR', 'uGap', 'uI', 'uAmb', 'uSpin']) U[k] = gl.getUniformLocation(prog, k);
+  for (const k of ['uRes', 'uS', 'uT', 'uC', 'uR', 'uGap', 'uI', 'uAmb', 'uSpin', 'uEcho']) U[k] = gl.getUniformLocation(prog, k);
   document.body.prepend(cv);
   document.documentElement.classList.add('gl');
 
@@ -149,6 +162,7 @@ function ring() {
     gl.uniform1f(U.uI, k.i);
     gl.uniform1f(U.uAmb, k.amb);
     gl.uniform1f(U.uSpin, t * .7 + 1.2 + turn + push);
+    gl.uniform1f(U.uEcho, Math.max(0, 1 - p * 3.5));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const frame = t => {
