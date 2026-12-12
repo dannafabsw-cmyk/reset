@@ -1,32 +1,22 @@
 /* The ring. Behind every page: a dark room with a cold teal undertone, slow drifting haze, fine grain, and one big
    ring of light with a light sweeping round it, like a restart spinner (the same background as the intro video).
-   At the top of a page the ring is a horizon low on the screen; as you scroll it rises and draws in, and by the
-   footer it is a power symbol (a gap at the top, lit amber) behind "reset the trenches." Specks of dust drift
-   through it all, a few glowing, and the pointer turns the ring's light a little towards itself.
+   At the top of a page the ring is a horizon low on the screen. As you scroll it rises straight up the middle,
+   closing from a horizon into a whole ring, and by the footer it has drawn in to a power symbol (a gap at the top,
+   lit amber) behind "reset the trenches." Scrolling gives the sweeping light a push. Specks of dust drift through
+   it all, a few glowing, and the pointer turns the ring's light a little towards itself.
    One WebGL canvas fixed behind the page draws the ring and the haze, a 2D canvas the dust. Both are made once and
    live on as you move between pages (js/nav.js). Decoration only: it reads nothing and sends nothing. With "reduce
    motion" on it holds still; without WebGL the page keeps its plain gradient.
-   The depth gauge is still here from the dive and works as before. */
-const FLOOR = 10935;                                        // Challenger Deep, in metres
-const ZONES = [[0, 'Sunlight zone'], [200, 'Twilight zone'], [1000, 'Midnight zone'], [4000, 'The abyss'], [6000, 'The trenches']];
+*/
 const still = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 const coarse = () => !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 
-/* scroll (0 at the top, 1 at the footer) to metres: slow near the surface, steep at the end, so the trenches are
-   the bottom of the page */
-export const depthAt = p => Math.round(FLOOR * Math.pow(Math.min(1, Math.max(0, p)), 2.6));
-export const zoneAt = m => ZONES.filter(([at]) => m >= at).pop()[1];
-
-let made = false, showGauge = () => {};
-export function dive(page) {
-  if (!document.body) return;
-  if (!made) {
-    made = true;
-    if (!ring()) document.documentElement.classList.add('no-gl');
-    dust();
-    showGauge = gauge();
-  }
-  showGauge(page === 'home' || page === 'how');
+let made = false;
+export function dive() {
+  if (!document.body || made) return;
+  made = true;
+  if (!ring()) document.documentElement.classList.add('no-gl');
+  dust();
 }
 
 /* ---------- the ring ---------- */
@@ -93,24 +83,16 @@ function shader(gl, type, src) {
 const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const mix = (a, b, x) => a + (b - a) * x;
 
-/* where the ring sits as you scroll: a horizon at the top of the page, rising and drawing in, then a power symbol
-   behind the footer. Each stop: scroll, centre x and y (share of the screen), radius (share of the larger side),
-   gap, brightness, amber. */
-const STOPS = [
-  [0,    .50, 1.58, 1.00, 0, .80, .22],
-  [.45,  .74, .62,  .30,  0, .50, .28],
-  [1,    .50, .52,  .25,  1, .90, .70],
-];
+/* where the ring sits as you scroll, always on the middle line of the screen. Its top edge climbs from low on the
+   screen to near the top while its radius shrinks, so the horizon closes into a whole ring and then draws in;
+   past the middle it lights up amber and opens the power symbol's gap. */
 function placeAt(p, W, H) {
-  let i = 0;
-  while (i < STOPS.length - 2 && p > STOPS[i + 1][0]) i++;
-  const a = STOPS[i], b = STOPS[i + 1], m = ease(Math.min(1, Math.max(0, (p - a[0]) / (b[0] - a[0]))));
   const L = Math.max(W, H), phone = W < 720;
-  const R = mix(a[3], b[3], m) * L * (phone ? 1.35 : 1);
-  // the first stop's centre sits below the screen so only the top of the ring shows, low down
-  let cy = mix(a[2], b[2], m) * H;
-  if (i === 0) cy = mix(H * .78 + R, b[2] * H, m);
-  return { x: mix(a[1], b[1], m) * W, y: cy, r: R, gap: mix(a[4], b[4], m), i: mix(a[5], b[5], m), amb: mix(a[6], b[6], m) };
+  const e = ease(Math.min(1, Math.max(0, p)));
+  const R = mix(1.05, .24, e) * L * (phone ? 1.3 : 1);
+  const top = mix(.80, .20, ease(Math.min(1, p * 1.15))) * H;          // where the ring's top edge sits
+  const late = Math.min(1, Math.max(0, (p - .62) / .38));
+  return { x: W / 2, y: top + R, r: R, gap: ease(late), i: mix(.80, .52, Math.sin(Math.min(1, p) * Math.PI)) + .28 * late, amb: mix(.22, .72, ease(late)) };
 }
 
 function ring() {
@@ -139,7 +121,7 @@ function ring() {
   const phone = coarse(), calm = still();
   // the haze is soft and needs few pixels, but the ring's line wants to stay sharp: a little under the screen's own
   const scale = phone ? Math.min(1, (window.devicePixelRatio || 1) * .6) : Math.min(1.25, (window.devicePixelRatio || 1) * .75);
-  let W = 0, H = 0, raf = 0, last = 0, lost = false, deep = 0, shown = false, aim = 0, turn = 0;
+  let W = 0, H = 0, raf = 0, last = 0, lost = false, deep = 0, shown = false, aim = 0, turn = 0, push = 0, lastScroll = window.scrollY;
   const now = () => (Date.now() / 1000) % 1800;            // the same light at the same moment on every page
   const size = () => {
     W = window.innerWidth; H = window.innerHeight;
@@ -154,6 +136,9 @@ function ring() {
     if (lost) return;
     const p = deep += (scrolled() - deep) * (calm ? 1 : .08);    // eased, so a jump glides
     turn += (aim - turn) * .04;
+    // scrolling gives the light a push that fades out
+    const dy = window.scrollY - lastScroll; lastScroll = window.scrollY;
+    if (!calm && Math.abs(dy) < innerHeight) push += dy * .0016;
     const k = placeAt(p, W, H), t = calm ? 200 : now();
     gl.uniform2f(U.uRes, cv.width, cv.height);
     gl.uniform1f(U.uS, cv.width / W);
@@ -163,7 +148,7 @@ function ring() {
     gl.uniform1f(U.uGap, k.gap);
     gl.uniform1f(U.uI, k.i);
     gl.uniform1f(U.uAmb, k.amb);
-    gl.uniform1f(U.uSpin, t * .7 + 1.2 + turn);
+    gl.uniform1f(U.uSpin, t * .7 + 1.2 + turn + push);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const frame = t => {
@@ -182,7 +167,7 @@ function ring() {
   window.addEventListener('pointermove', e => {
     const k = placeAt(deep, W, H);
     const a = Math.atan2(e.clientX - k.x, -(e.clientY - k.y));
-    aim = Math.sin(a - (now() * .7 + 1.2)) * .35;
+    aim = Math.sin(a - (now() * .7 + 1.2 + push)) * .35;
   }, { passive: true });
   raf = requestAnimationFrame(frame);
   return true;
@@ -259,50 +244,4 @@ function dust() {
   window.addEventListener('resize', () => { size(); if (!raf) draw(); });
   if (still()) { draw(); return; }
   raf = requestAnimationFrame(frame);
-}
-
-/* ---------- the depth gauge: made once, shown on the pages that dive ---------- */
-function gauge() {
-  const g = document.createElement('div');
-  g.className = 'gauge';
-  g.hidden = true;
-  g.setAttribute('aria-hidden', 'true');
-  g.innerHTML = '<i class="g-dot"></i><b class="g-m">0 m</b><span class="g-z">Sunlight zone</span><span class="g-bar"><i></i></span>';
-  document.body.append(g);
-  const m = g.querySelector('.g-m'), z = g.querySelector('.g-z'), bar = g.querySelector('.g-bar i');
-  const narrow = window.matchMedia ? matchMedia('(max-width: 820px)') : { matches: false };
-  let queued = false, idle = 0, on = false;
-  // on a phone the gauge shows while you scroll and fades when you stop, so it never sits on what you're reading;
-  // in the trenches it stays, resting above the footer
-  const wake = () => {
-    clearTimeout(idle);
-    g.classList.remove('idle');
-    if (narrow.matches) idle = setTimeout(() => { if (!g.classList.contains('deep')) g.classList.add('idle'); }, 1600);
-  };
-  const update = () => {
-    queued = false;
-    if (!on) return;
-    const max = document.documentElement.scrollHeight - window.innerHeight;
-    const p = max > 0 ? window.scrollY / max : 0;
-    const d = p > .995 ? FLOOR : depthAt(p);
-    m.textContent = `${d.toLocaleString('en-US')} m`;
-    z.textContent = zoneAt(d);
-    bar.style.transform = `scaleX(${Math.min(1, Math.max(0, p)).toFixed(4)})`;
-    g.classList.toggle('deep', d >= 6000);
-    // on the trench floor the gauge rests above the footer's links instead of covering them
-    const floor = document.querySelector('.foot-bar');
-    const top = floor ? floor.getBoundingClientRect().top : Infinity;
-    const lift = Math.max(0, window.innerHeight - (parseFloat(getComputedStyle(g).bottom) || 0) - top + 10);
-    g.style.transform = lift ? `translateY(${-Math.round(lift)}px)` : '';
-  };
-  const ask = () => { if (!queued) { queued = true; requestAnimationFrame(update); } };
-  window.addEventListener('scroll', () => { if (on) { ask(); wake(); } }, { passive: true });
-  window.addEventListener('resize', ask);
-  return show => {
-    on = show;
-    g.hidden = !show;
-    if (!show) return;
-    update();
-    if (narrow.matches && !g.classList.contains('deep')) g.classList.add('idle');
-  };
 }

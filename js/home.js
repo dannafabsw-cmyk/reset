@@ -1,28 +1,12 @@
-/* Home: the hero board, reset's own coin ($RESET), and the live table. */
+/* Home: reset's own coin ($RESET) and the live table. */
 import { $, PREVIEW, initPage, el, bg, siteConfig, loadCoins, enrichCoins, fmtUsd, fmtAmt, fmtFees, links, ago, navigate, stillHere, showImage, note, quietly } from './common.js';
-import { setFlap, mountFlaps } from './flap.js';
+import { mountFlaps } from './flap.js';
 import { mountSplits } from './split.js';
 
 initPage();
 const here = stillHere();
 mountFlaps($('main'));
 mountSplits();
-
-/* ---------- the hero board: one ticker flipping RESET → THE → META, on the same CA. Each new word sends a sonar
-   ping out across the scope behind it. ---------- */
-const board = $('#heroFlap');
-const pinger = $('.scope .ping');
-const ping = () => { if (!pinger) return; pinger.classList.remove('go'); void pinger.offsetWidth; pinger.classList.add('go'); };
-const WORDS = [['RESET', 1800], ['THE', 1300], ['META', 2600]];    // word, how long it stays up (ms)
-let w = 0;
-ping();
-(function next() {
-  setTimeout(() => {
-    if (!board.isConnected) return;                          // another page was swapped in
-    if (!document.hidden) { w = (w + 1) % WORDS.length; setFlap(board, WORDS[w][0], { min: 5 }); ping(); }
-    next();
-  }, WORDS[w][1]);
-})();
 
 /* ---------- $RESET: its picture, ticker and a Copy CA button, once its CA is set in the admin panel ---------- */
 const copy = $('#houseCopy');

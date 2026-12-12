@@ -58,7 +58,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 28px; }
 
-/* ---------- the ring: a dark room, drifting haze, a ring of light, dust, the depth gauge ---------- */
+/* ---------- the ring: a dark room, drifting haze, a ring of light, dust ---------- */
 /* the ring (js/sea.js draws it with WebGL): fixed behind the page, under the dust. Without WebGL the body's
    gradient above shows instead. */
 /* Until the ring's first frame is drawn, the screen shows the same dark room (fixed, like the canvas), so a page opens
@@ -70,21 +70,7 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -3; pointer-even
 .water.on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .water { transition: none; } }
 .snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
-/* the depth gauge (Home and How it works): metres and the zone you're in; the footer is the trench floor */
-.gauge { position: fixed; right: 18px; bottom: 18px; z-index: 25; will-change: transform; display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 10px;
-  padding: 9px 14px 10px; border-radius: 12px; background: rgba(4,18,22,.74); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid var(--line);
-  font: 400 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); pointer-events: none; }
-.gauge .g-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--light); box-shadow: 0 0 8px var(--light); }
-.gauge .g-m { min-width: 8.5ch; text-align: right; font-weight: 400; color: var(--ink); letter-spacing: .03em; text-transform: none; }
-.gauge .g-bar { grid-column: 1 / -1; height: 1px; margin-top: 8px; background: var(--line2); overflow: hidden; }
-.gauge .g-bar i { display: block; height: 100%; background: var(--light); transform-origin: 0 50%; transform: scaleX(0); }
-.gauge.deep .g-dot { background: var(--amber); box-shadow: 0 0 10px var(--amber); animation: lure 2.4s ease-in-out infinite; }
-.gauge.deep .g-z { color: var(--amber); }
-.gauge.deep .g-bar i { background: var(--amber); }
-@keyframes lure { 50% { opacity: .3; } }
-.gauge { transition: opacity .35s; }
-.gauge.idle { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .gauge.deep .g-dot { animation: none; } }
+
 
 /* mono labels, the spec-sheet voice */
 .lbl { font: 400 11.5px/1.35 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
@@ -186,8 +172,16 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .eyebrow { margin-top: 26px; }
 
 /* ---------- home hero ---------- */
-.hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 32px; align-items: center; padding: 48px 0 8px; }
-.hero h1 { font-size: clamp(54px, 8.6vw, 118px); }
+/* centred over the ring's horizon: it fills the first screen, everything sitting just above the glow */
+.hero { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: calc(100vh - 120px); min-height: calc(100svh - 120px); padding: 40px 0 14vh; }
+.hero > div { display: flex; flex-direction: column; align-items: center; }
+.hero .lbl.ink { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(150,222,228,.22); background: rgba(6,22,27,.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.hero h1 { margin-top: 26px; font-size: clamp(54px, 7.4vw, 118px); line-height: .98; letter-spacing: -.035em; white-space: nowrap;
+  background: linear-gradient(180deg, #FFFFFF 0%, #E3F0F1 55%, #9FC9CD 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 40px rgba(194,238,240,.18)); }
+.hero .sub { margin: 24px auto 0; font: 400 19px/1.6 var(--sans); color: var(--ink2); max-width: 40ch; letter-spacing: -.005em; }
+.hero .btns { justify-content: center; margin-top: 34px; }
+.hero .btns .btn { height: 48px; padding: 0 22px; }
+.hero .house { margin-top: 26px; }
 .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 28px; }
 .house { display: inline-flex; align-items: center; gap: 12px; margin-top: 22px; padding: 7px; border-radius: 12px; background: var(--card); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line2); max-width: 100%; }
 .house .coin-ico { width: 38px; height: 38px; border-radius: 8px; background: var(--tile) url(icon.svg) center/72% no-repeat; flex: none; overflow: hidden; }
@@ -200,31 +194,6 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .chip:hover { border-color: var(--ink2); background: var(--tint2); }
 .chip[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .chip svg { width: 13px; height: 13px; }
-.stage { position: relative; display: grid; place-items: center; aspect-ratio: 1 / 1; max-width: 470px; justify-self: end; width: 100%; }
-/* the scope: one ring, a tick every 30°, a sweep going round, a ping each time the board changes word, and a few blips */
-.scope { position: absolute; inset: 3%; border-radius: 50%; overflow: hidden; border: 1px solid var(--line2);
-  background:
-    radial-gradient(circle closest-side, transparent 0 calc(62% - 1px), rgba(150,222,228,.08) calc(62% - 1px) 62%, transparent 62%),
-    radial-gradient(circle closest-side, rgba(16,60,70,.5), rgba(5,24,29,.22) 80%, rgba(5,24,29,0)); }
-.scope .sweep { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(rgba(194,238,240,0) 0deg 280deg, rgba(194,238,240,.14) 356deg, rgba(194,238,240,.34) 360deg); animation: sweep 6s linear infinite; }
-.scope::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-  background: repeating-conic-gradient(rgba(194,238,240,.45) 0 .6deg, transparent .6deg 30deg);
-  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 15px), #000 calc(100% - 14px) calc(100% - 4px), transparent calc(100% - 3px)); mask: radial-gradient(closest-side, transparent calc(100% - 15px), #000 calc(100% - 14px) calc(100% - 4px), transparent calc(100% - 3px)); }
-@keyframes sweep { to { transform: rotate(1turn); } }
-.scope .ping { position: absolute; left: 50%; top: 50%; width: 100%; aspect-ratio: 1; border-radius: 50%; border: 1.5px solid var(--light); opacity: 0; transform: translate(-50%, -50%) scale(.32); }
-.scope .ping.go { animation: ping 2s cubic-bezier(.15, .6, .3, 1) forwards; }
-@keyframes ping { from { opacity: .75; transform: translate(-50%, -50%) scale(.32); } to { opacity: 0; transform: translate(-50%, -50%) scale(1.02); } }
-.scope .blip { position: absolute; left: var(--x); top: var(--y); width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 10px 2px rgba(242,169,0,.55); opacity: 0; animation: blip 6s linear var(--d) infinite; }
-@keyframes blip { 0% { opacity: 1; } 45% { opacity: .15; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .scope .sweep, .scope .ping { display: none; } .scope .blip { animation: none; opacity: .55; } }
-.stage .board { position: relative; z-index: 1; padding: 18px 20px 18px; background: rgba(2,11,14,.72); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); border: 1px solid var(--line2); border-radius: 16px;
-  box-shadow: 0 30px 70px -26px rgba(0,0,0,.9), 0 0 70px -24px rgba(194,238,240,.3); }
-.stage .board .lbl { color: var(--mut); display: flex; justify-content: space-between; margin-bottom: 12px; gap: 18px; }
-.stage .board .lbl b { color: var(--amber); font-weight: 400; }
-.stage .board .flap .t { background: #10232A; }
-.stage .board .tk-row { display: flex; align-items: center; gap: 8px; }
-.stage .board .dollar { font: 700 44px/1 "Flap", sans-serif; color: var(--amber); }
-.stage .board .from { margin-top: 12px; margin-bottom: 0; color: var(--mut); }
 .strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px; margin-top: 44px; padding-top: 18px; border-top: 1px solid var(--line); }
 .strip b { display: block; margin-top: 7px; font-weight: 500; font-size: 15px; }
 .strip b.red { color: var(--red); }
@@ -701,8 +670,7 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
   .facts li:nth-child(even) { border-left: 1px solid var(--line); }
   .facts li:nth-child(n+3) { border-top: 1px solid var(--line); }
   .faq > div { grid-template-columns: 1fr; gap: 6px; }
-  .hero { grid-template-columns: 1fr; }
-  .stage { justify-self: center; max-width: 340px; }
+  .hero h1 { white-space: normal; }
   .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pill nav a.opt { display: none; }
 }
@@ -739,7 +707,6 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
   .foot { padding-top: 104px; background-size: 100% 124px, auto; background-image: url(trench.svg), linear-gradient(transparent 0 104px, var(--abyss) 104px); }
   .foot-bar { padding-bottom: 28px; }
   .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .gauge { right: 10px; bottom: 10px; padding: 7px 11px 8px; column-gap: 8px; font-size: 10px; }
   .search { max-width: none; margin-left: 0; }
   .progress .foot-row { gap: 16px; }
   .split, .split-card .split { --d: 168px; grid-template-columns: 1fr; justify-items: center; gap: 18px; }
