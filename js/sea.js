@@ -1,7 +1,7 @@
 /* The ring. Behind every page: a dark room with a cold teal undertone, slow drifting haze, fine grain, and one big
    ring of light with a light sweeping round it, like a restart spinner (the same background as the intro video).
-   At the top of a page the ring is a horizon low on the screen: a planet's edge with a soft atmosphere and two
-   orbs of light drifting in the corners, which fade away as you scroll. As you scroll it rises straight up the middle,
+   At the top of a page the ring is a horizon low on the screen: a planet's edge with a soft atmosphere,
+   which fades away as you scroll. As you scroll it rises straight up the middle,
    closing from a horizon into a whole ring, and by the footer it has drawn in to a power symbol (a gap at the top,
    lit amber) behind "reset the trenches." Scrolling gives the sweeping light a push. Specks of dust drift through
    it all, a few glowing, and the pointer turns the ring's light a little towards itself.
@@ -37,7 +37,7 @@ uniform float uGap;     // 0 a full ring, 1 a power symbol (gap at the top)
 uniform float uI;       // brightness
 uniform float uAmb;     // 0 teal, 1 amber
 uniform float uSpin;    // where the sweeping light is (radians, 0 at the top)
-uniform float uEcho;    // 1 at the top of the page: the planet's edge, its atmosphere and two light orbs; 0 once you scroll
+uniform float uEcho;    // 1 at the top of the page: the planet's edge and its atmosphere; 0 once you scroll
 
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
@@ -69,15 +69,11 @@ void main() {
   col += rc * lit * (gap * (core * 1.25 + g1 * .42) + mix(.35, 1., gap) * g2 * .16) + rc * uI * g3 * .07;
   col += rc * uI * .05 * smoothstep(.2, .9, f) * exp(-dist / 260.);
   // at the top of the page the ring is a planet's edge: the body below it a shade darker and a soft atmosphere
-  // glowing up off it, with two big soft orbs of light drifting in the corners, teal on the left, amber on the right
+  // glowing up off it
   if (uEcho > 0.) {
     float out_ = r - uR;
     col *= 1. - uEcho * .28 * smoothstep(0., 60., -out_);
     col += teal * uEcho * (.10 * exp(-max(out_, 0.) / 170.) * step(0., out_) + .05 * exp(-max(out_, 0.) / 520.));
-    vec2 o1 = view * vec2(.08 + .02 * sin(uT * .13), .38 + .03 * cos(uT * .11));
-    vec2 o2 = view * vec2(.92 + .02 * cos(uT * .12), .30 + .03 * sin(uT * .1));
-    float b1 = exp(-pow(length(px - o1) / (view.y * .26), 2.)), b2 = exp(-pow(length(px - o2) / (view.y * .22), 2.));
-    col += teal * uEcho * b1 * .34 + amber * uEcho * b2 * .26;
   }
   // a camera, not an eye: vignette, tone and grain
   vec2 v = (px - view * .5) / (view * vec2(.6, .76)); col *= 1. - .38 * dot(v, v);
