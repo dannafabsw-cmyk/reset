@@ -1,12 +1,12 @@
-/* The dive. The site is the sea, drawn the way real water behaves: deep navy blue water under a calm ceiling of light
-   moving with the waves overhead, getting darker and bluer as you scroll and sink (water takes the red out of light
-   first), and at the bottom of every page the sea floor, with
-   the light the waves focus dancing over it, in front of the trench that is the footer ("reset the trenches.").
-   Marine snow drifts down through it all, a few specks glowing, and the pointer sends ripples through the water. On
-   Home and How it works a depth gauge counts the metres down to the trench.
-   One WebGL canvas fixed behind the page draws the water, a 2D canvas the snow. Both are made once and live on as you
-   move between pages (js/nav.js). Decoration only: it reads nothing and sends nothing. With "reduce motion" on it holds
-   still; without WebGL the page keeps its plain gradient. */
+/* The ring. Behind every page: a dark room with a cold teal undertone, slow drifting haze, fine grain, and one big
+   ring of light with a light sweeping round it, like a restart spinner (the same background as the intro video).
+   At the top of a page the ring is a horizon low on the screen; as you scroll it rises and draws in, and by the
+   footer it is a power symbol (a gap at the top, lit amber) behind "reset the trenches." Specks of dust drift
+   through it all, a few glowing, and the pointer turns the ring's light a little towards itself.
+   One WebGL canvas fixed behind the page draws the ring and the haze, a 2D canvas the dust. Both are made once and
+   live on as you move between pages (js/nav.js). Decoration only: it reads nothing and sends nothing. With "reduce
+   motion" on it holds still; without WebGL the page keeps its plain gradient.
+   The depth gauge is still here from the dive and works as before. */
 const FLOOR = 10935;                                        // Challenger Deep, in metres
 const ZONES = [[0, 'Sunlight zone'], [200, 'Twilight zone'], [1000, 'Midnight zone'], [4000, 'The abyss'], [6000, 'The trenches']];
 const still = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -22,15 +22,14 @@ export function dive(page) {
   if (!document.body) return;
   if (!made) {
     made = true;
-    if (!water()) document.documentElement.classList.add('no-gl');
-    snow();
+    if (!ring()) document.documentElement.classList.add('no-gl');
+    dust();
     showGauge = gauge();
   }
   showGauge(page === 'home' || page === 'how');
 }
 
-/* ---------- the water ---------- */
-const FLOOR_M = 16;                                         // how deep the sea floor is, in the scene's metres
+/* ---------- the ring ---------- */
 const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }';
 const FRAG = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -39,126 +38,82 @@ precision highp float;
 precision mediump float;
 #endif
 uniform vec2 uRes;      // canvas pixels
+uniform float uS;       // canvas pixels per CSS pixel
 uniform float uT;       // seconds
-uniform float uCamY;    // the camera's depth (m, negative)
-uniform float uPitch;   // looking up (+) or down (-), radians
-uniform float uYaw;
-uniform float uFloor;   // depth of the sea floor (m, positive)
-uniform float uQ;       // 1 desktop, 0 phone
-uniform vec4 uRip[4];   // pointer ripples: x, y (canvas pixels, y down), start time, strength
-
-const vec3 SUN = vec3(.28, .92, .27);                  // towards the sun, before refraction (normalised below)
-const vec3 ABS = vec3(.5, .11, .045);                 // how fast water swallows red, green, blue light, per metre
-const vec3 SCAT = vec3(.010, .052, .115);                 // the colour the water itself glows with, lit from above
+uniform vec2 uC;        // the ring's centre (CSS pixels, y down)
+uniform float uR;       // its radius (CSS pixels)
+uniform float uGap;     // 0 a full ring, 1 a power symbol (gap at the top)
+uniform float uI;       // brightness
+uniform float uAmb;     // 0 teal, 1 amber
+uniform float uSpin;    // where the sweeping light is (radians, 0 at the top)
 
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
-
-/* the surface: a few long swells and shorter chop, as a height field (m) and its slope */
-vec3 waves(vec2 p, float t) {
-  vec2 d1 = normalize(vec2(1., .3)), d2 = normalize(vec2(-.4, 1.)), d3 = normalize(vec2(.7, -.8)), d4 = normalize(vec2(-1., -.2));
-  float h = 0.; vec2 g = vec2(0.);
-  float k, a, ph;
-  k = .55; a = .14; ph = dot(d1, p) * k + t * .9;  h += a * sin(ph); g += a * k * cos(ph) * d1;
-  k = .9;  a = .08; ph = dot(d2, p) * k + t * 1.2; h += a * sin(ph); g += a * k * cos(ph) * d2;
-  k = 1.7; a = .035; ph = dot(d3, p) * k + t * 1.7; h += a * sin(ph); g += a * k * cos(ph) * d3;
-  k = 2.9; a = .018; ph = dot(d4, p) * k + t * 2.3; h += a * sin(ph); g += a * k * cos(ph) * d4;
-  // small chop from noise
-  vec2 q = p * 1.6 + vec2(t * .35, -t * .25);
-  float n0 = noise(q), nx = noise(q + vec2(.05, 0.)), nz = noise(q + vec2(0., .05));
-  g += vec2(nx - n0, nz - n0) / .05 * .06;
-  return vec3(h, g);
-}
-vec3 surfNormal(vec2 p, float t) { vec3 w = waves(p, t); return normalize(vec3(-w.y, 1., -w.z)); }
-
-/* light focused by the waves onto anything below: the folded, moving net of bright lines real caustics make
-   (the well-known "water caustic" loop). Repeats every 1 unit; about 0 to 1. */
-float caustic(vec2 uv, float t) {
-  vec2 p = mod(uv * 6.28318, 6.28318) - 250.;
-  vec2 i = p; float c = 1.;
-  for (int n = 0; n < 5; n++) {
-    float tt = t * (1. - 3.5 / float(n + 1));
-    i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
-    float sx = sin(i.x + tt), cy = cos(i.y + tt);
-    sx = abs(sx) < 1e-4 ? 1e-4 : sx; cy = abs(cy) < 1e-4 ? 1e-4 : cy;
-    c += 1. / length(vec2(p.x / (sx / .005), p.y / (cy / .005)));
-  }
-  c /= 5.; c = 1.17 - pow(c, 1.4);
-  return min(pow(abs(c), 8.), 1.2);
-}
+float fbm(vec2 p) { float a = .5, s = 0.; for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
 
 void main() {
-  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  // pointer ripples bend the view a little where they pass, like rings on glass
-  vec2 bend = vec2(0.);
-  for (int k = 0; k < 4; k++) {
-    vec4 r = uRip[k];
-    float age = uT - r.z;
-    if (r.w <= 0. || age < 0. || age > 3.) continue;
-    vec2 d = px - r.xy; float dist = length(d), front = age * 240. * uRes.y / 900.;
-    float e = (dist - front) / (40. * uRes.y / 900.);
-    bend += d / max(dist, 1.) * sin((dist - front) * .09 * 900. / uRes.y) * exp(-e * e) * exp(-age * 1.3) * r.w * 6. * uRes.y / 900.;
-  }
-  px += bend;
-  vec2 uv = (vec2(px.x, uRes.y - px.y) * 2. - uRes) / uRes.y;
-  float t = uT;
-  vec3 ro = vec3(0., uCamY, 0.);
-  float cp = cos(uPitch), sp = sin(uPitch), cy = cos(uYaw), sy = sin(uYaw);
-  vec3 fw = vec3(sy * cp, sp, cy * cp), rt = normalize(vec3(cy, 0., -sy)), up = cross(fw, rt);
-  vec3 rd = normalize(fw * 1.55 + rt * uv.x + up * uv.y);
-  vec3 sunUW = normalize(vec3(SUN.x, SUN.y * 1.8, SUN.z));     // sunlight underwater: refracted, steeper
-
-  // the water itself: lit from above, darker looking down and deeper
-  float depth = -uCamY;
-  vec3 fogc = SCAT * (.45 + .55 * smoothstep(-.6, .7, rd.y)) * exp(-ABS * max(depth - rd.y * 4., 0.) * .55);
-  fogc += vec3(.05, .16, .17) * pow(max(dot(rd, sunUW), 0.), 6.) * exp(-ABS * depth * .4);
-
-  float dist = 60.;
-  vec3 hit = vec3(0.);
-  vec3 col = fogc;
-  if (rd.y > 0.) {
-    // looking up: the underside of the surface, a calm ceiling of light moving with the waves (no bright window)
-    dist = (0. - uCamY) / rd.y;
-    vec3 P = ro + rd * dist;
-    float lens = caustic(P.xz * .3, t * .5 + 23.) + .5 * caustic(P.xz * .7 + .3, t * .7 + 7.);
-    vec3 surf = vec3(.35, .6, .78) * (.15 + .5 * lens) * smoothstep(.0, .5, rd.y);
-    col = mix(surf * exp(-ABS * dist), fogc, clamp(1. - exp(-dist * .085), 0., 1.));
-  } else {
-    // the sea floor: rippled sand under a net of moving light
-    float df = (-uFloor - uCamY) / rd.y;
-    if (df > 0. && df < 70.) {
-      dist = df;
-      vec3 P = ro + rd * df;
-      vec2 s = P.xz;
-      float n = noise(s * .35) * .6 + noise(s * 1.1) * .3;
-      float ph = s.y * 2.6 + s.x * .5 + n * 5.;
-      float face = .5 + .5 * cos(ph - .8);
-      vec3 sand = mix(vec3(.36, .36, .30), vec3(.74, .70, .58), .35 + .45 * face + .2 * noise(s * 9.));
-      vec2 sp2 = s + sunUW.xz / sunUW.y * uFloor;                  // where its light came through the surface
-      float c = caustic(sp2 * .16, t * .5 + 11.) * 1.3 + caustic(sp2 * .29 + .37, t * .62 + 41.) * .5;
-      float light = exp(-.04 * uFloor) * (.4 + 2.4 * c * exp(-df * .03));
-      vec3 lit = sand * light * exp(-ABS * uFloor * .55);
-      col = mix(lit * exp(-ABS * df), fogc, clamp(1. - exp(-df * .06), 0., 1.));
-    }
-  }
-
-  // a camera, not an eye: a gentle vignette, then tone and grain
-  col *= 1. - .22 * dot(uv * .5, uv * .5);
-  col = 1. - exp(-col * 1.25);
-  col = pow(col, vec3(1. / 2.2));
-  col += (hash(gl_FragCoord.xy + fract(t) * 91.) - .5) / 255.;
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uS;    // CSS pixels, y down
+  vec2 view = uRes / uS;
+  vec2 uv = px / view.y;
+  // the room: near-black with a cold teal undertone, a little lighter in the middle
+  vec3 col = mix(vec3(.006, .020, .025), vec3(.014, .050, .060), smoothstep(1.25, 0., length((px - view * vec2(.5, .44)) / (view * vec2(.78, .88)))));
+  // slow drifting haze
+  vec2 q = uv * 1.5 + vec2(uT * .025, -uT * .012);
+  float f = fbm(q + 1.3 * vec2(fbm(q * 1.6 + uT * .04), fbm(q * 1.6 - uT * .03 + 5.2)));
+  col += vec3(.020, .070, .080) * smoothstep(.25, .9, f) * 1.3;
+  // the ring: a thin bright line, its glow, and a light sweeping round it
+  vec2 d = px - uC;
+  float r = length(d), dist = abs(r - uR);
+  float ang = atan(d.x, -d.y);
+  float gap = mix(1., smoothstep(.13, .30, abs(ang)), uGap);
+  float sw1 = pow(.5 + .5 * cos(ang - uSpin), 7.);
+  float sw2 = pow(.5 + .5 * cos(ang + uSpin * .62 + 2.1), 12.);
+  float lit = (.28 + 1.5 * sw1 + .7 * sw2) * uI;
+  vec3 teal = vec3(.50, .90, .93), amber = vec3(1., .66, .10);
+  vec3 rc = mix(teal, amber, clamp(uAmb * (.55 + .9 * sw1), 0., 1.));
+  float lw = max(1.7, 1.1 / uS);                                     // keep the line crisp but never thinner than a pixel
+  float core = exp(-pow(dist / lw, 2.)), g1 = exp(-dist / 10.), g2 = exp(-dist / 70.), g3 = exp(-dist / 320.);
+  col += rc * lit * (gap * (core * 1.25 + g1 * .42) + mix(.35, 1., gap) * g2 * .16) + rc * uI * g3 * .07;
+  col += rc * uI * .05 * smoothstep(.2, .9, f) * exp(-dist / 260.);
+  // a camera, not an eye: vignette, tone and grain
+  vec2 v = (px - view * .5) / (view * vec2(.6, .76)); col *= 1. - .38 * dot(v, v);
+  col = 1. - exp(-col * 1.5);
+  col += (hash(gl_FragCoord.xy + fract(uT) * 91.7) - .5) * .028;
   gl_FragColor = vec4(col, 1.);
 }`;
 
 function shader(gl, type, src) {
   const s = gl.createShader(type);
   gl.shaderSource(s, src); gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.warn('reset: the water shader didn’t compile', gl.getShaderInfoLog(s)); return null; }
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.warn('reset: the ring shader didn’t compile', gl.getShaderInfoLog(s)); return null; }
   return s;
 }
 
-function water() {
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const mix = (a, b, x) => a + (b - a) * x;
+
+/* where the ring sits as you scroll: a horizon at the top of the page, rising and drawing in, then a power symbol
+   behind the footer. Each stop: scroll, centre x and y (share of the screen), radius (share of the larger side),
+   gap, brightness, amber. */
+const STOPS = [
+  [0,    .50, 1.58, 1.00, 0, .80, .22],
+  [.45,  .74, .62,  .30,  0, .50, .28],
+  [1,    .50, .52,  .25,  1, .90, .70],
+];
+function placeAt(p, W, H) {
+  let i = 0;
+  while (i < STOPS.length - 2 && p > STOPS[i + 1][0]) i++;
+  const a = STOPS[i], b = STOPS[i + 1], m = ease(Math.min(1, Math.max(0, (p - a[0]) / (b[0] - a[0]))));
+  const L = Math.max(W, H), phone = W < 720;
+  const R = mix(a[3], b[3], m) * L * (phone ? 1.35 : 1);
+  // the first stop's centre sits below the screen so only the top of the ring shows, low down
+  let cy = mix(a[2], b[2], m) * H;
+  if (i === 0) cy = mix(H * .78 + R, b[2] * H, m);
+  return { x: mix(a[1], b[1], m) * W, y: cy, r: R, gap: mix(a[4], b[4], m), i: mix(a[5], b[5], m), amb: mix(a[6], b[6], m) };
+}
+
+function ring() {
   const cv = document.createElement('canvas');
   cv.className = 'water';
   cv.setAttribute('aria-hidden', 'true');
@@ -177,16 +132,15 @@ function water() {
   gl.enableVertexAttribArray(at);
   gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
   const U = {};
-  for (const k of ['uRes', 'uT', 'uCamY', 'uPitch', 'uYaw', 'uFloor', 'uQ', 'uRip']) U[k] = gl.getUniformLocation(prog, k);
+  for (const k of ['uRes', 'uS', 'uT', 'uC', 'uR', 'uGap', 'uI', 'uAmb', 'uSpin']) U[k] = gl.getUniformLocation(prog, k);
   document.body.prepend(cv);
   document.documentElement.classList.add('gl');
 
   const phone = coarse(), calm = still();
-  const scale = phone ? .4 : .5;                            // soft water needs few pixels: drawn small, stretched
-  let W = 0, H = 0, raf = 0, last = 0, lost = false, deep = 0, yaw = 0, aim = 0, shown = false;
-  const rip = new Float32Array(16);
-  let ri = 0, lx = -1e4, ly = -1e4, lt = 0;
-  const now = () => (Date.now() / 1000) % 1800;            // the same water at the same moment on every page
+  // the haze is soft and needs few pixels, but the ring's line wants to stay sharp: a little under the screen's own
+  const scale = phone ? Math.min(1, (window.devicePixelRatio || 1) * .6) : Math.min(1.25, (window.devicePixelRatio || 1) * .75);
+  let W = 0, H = 0, raf = 0, last = 0, lost = false, deep = 0, shown = false, aim = 0, turn = 0;
+  const now = () => (Date.now() / 1000) % 1800;            // the same light at the same moment on every page
   const size = () => {
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.max(2, Math.round(W * scale)); cv.height = Math.max(2, Math.round(H * scale));
@@ -198,18 +152,18 @@ function water() {
   };
   const draw = () => {
     if (lost) return;
-    // the dive: from just under the surface looking up (top of the page) down to just over the sea floor looking
-    // down (the footer); eased, so a jump glides
-    const p = deep += (scrolled() - deep) * (calm ? 1 : .1);
-    yaw += (aim - yaw) * .05;
+    const p = deep += (scrolled() - deep) * (calm ? 1 : .08);    // eased, so a jump glides
+    turn += (aim - turn) * .04;
+    const k = placeAt(p, W, H), t = calm ? 200 : now();
     gl.uniform2f(U.uRes, cv.width, cv.height);
-    gl.uniform1f(U.uT, calm ? 200 : now());
-    gl.uniform1f(U.uCamY, -(2.8 + p * (FLOOR_M - 5.8)));
-    gl.uniform1f(U.uPitch, .22 - p * .54);
-    gl.uniform1f(U.uYaw, yaw);
-    gl.uniform1f(U.uFloor, FLOOR_M);
-    gl.uniform1f(U.uQ, phone ? 0 : 1);
-    gl.uniform4fv(U.uRip, rip);
+    gl.uniform1f(U.uS, cv.width / W);
+    gl.uniform1f(U.uT, t);
+    gl.uniform2f(U.uC, k.x, k.y);
+    gl.uniform1f(U.uR, k.r);
+    gl.uniform1f(U.uGap, k.gap);
+    gl.uniform1f(U.uI, k.i);
+    gl.uniform1f(U.uAmb, k.amb);
+    gl.uniform1f(U.uSpin, t * .7 + 1.2 + turn);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const frame = t => {
@@ -219,27 +173,23 @@ function water() {
     draw();
     if (!shown) { shown = true; cv.classList.add('on'); }    // fade in over the page's matching colours
   };
-  const ripple = (x, y, s) => { rip.set([x * scale, y * scale, now(), s], (ri++ % 4) * 4); };
   size();
   window.addEventListener('resize', () => { size(); if (calm) draw(); });
   document.addEventListener('reset:page', () => { if (calm) draw(); });
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); cv.remove(); document.documentElement.classList.replace('gl', 'no-gl'); });
   if (calm) { window.addEventListener('scroll', draw, { passive: true }); draw(); cv.classList.add('on'); return true; }
-  // the pointer stirs the water: a ripple every few steps it moves, a bigger one where it presses
+  // the pointer pulls the sweeping light a little towards itself
   window.addEventListener('pointermove', e => {
-    const t = performance.now(), dx = e.clientX - lx, dy = e.clientY - ly;
-    if (t - lt < 110 || dx * dx + dy * dy < 900) return;
-    aim = (e.clientX / innerWidth - .5) * .05;            // and turns the view a touch
-    lt = t; lx = e.clientX; ly = e.clientY;
-    ripple(e.clientX, e.clientY, Math.min(1, Math.sqrt(dx * dx + dy * dy) / 140) * .8);
+    const k = placeAt(deep, W, H);
+    const a = Math.atan2(e.clientX - k.x, -(e.clientY - k.y));
+    aim = Math.sin(a - (now() * .7 + 1.2)) * .35;
   }, { passive: true });
-  window.addEventListener('pointerdown', e => ripple(e.clientX, e.clientY, 1.2), { passive: true });
   raf = requestAnimationFrame(frame);
   return true;
 }
 
-/* ---------- marine snow: specks drifting down, nearer ones bigger, brighter and faster ---------- */
-function snow() {
+/* ---------- dust: specks drifting slowly, nearer ones bigger, brighter and faster ---------- */
+function dust() {
   const cv = document.createElement('canvas');
   cv.className = 'snow';
   cv.setAttribute('aria-hidden', 'true');
@@ -247,11 +197,11 @@ function snow() {
   if (!ctx) return;
   document.body.prepend(cv);
   let W = 0, H = 0, flakes = [], raf = 0, lastY = window.scrollY, last = 0;
-  /* one in twelve specks is a glowing plankton (one in sixty an amber one) that slowly brightens and dims */
+  /* one in ten specks glows teal (one in forty amber) and slowly brightens and dims */
   const make = () => {
     const z = Math.random(), k = Math.random();
-    return { x: Math.random() * W, y: Math.random() * H, z, r: .45 + z * 1.5, v: 4 + z * 15, a: .1 + z * .42, s: Math.random() * 6.3, w: .25 + Math.random() * .6,
-      glow: k < 1 / 60 ? 'amber' : k < 1 / 12 ? 'cyan' : null, ph: Math.random() * 6.3 };
+    return { x: Math.random() * W, y: Math.random() * H, z, r: .45 + z * 1.5, v: -(3 + z * 9), a: (.1 + z * .42) * .55, s: Math.random() * 6.3, w: .25 + Math.random() * .6,
+      glow: k < 1 / 40 ? 'amber' : k < 1 / 10 ? 'cyan' : null, ph: Math.random() * 6.3 };
   };
   const sprite = color => {                                  // a soft dot, drawn once and stamped
     const c = document.createElement('canvas'); c.width = c.height = 48;
@@ -266,7 +216,7 @@ function snow() {
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = Math.round(Math.min(140, (W * H) / 9500));
+    const n = Math.round(Math.min(130, (W * H) / 10000));
     while (flakes.length < n) flakes.push(make());
     flakes.length = n;
   };
@@ -290,12 +240,12 @@ function snow() {
   const frame = t => {
     const dt = last ? Math.min(.05, (t - last) / 1000) : 0;
     last = t;
-    let dy = window.scrollY - lastY;                       // going down the page, the snow rises past you
+    let dy = window.scrollY - lastY;                       // scrolling moves the nearer specks a little (parallax)
     lastY = window.scrollY;
-    if (Math.abs(dy) > H) dy = 0;                           // a new page starts at the top: no rush of snow
+    if (Math.abs(dy) > H) dy = 0;                           // a new page starts at the top: no rush of dust
     const span = H + 8;
     for (const f of flakes) {
-      f.y += f.v * dt - dy * (.12 + f.z * .45);
+      f.y += f.v * dt - dy * (.05 + f.z * .2);
       f.s += dt * f.w;
       if (f.y > H + 4 || f.y < -4) {                       // wrap round, keeping the spread even after a big jump
         f.y = ((((f.y + 4) % span) + span) % span) - 4;

@@ -44,9 +44,9 @@
 
 * { box-sizing: border-box; min-width: 0; }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 96px; background: var(--abyss); }
-/* the water gets darker the deeper you scroll */
+/* without WebGL: the ring's dark room as a plain gradient */
 body { position: relative; z-index: 0; display: flex; flex-direction: column; min-height: 100vh; margin: 0; color: var(--ink); font: 400 15px/1.55 var(--sans); font-variant-numeric: tabular-nums; overflow-x: clip;
-  background: linear-gradient(180deg, #0B3340 0, #092B36 560px, #061C22 1400px, #05161D 2700px, #030E13 4300px, var(--abyss) 100%); }
+  background: radial-gradient(120% 70% at 50% 0%, #0A2329 0, #06161B 55%, #03090B 100%) fixed, #03090B; }
 body > main { flex: 1 0 auto; }
 body > .wrap, body > .note-bar { width: 100%; }
 ::selection { background: var(--amber); color: #1A1300; }
@@ -58,13 +58,13 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 28px; }
 
-/* ---------- the dive: light from the surface, marine snow, the depth gauge ---------- */
-/* the water (js/sea.js draws it with WebGL): fixed behind the page, under the marine snow. Without WebGL the body's
+/* ---------- the ring: a dark room, drifting haze, a ring of light, dust, the depth gauge ---------- */
+/* the ring (js/sea.js draws it with WebGL): fixed behind the page, under the dust. Without WebGL the body's
    gradient above shows instead. */
-/* Until the water's first frame is drawn, the screen shows the same water in its first frame's colours (fixed, like the
-   canvas), so a page opens in the sea rather than a flat colour; the canvas fades in over it. */
+/* Until the ring's first frame is drawn, the screen shows the same dark room (fixed, like the canvas), so a page opens
+   in it rather than a flat colour; the canvas fades in over it. */
 body::before { content: ""; position: fixed; inset: 0; z-index: -3; pointer-events: none;
-  background: linear-gradient(180deg, #255E78 0%, #1F5873 18%, #184C69 34%, #153D5A 46%, #153854 58%, #13354F 74%, #0F2E47 100%); }
+  background: radial-gradient(80% 90% at 50% 44%, #0C2E35 0%, #071A1F 55%, #030A0C 100%); }
 .no-gl body::before { display: none; }
 .water { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; opacity: 0; transition: opacity .45s ease-out; }
 .water.on { opacity: 1; }
