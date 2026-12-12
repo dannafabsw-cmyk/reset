@@ -3,7 +3,8 @@
    At the top of a page the ring is a horizon low on the screen: a planet's edge with a soft atmosphere,
    which fades away as you scroll. As you scroll it rises straight up the middle,
    closing from a horizon into a whole ring, and by the footer it has drawn in to a power symbol (a gap at the top,
-   lit amber) behind "reset the trenches." Scrolling gives the sweeping light a push. Specks of dust drift through
+   lit amber) behind "reset the trenches." Stars twinkle behind it all, and every so often a meteor crosses on an amber
+   tail. Scrolling gives the sweeping light a push. Specks of dust drift through
    it all, a few glowing, and the pointer turns the ring's light a little towards itself.
    One WebGL canvas fixed behind the page draws the ring and the haze, a 2D canvas the dust. Both are made once and
    live on as you move between pages (js/nav.js). Decoration only: it reads nothing and sends nothing. With "reduce
@@ -37,6 +38,7 @@ uniform float uGap;     // 0 a full ring, 1 a power symbol (gap at the top)
 uniform float uI;       // brightness
 uniform float uAmb;     // 0 teal, 1 amber
 uniform float uSpin;    // where the sweeping light is (radians, 0 at the top)
+uniform float uMet;     // 1 shows the meteors, 0 holds them back (reduce motion)
 uniform float uEcho;    // 1 at the top of the page: the planet's edge and its atmosphere; 0 once you scroll
 
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -74,6 +76,32 @@ void main() {
     float out_ = r - uR;
     col *= 1. - uEcho * .28 * smoothstep(0., 60., -out_);
     col += teal * uEcho * (.10 * exp(-max(out_, 0.) / 170.) * step(0., out_) + .05 * exp(-max(out_, 0.) / 520.));
+  }
+  // stars, sharp and twinkling, and every so often a meteor crossing on an amber tail (built on Meteora);
+  // none on the planet below the horizon at the top of the page
+  float sky = mix(1., smoothstep(0., 30., r - uR), uEcho);
+  vec2 cell = floor(px / 26.), fr = fract(px / 26.);
+  float sh = hash(cell);
+  if (sh > .72) {
+    vec2 sp = vec2(hash(cell + 3.1), hash(cell + 7.7));
+    float dd = length((fr - sp) * 26.), b = (sh - .72) / .28;
+    col += vec3(.80, .95, 1.) * exp(-dd * dd / (.45 + b * .9)) * b * (.55 + .45 * sin(uT * (1. + b * 3.) + sh * 40.)) * .7 * sky;
+  }
+  for (int i = 0; i < 2; i++) {
+    float fi = float(i), per = 7.5 + fi * 3.7;
+    float cyc = uT / per + fi * .43, seed = floor(cyc) + fi * 17.;
+    float life = fract(cyc) * per / 1.7;                            // each one crosses in 1.7 seconds
+    if (life < 1. && uMet > .5) {
+      vec2 st = view * vec2(.30 + .85 * hash(vec2(seed, 1.)), -.04 + .30 * hash(vec2(seed, 2.)));
+      vec2 dir = normalize(vec2(-1., .42));
+      vec2 rel = px - (st + dir * life * view.x * .55);
+      float along = dot(rel, -dir), perp = abs(dot(rel, vec2(-dir.y, dir.x)));
+      float len = 260. + 140. * hash(vec2(seed, 3.));
+      float tail = step(0., along) * (1. - smoothstep(0., len, along));
+      float fade = sin(life * 3.14159);
+      col += mix(vec3(1.), amber, smoothstep(0., len * .7, along)) * exp(-perp * perp / 1.6) * tail * tail * fade * 1.1 * sky;
+      col += vec3(1., .95, .85) * exp(-dot(rel, rel) / 14.) * fade * 1.4 * sky;
+    }
   }
   // a camera, not an eye: vignette, tone and grain
   vec2 v = (px - view * .5) / (view * vec2(.6, .76)); col *= 1. - .38 * dot(v, v);
@@ -123,7 +151,7 @@ function ring() {
   gl.enableVertexAttribArray(at);
   gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
   const U = {};
-  for (const k of ['uRes', 'uS', 'uT', 'uC', 'uR', 'uGap', 'uI', 'uAmb', 'uSpin', 'uEcho']) U[k] = gl.getUniformLocation(prog, k);
+  for (const k of ['uRes', 'uS', 'uT', 'uC', 'uR', 'uGap', 'uI', 'uAmb', 'uSpin', 'uEcho', 'uMet']) U[k] = gl.getUniformLocation(prog, k);
   document.body.prepend(cv);
   document.documentElement.classList.add('gl');
 
@@ -159,6 +187,7 @@ function ring() {
     gl.uniform1f(U.uAmb, k.amb);
     gl.uniform1f(U.uSpin, t * .7 + 1.2 + turn + push);
     gl.uniform1f(U.uEcho, Math.max(0, 1 - p * 3.5));
+    gl.uniform1f(U.uMet, calm ? 0 : 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const frame = t => {
