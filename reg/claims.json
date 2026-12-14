@@ -42,9 +42,29 @@
   "BFi1YUcs4eE4fK7NiVhxpWRjzZo747yezwV6yYGR8swu": {
    "partnerClaimed": "2515",
    "yours": "2515"
+  },
+  "973GLMNg6CKkLSmBxmP1eADa4V5GPMFsNHG9FgQUrQFs": {
+   "partnerClaimed": "127579",
+   "yours": "127579"
   }
  },
  "log": [
+  {
+   "t": 1797261300353,
+   "mint": "973GLMNg6CKkLSmBxmP1eADa4V5GPMFsNHG9FgQUrQFs",
+   "symbol": "DASD",
+   "lamports": "127579",
+   "sig": "6rYJagSkn317XFNPnXEccgEs8tgXfhVehNcF8axUzANCXLifd6dGde2T5F8VP3CDrqj5oNapGdQK7ed44UhCxud",
+   "to": "HfJYUkH6eecDfmay9og8Z94rsZ6jku9oae8JxJhGqJbu",
+   "quote": {
+    "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "decimals": 6,
+    "symbol": "WIF",
+    "name": "dogwifhat",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://bafkreibk3covs5ltyqxa272uodhculbr6kea6betidfwy3ajsav2vjzyum.ipfs.nftstorage.link"
+   }
+  },
   {
    "t": 1797261297059,
    "mint": "BFi1YUcs4eE4fK7NiVhxpWRjzZo747yezwV6yYGR8swu",
