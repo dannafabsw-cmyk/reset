@@ -34,9 +34,29 @@
    "holderSigs": [
     "5FiWCnb8P6inBKQYj7REMLDrQmpaGVPhNxdfyyMzh4YKD4xRWEzb7SoUwgLaiNFJRQ5zffKEVT4weSXbBAqoty1P"
    ]
+  },
+  "BW6UQ4h5WaazQDcPM27J9G873jLwBfHgcgXrRsvFTqHr": {
+   "partnerClaimed": "5212",
+   "yours": "5212"
   }
  },
  "log": [
+  {
+   "t": 1797261293818,
+   "mint": "BW6UQ4h5WaazQDcPM27J9G873jLwBfHgcgXrRsvFTqHr",
+   "symbol": "BEES",
+   "lamports": "5212",
+   "sig": "2Zoy26R1UyHrc688oURkME3ogq1jEhECuPwDgKzSzb1dTE8cYCbRaoMnbufzDFEcaNeatfQKjQYHvBHeh3LWkbnc",
+   "to": "HfJYUkH6eecDfmay9og8Z94rsZ6jku9oae8JxJhGqJbu",
+   "quote": {
+    "mint": "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 8,
+    "symbol": "CRCLx",
+    "name": "Circle xStock",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/CRCLx.png"
+   }
+  },
   {
    "t": 1796804215480,
    "kind": "holdersToYou",
