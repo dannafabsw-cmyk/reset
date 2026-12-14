@@ -94,7 +94,17 @@
   @media (max-width: 560px) { .adm-hold .row { grid-template-columns: 1fr; } }
   .adm-log { list-style: none; margin: 14px 0 0; padding: 0; font: 400 13px/1.9 var(--mono); color: var(--ink2); }
   .adm-log a { color: var(--ink); }
-  #dash > section:first-child .sec-h { margin-top: 8px; }
+  /* the four tabs: one job each, so nothing is a long scroll away */
+  .adm-tabs { position: sticky; top: 92px; z-index: 5; display: flex; gap: 4px; width: max-content; max-width: 100%; overflow-x: auto; scrollbar-width: none; margin: 6px 0 34px; padding: 5px; border: 1px solid var(--line2); border-radius: 999px; background: rgba(4,19,24,.72); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  .adm-tabs::-webkit-scrollbar { display: none; }
+  .adm-tabs button { position: relative; flex: none; padding: 10px 18px; border: 0; border-radius: 999px; background: none; color: var(--ink2); font: 500 15px/1 var(--sans); cursor: pointer; transition: background .15s, color .15s; }
+  .adm-tabs button:hover { color: var(--ink); }
+  .adm-tabs button[aria-selected="true"] { background: var(--ink); color: #04131a; }
+  .adm-flag { position: absolute; top: 7px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+  .adm-flag.red { background: var(--red); }
+  .adm-panel > :first-child .sec-h, .adm-panel > section:first-child > .sec-h { margin-top: 0; }
+  .adm-cols.first { margin-top: 0; }
+  @media (max-width: 640px) { .adm-tabs { top: 70px; gap: 2px; } .adm-tabs button { padding: 9px 11px; font-size: 13.5px; } .adm-flag { top: 5px; right: 4px; } }
   .adm-coin .nm .tag { flex: none; overflow: visible; }
   @media (max-width: 760px) {
     .adm-cols { grid-template-columns: minmax(0, 1fr); }
@@ -127,7 +137,7 @@
   <section class="head">
     <div class="crumb lbl"><a href="index.html">reset</a><span>/</span><span>admin</span></div>
     <h1>Admin</h1>
-    <p class="sub">Setup, who can launch, $RESET’s CA and which coins show on Explore.</p>
+    <p class="sub">Fees and claims, coins, who can launch, and setup.</p>
   </section>
 
   <form class="panel adm-login" id="login" hidden>
@@ -137,141 +147,146 @@
   </form>
 
   <div id="dash" hidden>
-    <section aria-labelledby="h-setup">
-      <div class="sec-h"><h2 class="lbl ink" id="h-setup"><span class="sq green"></span>Setup</h2><span class="lbl" id="server"></span></div>
-      <ul class="adm-checks" id="checks"></ul>
-    </section>
-
-    <section aria-labelledby="h-wal">
-      <div class="sec-h"><h2 class="lbl ink" id="h-wal"><span class="sq green"></span>Wallets</h2></div>
-      <p class="adm-lede">Each wallet by its job. Private keys only ever go in Vercel or Railway (Settings → Variables), never here; this panel shows addresses only.</p>
-      <ul class="adm-checks adm-wal" id="wallets"></ul>
-      <form class="adm-inline" id="devForm">
-        <label class="field"><span class="lab">$RESET deployer <span class="optl">address only</span></span><input class="input" id="houseDev" spellcheck="false" autocomplete="off" placeholder="The wallet you’ll launch $RESET from"></label>
-        <button class="btn dark" type="submit">Save</button>
-      </form>
-      <p class="hint" id="devMsg" aria-live="polite"></p>
-    </section>
-
-    <section aria-labelledby="h-rpc">
-      <div class="sec-h"><h2 class="lbl ink" id="h-rpc"><span class="sq green"></span>RPC links</h2><span class="lbl" id="rpcCount"></span></div>
-      <p class="adm-lede">Your Helius keys. Every call goes to the first one that works; one that runs out of credits or gets rate limited is skipped for a while and the next takes over. Add spares as RPC_URL_2 to RPC_URL_9 in both Vercel and Railway, then redeploy both. Links show only their last 4 characters.</p>
-      <ul class="adm-checks" id="rpcs"></ul>
-    </section>
-
-    <div class="adm-cols">
-      <form class="panel" id="launches" aria-labelledby="h-launch">
-        <h3 class="lbl ink" id="h-launch">Who can launch</h3>
-        <div class="adm-opts" role="radiogroup" aria-labelledby="h-launch">
-          <label class="adm-opt"><input type="radio" name="who" value="open"> Everyone</label>
-          <label class="adm-opt"><input type="radio" name="who" value="list"> Only these wallets</label>
-        </div>
-        <label class="field"><span class="lab">Wallets <span class="optl">one per line</span></span><textarea class="area adm-area" id="allowed" rows="4" spellcheck="false" autocomplete="off"></textarea></label>
-        <p class="hint" id="launchFrom"></p>
-        <div class="adm-btns"><button class="btn dark" type="submit">Save</button></div>
-        <p class="hint" id="launchMsg" aria-live="polite"></p>
-      </form>
-
-      <form class="panel" id="house" aria-labelledby="h-house">
-        <h3 class="lbl ink" id="h-house">$RESET</h3>
-        <label class="field"><span class="lab">CA</span><input class="input" id="houseMint" spellcheck="false" autocomplete="off" placeholder="Paste it once $RESET is live"></label>
-        <p class="hint" id="houseFrom"></p>
-        <div class="adm-btns"><button class="btn dark" type="submit">Save</button><button class="btn line" type="button" id="houseClear">Clear</button></div>
-        <p class="hint" id="houseMsg" aria-live="polite"></p>
-        <div class="adm-house" id="houseFees" hidden>
-          <h4 class="lbl ink">Creator fees</h4>
-          <p class="hint" id="houseFeeTxt"></p>
-          <div class="adm-btns"><button class="btn dark" type="button" id="houseClaim" hidden>Claim</button></div>
-          <p class="hint" id="houseClaimMsg" aria-live="polite"></p>
-        </div>
-      </form>
-    </div>
-
-    <section aria-labelledby="h-pay">
-      <div class="sec-h"><h2 class="lbl ink" id="h-pay"><span class="sq green"></span>Holder payouts</h2><span class="lbl" id="payWhen"></span></div>
-      <p class="adm-lede">The holders’ 40% of every fee, paid in wrapped SOL every hour by the payout bot on Railway to each wallet holding $20 or more of the coin when it runs, once it’s owed $3. The dev and reset’s own wallets are left out.</p>
-      <form id="payMode">
-        <div class="adm-opts" role="radiogroup" aria-label="Holder payouts">
-          <label class="adm-opt"><input type="radio" name="pay" value="off"> Off</label>
-          <label class="adm-opt"><input type="radio" name="pay" value="test"> Test: work out each hour’s payouts and show them here, send nothing</label>
-          <label class="adm-opt"><input type="radio" name="pay" value="on"> On: claim the holders’ 40% and pay it out every hour</label>
-        </div>
-        <div class="adm-btns"><button class="btn dark" type="submit">Save</button></div>
-        <p class="hint" id="payMsg" aria-live="polite"></p>
-      </form>
-      <p class="adm-to" id="payWallet"></p>
-      <div id="payRows"></div>
-    </section>
-
-    <section aria-labelledby="h-bb">
-      <div class="sec-h"><h2 class="lbl ink" id="h-bb"><span class="sq"></span>$RESET buybacks</h2><span class="lbl" id="bbTotal"></span></div>
-      <p class="adm-lede">After you buy back $RESET and burn it, paste the transaction here: the buy and the burn, if they were two. reset reads the SOL spent and the $RESET burned from Solana, adds them to the burn bar, and lists them on the buybacks page with their transactions.</p>
-      <form class="panel" id="bbForm">
-        <label class="field"><span class="lab">Transactions <span class="optl">signatures or Solscan links, one per line</span></span><textarea class="area adm-area" id="bbSigs" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
-        <button class="btn dark" type="submit" id="bbAdd">Add buyback</button>
-        <p class="hint" id="bbMsg" aria-live="polite"></p>
-      </form>
-      <div id="bbRows"></div>
-    </section>
-
-    <section aria-labelledby="h-dep">
-      <div class="sec-h"><h2 class="lbl ink" id="h-dep"><span class="sq"></span>Proposal deposits</h2><span class="lbl" id="depTotal"></span></div>
-      <p class="adm-lede">Every proposal comes with a deposit, paid into the proposals wallet (above). It’s held there until the dev approves or rejects the proposal, or 24 hours pass, and then it goes back to the wallet that paid it by itself. Leave the held amount in that wallet.</p>
-      <form class="adm-inline" id="depForm">
-        <label class="field"><span class="lab">Deposit in SOL <span class="optl">new proposals</span></span><input class="input" id="depSol" type="number" min="0.001" max="1000" step="any" inputmode="decimal" autocomplete="off"></label>
-        <button class="btn dark" type="submit">Save</button>
-      </form>
-      <p class="hint" id="depSet" aria-live="polite"></p>
-      <div id="depRows"></div>
-      <p class="hint" id="depMsg" aria-live="polite"></p>
-    </section>
-
-    <section aria-labelledby="h-fees">
-      <div class="sec-h"><h2 class="lbl ink" id="h-fees"><span class="sq"></span>Buyback &amp; burn</h2><span class="lbl" id="feeTotal"></span></div>
-      <p class="adm-lede">Your 10% of every trade’s fee (9.6% exactly), plus reset’s side of any block0 tax. It builds up in each coin’s pool until you claim it here. The holders’ 40% isn’t part of your claim: the payout bot pays that out (Holder payouts, above), unless you take it with the box below.</p>
-      <p class="adm-to" id="feeTo"></p>
-      <div id="feeRows"></div>
-      <div class="adm-claim">
-        <button class="btn dark" id="claimBtn" type="button" disabled>Claim</button>
-        <p class="hint" id="claimMsg" aria-live="polite">Claims every coin with 0.0001 SOL or more for you, one transaction each, and keeps going until they’re all done. Each claim costs about 0.00001 SOL.</p>
-      </div>
-      <ul class="adm-runlog" id="claimRun"></ul>
-      <div class="adm-hold" id="holdBox" hidden>
-        <h3>Take the holders’ share</h3>
-        <p id="holdLede">For test coins, or coins whose holders you don’t mean to pay. Only while holder payouts are off. Whatever you take is written down as the holders’ money taken, so the bot never pays it twice.</p>
-        <div class="row">
-          <label class="field"><span class="lab">Coin</span><select class="input" id="holdCoin"></select></label>
-          <label class="field pct"><span class="lab">Percent</span><input class="input" id="holdPct" type="number" min="1" max="100" step="1" value="100" inputmode="numeric"></label>
-          <label class="field"><span class="lab">Send to <span class="optl">empty: your wallet (RESET_TREASURY)</span></span><input class="input" id="holdTo" spellcheck="false" autocomplete="off" placeholder="Any Solana wallet address"></label>
-        </div>
-        <p class="avail" id="holdAvail"></p>
-        <div class="chips" id="holdChips"><button type="button" data-p="25">25%</button><button type="button" data-p="50">50%</button><button type="button" data-p="75">75%</button><button type="button" data-p="100">100%</button></div>
+    <nav class="adm-tabs" role="tablist" aria-label="Admin sections">
+      <button type="button" role="tab" id="t-claims" aria-controls="p-claims" aria-selected="false" data-tab="claims">Fees &amp; claims<i class="adm-flag" id="f-claims" hidden></i></button>
+      <button type="button" role="tab" id="t-coins" aria-controls="p-coins" aria-selected="false" data-tab="coins">Coins<i class="adm-flag" id="f-coins" hidden></i></button>
+      <button type="button" role="tab" id="t-launch" aria-controls="p-launch" aria-selected="false" data-tab="launch">Launching<i class="adm-flag" id="f-launch" hidden></i></button>
+      <button type="button" role="tab" id="t-setup" aria-controls="p-setup" aria-selected="false" data-tab="setup">Setup<i class="adm-flag" id="f-setup" hidden></i></button>
+    </nav>
+    <div class="adm-panel" role="tabpanel" id="p-claims" aria-labelledby="t-claims" hidden>
+      <section aria-labelledby="h-fees">
+        <div class="sec-h"><h2 class="lbl ink" id="h-fees"><span class="sq"></span>Buyback &amp; burn</h2><span class="lbl" id="feeTotal"></span></div>
+        <p class="adm-lede">Your 10% of every trade’s fee (9.6% exactly), plus reset’s side of any block0 tax. It builds up in each coin’s pool until you claim it here. The holders’ 40% isn’t part of your claim: the payout bot pays that out (Holder payouts, below), unless you take it with the box below.</p>
+        <p class="adm-to" id="feeTo"></p>
+        <div id="feeRows"></div>
         <div class="adm-claim">
-          <button class="btn dark" id="holdAll" type="button">Claim from all coins</button>
-          <p class="hint" id="holdMsg" aria-live="polite"></p>
+          <button class="btn dark" id="claimBtn" type="button" disabled>Claim</button>
+          <p class="hint" id="claimMsg" aria-live="polite">Claims every coin with 0.0001 SOL or more for you, one transaction each, and keeps going until they’re all done. Each claim costs about 0.00001 SOL.</p>
         </div>
-        <ul class="adm-runlog" id="holdRun"></ul>
+        <ul class="adm-runlog" id="claimRun"></ul>
+        <div class="adm-hold" id="holdBox" hidden>
+          <h3>Take the holders’ share</h3>
+          <p id="holdLede">For test coins, or coins whose holders you don’t mean to pay. Only while holder payouts are off. Whatever you take is written down as the holders’ money taken, so the bot never pays it twice.</p>
+          <div class="row">
+            <label class="field"><span class="lab">Coin</span><select class="input" id="holdCoin"></select></label>
+            <label class="field pct"><span class="lab">Percent</span><input class="input" id="holdPct" type="number" min="1" max="100" step="1" value="100" inputmode="numeric"></label>
+            <label class="field"><span class="lab">Send to <span class="optl">empty: your wallet (RESET_TREASURY)</span></span><input class="input" id="holdTo" spellcheck="false" autocomplete="off" placeholder="Any Solana wallet address"></label>
+          </div>
+          <p class="avail" id="holdAvail"></p>
+          <div class="chips" id="holdChips"><button type="button" data-p="25">25%</button><button type="button" data-p="50">50%</button><button type="button" data-p="75">75%</button><button type="button" data-p="100">100%</button></div>
+          <div class="adm-claim">
+            <button class="btn dark" id="holdAll" type="button">Claim from all coins</button>
+            <p class="hint" id="holdMsg" aria-live="polite"></p>
+          </div>
+          <ul class="adm-runlog" id="holdRun"></ul>
+        </div>
+        <ul class="adm-log" id="claimLog"></ul>
+      </section>
+      <section aria-labelledby="h-pay">
+        <div class="sec-h"><h2 class="lbl ink" id="h-pay"><span class="sq green"></span>Holder payouts</h2><span class="lbl" id="payWhen"></span></div>
+        <p class="adm-lede">The holders’ 40% of every fee, paid in wrapped SOL every hour by the payout bot on Railway to each wallet holding $20 or more of the coin when it runs, once it’s owed $3. The dev and reset’s own wallets are left out.</p>
+        <form id="payMode">
+          <div class="adm-opts" role="radiogroup" aria-label="Holder payouts">
+            <label class="adm-opt"><input type="radio" name="pay" value="off"> Off</label>
+            <label class="adm-opt"><input type="radio" name="pay" value="test"> Test: work out each hour’s payouts and show them here, send nothing</label>
+            <label class="adm-opt"><input type="radio" name="pay" value="on"> On: claim the holders’ 40% and pay it out every hour</label>
+          </div>
+          <div class="adm-btns"><button class="btn dark" type="submit">Save</button></div>
+          <p class="hint" id="payMsg" aria-live="polite"></p>
+        </form>
+        <p class="adm-to" id="payWallet"></p>
+        <div id="payRows"></div>
+      </section>
+      <section aria-labelledby="h-bb">
+        <div class="sec-h"><h2 class="lbl ink" id="h-bb"><span class="sq"></span>$RESET buybacks</h2><span class="lbl" id="bbTotal"></span></div>
+        <p class="adm-lede">After you buy back $RESET and burn it, paste the transaction here: the buy and the burn, if they were two. reset reads the SOL spent and the $RESET burned from Solana, adds them to the burn bar, and lists them on the buybacks page with their transactions.</p>
+        <form class="panel" id="bbForm">
+          <label class="field"><span class="lab">Transactions <span class="optl">signatures or Solscan links, one per line</span></span><textarea class="area adm-area" id="bbSigs" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
+          <button class="btn dark" type="submit" id="bbAdd">Add buyback</button>
+          <p class="hint" id="bbMsg" aria-live="polite"></p>
+        </form>
+        <div id="bbRows"></div>
+      </section>
+    </div>
+    <div class="adm-panel" role="tabpanel" id="p-coins" aria-labelledby="t-coins" hidden>
+      <section aria-labelledby="h-coins">
+        <div class="sec-h"><h2 class="lbl ink" id="h-coins"><span class="sq"></span>Coins</h2><span class="lbl" id="coinCount"></span></div>
+        <div id="coins"></div>
+        <div class="empty" id="noCoins" hidden><b>No coins yet.</b><span>Coins launched on reset show up here.</span></div>
+      </section>
+      <section aria-labelledby="h-dep">
+        <div class="sec-h"><h2 class="lbl ink" id="h-dep"><span class="sq"></span>Proposal deposits</h2><span class="lbl" id="depTotal"></span></div>
+        <p class="adm-lede">Every proposal comes with a deposit, paid into the proposals wallet (Setup → Wallets). It’s held there until the dev approves or rejects the proposal, or 24 hours pass, and then it goes back to the wallet that paid it by itself. Leave the held amount in that wallet.</p>
+        <form class="adm-inline" id="depForm">
+          <label class="field"><span class="lab">Deposit in SOL <span class="optl">new proposals</span></span><input class="input" id="depSol" type="number" min="0.001" max="1000" step="any" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn dark" type="submit">Save</button>
+        </form>
+        <p class="hint" id="depSet" aria-live="polite"></p>
+        <div id="depRows"></div>
+        <p class="hint" id="depMsg" aria-live="polite"></p>
+      </section>
+    </div>
+    <div class="adm-panel" role="tabpanel" id="p-launch" aria-labelledby="t-launch" hidden>
+      <div class="adm-cols first">
+        <form class="panel" id="launches" aria-labelledby="h-launch">
+          <h3 class="lbl ink" id="h-launch">Who can launch</h3>
+          <div class="adm-opts" role="radiogroup" aria-labelledby="h-launch">
+            <label class="adm-opt"><input type="radio" name="who" value="open"> Everyone</label>
+            <label class="adm-opt"><input type="radio" name="who" value="list"> Only these wallets</label>
+          </div>
+          <label class="field"><span class="lab">Wallets <span class="optl">one per line</span></span><textarea class="area adm-area" id="allowed" rows="4" spellcheck="false" autocomplete="off"></textarea></label>
+          <p class="hint" id="launchFrom"></p>
+          <div class="adm-btns"><button class="btn dark" type="submit">Save</button></div>
+          <p class="hint" id="launchMsg" aria-live="polite"></p>
+        </form>
+
+        <form class="panel" id="house" aria-labelledby="h-house">
+          <h3 class="lbl ink" id="h-house">$RESET</h3>
+          <label class="field"><span class="lab">CA</span><input class="input" id="houseMint" spellcheck="false" autocomplete="off" placeholder="Paste it once $RESET is live"></label>
+          <p class="hint" id="houseFrom"></p>
+          <div class="adm-btns"><button class="btn dark" type="submit">Save</button><button class="btn line" type="button" id="houseClear">Clear</button></div>
+          <p class="hint" id="houseMsg" aria-live="polite"></p>
+          <div class="adm-house" id="houseFees" hidden>
+            <h4 class="lbl ink">Creator fees</h4>
+            <p class="hint" id="houseFeeTxt"></p>
+            <div class="adm-btns"><button class="btn dark" type="button" id="houseClaim" hidden>Claim</button></div>
+            <p class="hint" id="houseClaimMsg" aria-live="polite"></p>
+          </div>
+        </form>
       </div>
-      <ul class="adm-log" id="claimLog"></ul>
-    </section>
-
-    <section aria-labelledby="h-coins">
-      <div class="sec-h"><h2 class="lbl ink" id="h-coins"><span class="sq"></span>Coins</h2><span class="lbl" id="coinCount"></span></div>
-      <div id="coins"></div>
-      <div class="empty" id="noCoins" hidden><b>No coins yet.</b><span>Coins launched on reset show up here.</span></div>
-    </section>
-
-    <section aria-labelledby="h-reset">
-      <div class="sec-h"><h2 class="lbl ink" id="h-reset"><span class="sq red"></span>Start over</h2><span class="lbl" id="resetWhen"></span></div>
-      <form class="panel adm-danger" id="resetForm">
-        <p>Clears every coin from Explore and this panel, with their proposals, claim records, holder payout reports, buybacks, stats and launch configs. A copy is kept in backups/ on the meta branch. Your settings here stay.</p>
-        <p>Nothing on Solana changes: whatever is still in the pools or the wallets stays there, but this panel stops showing it. So first:</p>
-        <ul id="resetTodo"></ul>
-        <label class="field"><span class="lab">Type RESET to confirm</span><input class="input" id="resetWord" spellcheck="false" autocomplete="off" autocapitalize="characters"></label>
-        <div class="adm-btns"><button class="btn red" id="resetBtn" type="submit" disabled>Reset everything</button></div>
-        <p class="hint" id="resetMsg" aria-live="polite"></p>
-      </form>
-    </section>
+    </div>
+    <div class="adm-panel" role="tabpanel" id="p-setup" aria-labelledby="t-setup" hidden>
+      <section aria-labelledby="h-setup">
+        <div class="sec-h"><h2 class="lbl ink" id="h-setup"><span class="sq green"></span>Setup</h2><span class="lbl" id="server"></span></div>
+        <ul class="adm-checks" id="checks"></ul>
+      </section>
+      <section aria-labelledby="h-wal">
+        <div class="sec-h"><h2 class="lbl ink" id="h-wal"><span class="sq green"></span>Wallets</h2></div>
+        <p class="adm-lede">Each wallet by its job. Private keys only ever go in Vercel or Railway (Settings → Variables), never here; this panel shows addresses only.</p>
+        <ul class="adm-checks adm-wal" id="wallets"></ul>
+        <form class="adm-inline" id="devForm">
+          <label class="field"><span class="lab">$RESET deployer <span class="optl">address only</span></span><input class="input" id="houseDev" spellcheck="false" autocomplete="off" placeholder="The wallet you’ll launch $RESET from"></label>
+          <button class="btn dark" type="submit">Save</button>
+        </form>
+        <p class="hint" id="devMsg" aria-live="polite"></p>
+      </section>
+      <section aria-labelledby="h-rpc">
+        <div class="sec-h"><h2 class="lbl ink" id="h-rpc"><span class="sq green"></span>RPC links</h2><span class="lbl" id="rpcCount"></span></div>
+        <p class="adm-lede">Your Helius keys. Every call goes to the first one that works; one that runs out of credits or gets rate limited is skipped for a while and the next takes over. Add spares as RPC_URL_2 to RPC_URL_9 in both Vercel and Railway, then redeploy both. Links show only their last 4 characters.</p>
+        <ul class="adm-checks" id="rpcs"></ul>
+      </section>
+      <section aria-labelledby="h-reset">
+        <div class="sec-h"><h2 class="lbl ink" id="h-reset"><span class="sq red"></span>Start over</h2><span class="lbl" id="resetWhen"></span></div>
+        <form class="panel adm-danger" id="resetForm">
+          <p>Clears every coin from Explore and this panel, with their proposals, claim records, holder payout reports, buybacks, stats and launch configs. A copy is kept in backups/ on the meta branch. Your settings here stay.</p>
+          <p>Nothing on Solana changes: whatever is still in the pools or the wallets stays there, but this panel stops showing it. So first:</p>
+          <ul id="resetTodo"></ul>
+          <label class="field"><span class="lab">Type RESET to confirm</span><input class="input" id="resetWord" spellcheck="false" autocomplete="off" autocapitalize="characters"></label>
+          <div class="adm-btns"><button class="btn red" id="resetBtn" type="submit" disabled>Reset everything</button></div>
+          <p class="hint" id="resetMsg" aria-live="polite"></p>
+        </form>
+      </section>
+    </div>
   </div>
 </main>
 

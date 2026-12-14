@@ -38,9 +38,45 @@ function showLogin(ready = true, msg = '') {
 }
 
 /* ---------- the dashboard ---------- */
+/* ---------- the tabs: Fees & claims, Coins, Launching, Setup. The open one is kept in the address (#setup) so a
+   reload or a bookmark lands back on it. */
+const TABS = ['claims', 'coins', 'launch', 'setup'];
+function openTab(k, focus = false) {
+  if (!TABS.includes(k)) k = 'claims';
+  for (const t of TABS) {
+    const on = t === k, b = $(`#t-${t}`);
+    b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+    $(`#p-${t}`).hidden = !on;
+  }
+  if (focus) $(`#t-${k}`).focus();
+  try { history.replaceState(null, '', `#${k}`); } catch { /* fine without */ }
+}
+for (const t of TABS) $(`#t-${t}`).addEventListener('click', () => { openTab(t); if ($('.adm-tabs').getBoundingClientRect().top < 100) $('#dash').scrollIntoView({ block: 'start' }); });
+$('.adm-tabs').addEventListener('keydown', e => {
+  const i = TABS.findIndex(t => $(`#t-${t}`).getAttribute('aria-selected') === 'true');
+  const j = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : null;
+  if (j == null) return;
+  e.preventDefault(); openTab(TABS[(j + TABS.length) % TABS.length], true);
+});
+openTab(location.hash.slice(1));
+addEventListener('hashchange', () => openTab(location.hash.slice(1)));
+/* a dot on a tab that needs you: Setup when a check says Fix (red) or Check (amber); Fees & claims when there's
+   something of yours to claim */
+function flags(d) {
+  const st = (d.checks || []).map(c => c.state);
+  const f = $('#f-setup');
+  f.hidden = !st.some(x => x === 'bad' || x === 'warn');
+  f.classList.toggle('red', st.includes('bad'));
+  f.title = st.includes('bad') ? 'Something to fix' : 'Something to check';
+  const c = $('#f-claims');
+  c.hidden = !(d.fees && d.fees.claimable);
+  c.title = 'Fees to claim';
+}
+
 let lastData = null;
 function render(d) {
   lastData = d;
+  try { flags(d); } catch { /* a dot is only a hint */ }
   login.hidden = true; dash.hidden = false; out.hidden = false;
   note('');
 
@@ -297,7 +333,7 @@ function renderDeposits(dp) {
   const rows = $('#depRows');
   if (!dp || dp.error) {
     $('#depTotal').textContent = '';
-    rows.replaceChildren(el('p', { class: 'adm-to', text: dp ? dp.error : 'This shows once Server code and Storage above say Done.' }));
+    rows.replaceChildren(el('p', { class: 'adm-to', text: dp ? dp.error : 'This shows once Server code and Storage say Done (Setup tab).' }));
     return;
   }
   $('#depTotal').textContent = dp.count ? `${sol(dp.held)} held for ${dp.count === 1 ? 'one proposal' : `${dp.count} proposals`}` : 'Nothing held';
@@ -332,7 +368,7 @@ function renderFees(f) {
   const btn = $('#claimBtn'), rows = $('#feeRows');
   if (!f || f.error) {
     $('#feeTotal').textContent = '';
-    $('#feeTo').textContent = f ? f.error : 'This shows once Server code and Storage above say Done.';
+    $('#feeTo').textContent = f ? f.error : 'This shows once Server code and Storage say Done (Setup tab).';
     rows.replaceChildren(); $('#claimLog').replaceChildren();
     btn.disabled = true; btn.textContent = 'Claim';
     return;
