@@ -38,9 +38,29 @@
   "BW6UQ4h5WaazQDcPM27J9G873jLwBfHgcgXrRsvFTqHr": {
    "partnerClaimed": "5212",
    "yours": "5212"
+  },
+  "BFi1YUcs4eE4fK7NiVhxpWRjzZo747yezwV6yYGR8swu": {
+   "partnerClaimed": "2515",
+   "yours": "2515"
   }
  },
  "log": [
+  {
+   "t": 1797261297059,
+   "mint": "BFi1YUcs4eE4fK7NiVhxpWRjzZo747yezwV6yYGR8swu",
+   "symbol": "APOINT",
+   "lamports": "2515",
+   "sig": "3SuiENHYEkiMM3qzQ4esE3n6TumruTcqibXvf8FfkuYzsVrgxg7FTvWEXNEMMn2RvYtdFxSWePgQ5H4cSyFyBSdB",
+   "to": "HfJYUkH6eecDfmay9og8Z94rsZ6jku9oae8JxJhGqJbu",
+   "quote": {
+    "mint": "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 8,
+    "symbol": "SPCXx",
+    "name": "SpaceX xStock",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/SPCXx.png"
+   }
+  },
   {
    "t": 1797261293818,
    "mint": "BW6UQ4h5WaazQDcPM27J9G873jLwBfHgcgXrRsvFTqHr",
