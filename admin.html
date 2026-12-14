@@ -75,6 +75,20 @@
   .adm-fee .yours a { color: inherit; }
   .adm-claim { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 18px; }
   .adm-claim .hint { margin: 0; max-width: 60ch; }
+  .adm-hold { margin-top: 22px; padding: 18px 20px; border: 1px solid var(--line2); border-radius: 12px; background: rgba(2,11,14,.35); }
+  .adm-hold h3 { margin: 0 0 4px; font: 600 15px/1.3 var(--disp); }
+  .adm-hold > p { margin: 0 0 14px; color: var(--ink2); font-size: 14px; max-width: 70ch; }
+  .adm-hold .row { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; }
+  .adm-hold .field { margin-bottom: 0; }
+  .adm-hold .pct { position: relative; }
+  .adm-hold .pct input { padding-right: 30px; }
+  .adm-hold .pct::after { content: '%'; position: absolute; right: 12px; bottom: 12px; color: var(--mut); font: 400 13px var(--mono); }
+  .adm-hold .chips { display: flex; gap: 6px; margin-top: 8px; }
+  .adm-hold .chips button { padding: 4px 9px; border-radius: 6px; border: 1px solid var(--line2); background: none; color: var(--ink2); font: 400 11.5px var(--mono); cursor: pointer; }
+  .adm-hold .chips button:hover { color: var(--ink); border-color: var(--line); }
+  .adm-runlog { margin: 12px 0 0; padding: 0; list-style: none; font: 400 12.5px/1.6 var(--mono); color: var(--ink2); }
+  .adm-runlog .bad { color: var(--red); }
+  @media (max-width: 560px) { .adm-hold .row { grid-template-columns: 1fr; } }
   .adm-log { list-style: none; margin: 14px 0 0; padding: 0; font: 400 13px/1.9 var(--mono); color: var(--ink2); }
   .adm-log a { color: var(--ink); }
   #dash > section:first-child .sec-h { margin-top: 8px; }
@@ -211,12 +225,27 @@
 
     <section aria-labelledby="h-fees">
       <div class="sec-h"><h2 class="lbl ink" id="h-fees"><span class="sq"></span>Buyback &amp; burn</h2><span class="lbl" id="feeTotal"></span></div>
-      <p class="adm-lede">Your 10% of every trade’s fee (9.6% exactly), plus reset’s side of any block0 tax. It builds up in each coin’s pool until you claim it here. The holders’ 40% is never touched here: the payout bot pays that out (Holder payouts, above).</p>
+      <p class="adm-lede">Your 10% of every trade’s fee (9.6% exactly), plus reset’s side of any block0 tax. It builds up in each coin’s pool until you claim it here. The holders’ 40% isn’t part of your claim: the payout bot pays that out (Holder payouts, above), unless you take it with the box below.</p>
       <p class="adm-to" id="feeTo"></p>
       <div id="feeRows"></div>
       <div class="adm-claim">
         <button class="btn dark" id="claimBtn" type="button" disabled>Claim</button>
-        <p class="hint" id="claimMsg" aria-live="polite">Coins with less than 0.0001 SOL for you wait for a later claim: each claim costs about 0.00001 SOL. Up to 4 coins per press.</p>
+        <p class="hint" id="claimMsg" aria-live="polite">Claims every coin with 0.0001 SOL or more for you, one transaction each, and keeps going until they’re all done. Each claim costs about 0.00001 SOL.</p>
+      </div>
+      <ul class="adm-runlog" id="claimRun"></ul>
+      <div class="adm-hold" id="holdBox" hidden>
+        <h3>Take the holders’ share</h3>
+        <p id="holdLede">For test coins, or coins whose holders you don’t mean to pay. Only while holder payouts are off. Whatever you take is written down as the holders’ money taken, so the bot never pays it twice.</p>
+        <div class="row">
+          <label class="field pct"><span class="lab">Percent</span><input class="input" id="holdPct" type="number" min="1" max="100" step="1" value="100" inputmode="numeric"></label>
+          <label class="field"><span class="lab">Send to <span class="optl">empty: your wallet (RESET_TREASURY)</span></span><input class="input" id="holdTo" spellcheck="false" autocomplete="off" placeholder="Any Solana wallet address"></label>
+        </div>
+        <div class="chips" id="holdChips"><button type="button" data-p="25">25%</button><button type="button" data-p="50">50%</button><button type="button" data-p="75">75%</button><button type="button" data-p="100">100%</button></div>
+        <div class="adm-claim">
+          <button class="btn dark" id="holdAll" type="button">Claim from all coins</button>
+          <p class="hint" id="holdMsg" aria-live="polite">Or use Claim on one coin’s row above. Both use this percent and wallet.</p>
+        </div>
+        <ul class="adm-runlog" id="holdRun"></ul>
       </div>
       <ul class="adm-log" id="claimLog"></ul>
     </section>

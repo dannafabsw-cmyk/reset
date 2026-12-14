@@ -5,7 +5,8 @@
    POST /api/admin { action: 'launches', open, allowed }   who can launch: everyone, or only the listed wallets
    POST /api/admin { action: 'house', houseMint }          $RESET's CA ('' clears it)
    POST /api/admin { action: 'hide', mint, hidden }        hide a coin from Explore and the home page, or show it again
-   POST /api/admin { action: 'claim' }                     claim the owner's buyback & burn share from every pool, to RESET_TREASURY
+   POST /api/admin { action: 'claim', skip }               claim the owner's buyback & burn share from every pool, to RESET_TREASURY
+   POST /api/admin { action: 'claimHolders', mint?, pct, to, skip }  the holders' share (payouts off): pct of it, from one coin or all, to any wallet
    POST /api/admin { action: 'payouts', mode }             holder payouts (the bot on Railway): 'off', 'test' or 'on'
    POST /api/admin { action: 'buyback-add', sigs: [..] }  log a $RESET buyback: its transactions, read from Solana
    POST /api/admin { action: 'buyback-remove', id }        take one off the list
@@ -32,7 +33,7 @@ import { settle, findProp, closed, statusOf, stakeCoin } from './proposals.js';
 const COOKIE = 'reset_admin';
 const HOURS = 12;
 const MAX_TRIES = 10, TRY_WINDOW = 15 * 60_000;
-const CLAIMS_PER_RUN = 4, LOCK_MS = 2 * 60_000;           // a run stays well inside Vercel's 60 seconds
+const LOCK_MS = 2 * 60_000;
 const tries = new Map();                                    // where log-ins come from → { n, since } (per server instance)
 
 const sessionKey = () => crypto.createHash('sha256').update('reset admin session\n').update(String(process.env.ADMIN_PASSWORD || ''))
@@ -109,87 +110,103 @@ async function feesFor(S, coins) {
 /* SOL: at least MIN_CLAIM lamports. Another pairing token: anything at all (its own units can't be compared to SOL's) */
 const worthClaiming = r => BigInt(r.yours || 0) >= (r.quote ? 1n : BigInt(MIN_CLAIM));
 
-/* The holders' share of one coin, claimed into your wallet instead of paid out: for test coins, or coins whose holders
-   you don't mean to pay. Only while payouts are off (the bot claims that share itself when they're on). It's written
-   into the record as the holders' money taken, so the bot never counts it as still in the pool, and your own share
-   (Yours) stays what it was. */
-async function claimHolders(mint) {
-  const S = await solana(), a = S.authority();
-  if (!a) throw new HttpError(503, 'Add RESET_KEY in Vercel first.');
-  if ((await settings()).payouts === 'on') throw new HttpError(409, 'Payouts are on, so the bot is paying this share to holders. Turn payouts off first.');
-  const now = Date.now();
-  await update(CLAIMS, cur => {
-    const c = cur || {};
-    if (c.lock && now - c.lock.at < LOCK_MS) throw new HttpError(409, 'A claim is already running. Try again in a minute.');
-    return { ...c, lock: { at: now } };
-  }, 'Admin: holders’ share claim started');
-  try {
-    const { data: idx } = await readJson(INDEX);
-    const coin = ((idx && idx.coins) || []).find(c => c.mint === mint);
-    if (!coin || !coin.pool) throw new HttpError(404, 'That coin isn’t one of reset’s.');
-    const fees = await feesFor(S, [coin]);
-    const r = fees.coins[0];
-    if (!r || r.error) throw new HttpError(502, (r && r.error) || 'Couldn’t read that coin’s pool.');
-    const amount = BigInt(r.forHolders || 0);
-    if (amount <= 0n) throw new HttpError(400, 'There’s no holders’ share in that pool right now.');
-    const to = new S.L.w3.PublicKey(fees.to);
-    const { tx, lastValidBlockHeight } = await buildPartnerClaim(S.L, { conn: S.conn(), client: S.client(), authority: a.publicKey, treasury: to, pool: new S.L.w3.PublicKey(r.pool), baseMint: new S.L.w3.PublicKey(r.baseMint), lamports: amount, quote: r.quote || null });
-    tx.sign(a);
-    const sig = await S.sendAndConfirm(tx, lastValidBlockHeight);
-    await update(CLAIMS, cur => {
-      const c = cur || {}, coins = { ...(c.coins || {}) }, m = coins[r.mint] || {};
-      coins[r.mint] = { ...m, partnerClaimed: (BigInt(m.partnerClaimed || 0) + amount).toString(), holders: (BigInt(m.holders || 0) + amount).toString(), holderSigs: [sig, ...(m.holderSigs || [])].slice(0, 200) };
-      return { ...c, coins, log: [{ t: Date.now(), kind: 'holdersToYou', mint: r.mint, symbol: r.symbol, lamports: amount.toString(), sig, to: fees.to, ...(r.quote ? { quote: r.quote } : {}) }, ...(c.log || [])].slice(0, 200) };
-    }, `Admin: claimed $${r.symbol}'s holders' share (${amount}) to the owner`);
-    return { mint: r.mint, symbol: r.symbol, lamports: amount.toString(), sig, ...(r.quote ? { quote: r.quote } : {}) };
-  } finally {
-    await update(CLAIMS, cur => ({ ...(cur || {}), lock: { at: 0 } }), 'Admin: claim finished').catch(() => {});
+/* ---------- claims: your share, and the holders' share taken by hand ----------
+   One runner for both. Each coin is its own transaction, written to the record as soon as it lands. A run starts new
+   coins only in its first 15 seconds (each one may take up to 30 to confirm), so it always ends inside Vercel's 60;
+   the page calls again until nothing is left. A coin that fails is reported with the reason and skipped by the page
+   for the rest of that press, so one bad pool never stops the others. */
+const START_WINDOW = 15_000, CONFIRM_MS = 30_000;
+
+/* a failed claim, said plainly: never "something went wrong", never an RPC link (it can hold your API key) */
+async function claimError(S, a, e) {
+  if (e instanceof HttpError) return e.message;
+  const logs = [].concat(e.logs || e.transactionLogs || []).map(String);
+  const text = `${e.message || e}\n${logs.join('\n')}`;
+  if (/insufficient (funds|lamports)|no record of a prior credit|InsufficientFunds/i.test(text)) {
+    let bal = null;
+    try { bal = await S.conn().getBalance(a.publicKey, 'confirmed'); } catch { /* unknown */ }
+    return `reset’s wallet (RESET_KEY, ${a.publicKey.toBase58().slice(0, 4)}…) is short on SOL${bal != null ? ` (it has ${(bal / 1e9).toFixed(5)})` : ''}. It pays each claim’s network fee and, for coins paired with another token, opening the receiving wallet’s account for it (about 0.002 SOL). Put about 0.02 SOL in it.`;
   }
+  const said = logs.filter(l => /Error|failed/i.test(l) && !/consumed \d+ of/.test(l)).pop();
+  const msg = (said || String(e.message || e)).replace(/https?:\/\/\S+/g, 'the RPC').replace(/^Program log: /, '').trim();
+  return msg.length > 260 ? msg.slice(0, 257) + '…' : msg;
 }
 
-/* one claim run: up to CLAIMS_PER_RUN coins, each its own transaction, each written to the record as soon as it lands */
-async function claimAll() {
-  const S = await solana(), a = S.authority();
-  if (!a) throw new HttpError(503, 'Add RESET_KEY in Vercel first.');
+async function lockClaims(label) {
   const now = Date.now();
   await update(CLAIMS, cur => {
     const c = cur || {};
     if (c.lock && now - c.lock.at < LOCK_MS) throw new HttpError(409, 'A claim is already running. Try again in a minute.');
     return { ...c, lock: { at: now } };
-  }, 'Admin: claim started');
-  const done = [];
-  let error = '';
+  }, `Admin: ${label} started`);
+}
+const unlockClaims = () => update(CLAIMS, cur => ({ ...(cur || {}), lock: { at: 0 } }), 'Admin: claim finished').catch(() => {});
+
+/* kind 'yours': your buyback & burn share, to RESET_TREASURY.
+   kind 'holders': the holders' share, only while payouts are off: pct of it (1–100) from each coin, to `to` (any wallet;
+   RESET_TREASURY when empty). What's taken is written down as the holders' money, so the bot never counts it as still
+   in the pool, and the rest stays theirs. only: one coin's mint, or every coin. skip: mints the page already saw fail. */
+async function runClaims({ kind, only = '', skip = [], pct = 100, to = '' }) {
+  const t0 = Date.now();
+  const S = await solana(), a = S.authority();
+  if (!a) throw new HttpError(503, 'Add RESET_KEY in Vercel first.');
+  const holders = kind === 'holders';
+  if (holders) {
+    if ((await settings()).payouts === 'on') throw new HttpError(409, 'Payouts are on, so the bot is paying the holders’ share. Turn payouts off first.');
+    pct = Math.floor(Number(pct));
+    if (!(pct >= 1 && pct <= 100)) throw new HttpError(400, 'The percent has to be a whole number from 1 to 100.');
+    if (to && !isAddress(to)) throw new HttpError(400, 'That wallet address isn’t valid.');
+  }
+  const skipSet = new Set((Array.isArray(skip) ? skip : []).map(String));
+  await lockClaims(holders ? 'holders’ share claim' : 'claim');
+  const done = [], failed = [];
+  let left = 0, stop = false;
   try {
     const { data: idx } = await readJson(INDEX);
-    const fees = await feesFor(S, (idx && idx.coins) || []);
-    const todo = fees.coins.filter(worthClaiming).slice(0, CLAIMS_PER_RUN);
-    if (!todo.length) throw new HttpError(400, 'Nothing to claim yet: no coin has 0.0001 SOL or more for you.');
-    const to = new S.L.w3.PublicKey(fees.to);
-    if (fees.toWallet) {
-      const bal = await S.conn().getBalance(to, 'confirmed');
+    let coins = (idx && idx.coins) || [];
+    if (only) { coins = coins.filter(c => c.mint === only); if (!coins.length || !coins[0].pool) throw new HttpError(404, 'That coin isn’t one of reset’s.'); }
+    const fees = await feesFor(S, coins);
+    if (only && fees.coins[0] && fees.coins[0].error) throw new HttpError(502, `Couldn’t read $${fees.coins[0].symbol}’s pool: ${fees.coins[0].error}`);
+    const amountOf = r => (holders ? BigInt(r.forHolders || 0) * BigInt(pct) / 100n : BigInt(r.yours || 0));
+    const todo = fees.coins.filter(r => !r.error && !skipSet.has(r.mint) && (holders ? amountOf(r) > 0n : worthClaiming(r)));
+    if (!todo.length) return { done, failed, left: 0, nothing: true };
+    const dest = new S.L.w3.PublicKey(holders && to ? to : fees.to);
+    if (!dest.equals(a.publicKey)) {
+      // Solana won't send an empty wallet less than 0.00089 SOL
+      const bal = await S.conn().getBalance(dest, 'confirmed');
       const sols = todo.filter(r => !r.quote);
-      const smallest = sols.length ? sols.reduce((m, r) => (BigInt(r.yours) < m ? BigInt(r.yours) : m), BigInt(sols[0].yours)) : null;
-      if (bal === 0 && smallest != null && smallest < 890_880n) throw new HttpError(400, 'Your wallet (RESET_TREASURY) is empty, and Solana won’t send an empty wallet less than 0.00089 SOL. Put a little SOL in it first.');
+      if (bal === 0 && sols.length && sols.every(r => amountOf(r) < 890_880n))
+        throw new HttpError(400, `${holders && to ? 'That wallet' : 'Your wallet (RESET_TREASURY)'} is empty, and Solana won’t send an empty wallet less than 0.00089 SOL. Put a little SOL in it first.`);
     }
-    for (const r of todo) {
-      const lamports = BigInt(r.yours);
-      const { tx, lastValidBlockHeight } = await buildPartnerClaim(S.L, { conn: S.conn(), client: S.client(), authority: a.publicKey, treasury: to, pool: new S.L.w3.PublicKey(r.pool), baseMint: new S.L.w3.PublicKey(r.baseMint), lamports, quote: r.quote || null });
-      tx.sign(a);
-      const sig = await S.sendAndConfirm(tx, lastValidBlockHeight);
-      done.push({ mint: r.mint, symbol: r.symbol, lamports: lamports.toString(), sig, ...(r.quote ? { quote: r.quote } : {}) });
-      await update(CLAIMS, cur => {
-        const c = cur || {}, coins = { ...(c.coins || {}) }, m = coins[r.mint] || {};
-        coins[r.mint] = { ...m, partnerClaimed: (BigInt(m.partnerClaimed || 0) + lamports).toString(), yours: (BigInt(m.yours || 0) + lamports).toString() };
-        return { ...c, coins, log: [{ t: Date.now(), mint: r.mint, symbol: r.symbol, lamports: lamports.toString(), sig, to: fees.to, ...(r.quote ? { quote: r.quote } : {}) }, ...(c.log || [])].slice(0, 200) };
-      }, `Admin: claimed ${lamports} lamports of $${r.symbol}'s buyback & burn share`);
+    let i = 0;
+    for (; i < todo.length && Date.now() - t0 < START_WINDOW; i++) {
+      const r = todo[i], amount = amountOf(r);
+      try {
+        const { tx, lastValidBlockHeight } = await buildPartnerClaim(S.L, { conn: S.conn(), client: S.client(), authority: a.publicKey, treasury: dest, pool: new S.L.w3.PublicKey(r.pool), baseMint: new S.L.w3.PublicKey(r.baseMint), lamports: amount, quote: r.quote || null });
+        tx.sign(a);
+        const sig = await S.sendAndConfirm(tx, lastValidBlockHeight, CONFIRM_MS);
+        const q = r.quote ? { quote: r.quote } : {};
+        done.push({ mint: r.mint, symbol: r.symbol, lamports: amount.toString(), sig, to: dest.toBase58(), ...q });
+        await update(CLAIMS, cur => {
+          const c = cur || {}, cs = { ...(c.coins || {}) }, m = cs[r.mint] || {};
+          cs[r.mint] = holders
+            ? { ...m, partnerClaimed: (BigInt(m.partnerClaimed || 0) + amount).toString(), holders: (BigInt(m.holders || 0) + amount).toString(), holderSigs: [sig, ...(m.holderSigs || [])].slice(0, 200) }
+            : { ...m, partnerClaimed: (BigInt(m.partnerClaimed || 0) + amount).toString(), yours: (BigInt(m.yours || 0) + amount).toString() };
+          const entry = { t: Date.now(), mint: r.mint, symbol: r.symbol, lamports: amount.toString(), sig, to: dest.toBase58(), ...q, ...(holders ? { kind: 'holdersToYou', pct } : {}) };
+          return { ...c, coins: cs, log: [entry, ...(c.log || [])].slice(0, 200) };
+        }, holders ? `Admin: claimed ${pct}% of $${r.symbol}'s holders' share (${amount}) to ${dest.toBase58()}` : `Admin: claimed ${amount} of $${r.symbol}'s buyback & burn share`);
+      } catch (e) {
+        const why = await claimError(S, a, e);
+        const maybe = e instanceof HttpError && /still confirming|expired/.test(e.message);
+        failed.push({ mint: r.mint, symbol: r.symbol, error: maybe ? `${why} It may still land: check the wallet before claiming $${r.symbol} again.` : why });
+        if (/short on SOL/.test(why)) { i++; stop = true; break; }           // every other coin would fail the same way
+      }
     }
-  } catch (e) {
-    if (!done.length) throw e;
-    error = e.message || 'A claim failed.';                 // some went through: say which, and what stopped the rest
+    left = todo.length - i;
   } finally {
-    await update(CLAIMS, cur => ({ ...(cur || {}), lock: { at: 0 } }), 'Admin: claim finished').catch(() => {});
+    await unlockClaims();
   }
-  return { done, error };
+  return { done, failed, left, stop };
 }
 
 /* Start over (for testing): every coin, proposal, claim record, payout report, buyback, stat and launch config goes,
@@ -461,12 +478,14 @@ export default route(async (req, res) => {
     const r = await resetAll();
     return send(res, 200, { ...(await overview()), reset: r });
   } else if (b.action === 'claimHolders') {
-    if (!isAddress(String(b.mint || ''))) throw new HttpError(400, 'That coin address isn’t valid.');
-    const r = await claimHolders(String(b.mint));
-    return send(res, 200, { ...(await overview()), claimedHolders: r });
+    // one coin (mint) or every coin; pct of the holders' share; to: any wallet ('' = RESET_TREASURY)
+    const mint = String(b.mint || '');
+    if (mint && !isAddress(mint)) throw new HttpError(400, 'That coin address isn’t valid.');
+    const r = await runClaims({ kind: 'holders', only: mint, skip: b.skip, pct: b.pct == null ? 100 : b.pct, to: String(b.to || '').trim() });
+    return send(res, 200, { ...(await overview()), run: r });
   } else if (b.action === 'claim') {
-    const r = await claimAll();
-    return send(res, 200, { ...(await overview()), claimed: r.done, claimError: r.error });
+    const r = await runClaims({ kind: 'yours', skip: b.skip });
+    return send(res, 200, { ...(await overview()), run: r });
   } else throw new HttpError(400, 'Unknown action.');
 
   return send(res, 200, await overview());
