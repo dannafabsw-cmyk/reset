@@ -5,7 +5,8 @@ import { $, $$, PREVIEW, initPage, el, bg, api, loadCoins, enrichCoins, fmtUsd, 
 
 initPage();
 const here = stillHere();
-let all = [], tab = 'trending', pairPick = '', ready = false;
+let all = [], tab = 'trending', pairPick = '', ready = false, page = 0;
+const PER = 9;                                              // coins per page: three rows of three
 const FINAL = 60;                                           // "final stretch": 60% or more of the curve filled
 const isGrad = c => !!c.migrated || (c.curvePct || 0) >= 100;
 const pairOf = c => (c.quote && c.quote.symbol) || 'SOL';   // what the coin trades against
@@ -49,7 +50,10 @@ function render() {
   const T = TABS[tab];
   const pr = pairPick;
   const list = all.filter(c => T.pick(c) && (!pr || pairOf(c) === pr) && (!q || [c.name, c.symbol, c.mint].some(v => String(v || '').toLowerCase().includes(q)))).sort(T.sort);
-  $('#coins').replaceChildren(...list.map(card));
+  const pages = Math.max(1, Math.ceil(list.length / PER));
+  page = Math.min(page, pages - 1);
+  $('#coins').replaceChildren(...list.slice(page * PER, page * PER + PER).map(card));
+  pager(pages, list.length);
   $('#count').textContent = all.length ? `${list.length} coin${list.length === 1 ? '' : 's'}` : '';
   const empty = $('#empty');
   empty.hidden = list.length > 0;
@@ -57,7 +61,33 @@ function render() {
   empty.replaceChildren(el('b', { text: b }), el('span', { text: s }));
 }
 
-$('#q').addEventListener('input', render);
+/* the arrows under the board: previous, the page numbers (with … when there are many), next */
+function pager(pages, n) {
+  const box = $('#pager');
+  box.hidden = pages < 2;
+  if (pages < 2) return box.replaceChildren();
+  const go = p => { page = p; render(); const g = $('#coins'); if (g.getBoundingClientRect().top < 0) g.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  const arrow = (dir, label, to, off) => {
+    const b = el('button', { type: 'button', class: `pg-arrow ${dir}`, 'aria-label': label, disabled: off ? '' : null });
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${dir === 'prev' ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    if (!off) b.addEventListener('click', () => go(to));
+    return b;
+  };
+  // which numbers to show: the first, the last, and the ones around this page
+  const want = new Set([0, pages - 1, page - 1, page, page + 1].filter(p => p >= 0 && p < pages));
+  const nums = [];
+  let last = -1;
+  for (const p of [...want].sort((a, b) => a - b)) {
+    if (p - last > 1) nums.push(el('span', { class: 'pg-gap', text: '…' }));
+    const b = el('button', { type: 'button', class: 'pg-n', text: String(p + 1), 'aria-label': `Page ${p + 1}`, 'aria-current': p === page ? 'page' : null });
+    if (p !== page) b.addEventListener('click', () => go(p));
+    nums.push(b); last = p;
+  }
+  box.replaceChildren(arrow('prev', 'Previous page', page - 1, page === 0), el('span', { class: 'pg-nums' }, ...nums), arrow('next', 'Next page', page + 1, page === pages - 1),
+    el('span', { class: 'lbl pg-of', text: `${page * PER + 1}–${Math.min(n, page * PER + PER)} of ${n}` }));
+}
+
+$('#q').addEventListener('input', () => { page = 0; render(); });
 /* the pairing menu: SOL first, then every other pairing the coins use, with how many coins each */
 const dd = { btn: $('#pairSel'), menu: $('#pairMenu') };
 function openPairs(open) {
@@ -74,7 +104,7 @@ function pairMenu() {
   const names = [...n.keys()].sort((a, b) => (b === 'SOL') - (a === 'SOL') || n.get(b) - n.get(a) || a.localeCompare(b));
   const item = (v, label, count) => {
     const b = el('button', { type: 'button', role: 'option', 'aria-selected': String(v === pairPick) }, el('span', { text: label }), el('small', { text: String(count) }));
-    b.addEventListener('click', () => { pairPick = v; dd.btn.value = v; $('#pairSelT').textContent = v ? `${v} pairs` : 'All pairings'; pairMenu(); openPairs(false); render(); });
+    b.addEventListener('click', () => { pairPick = v; dd.btn.value = v; $('#pairSelT').textContent = v ? `${v} pairs` : 'All pairings'; pairMenu(); openPairs(false); page = 0; render(); });
     return el('li', {}, b);
   };
   dd.menu.replaceChildren(item('', 'All pairings', all.length), ...names.map(k => item(k, k, n.get(k))));
@@ -82,7 +112,7 @@ function pairMenu() {
 for (const b of $$('.tabs [role=tab]')) b.addEventListener('click', () => {
   tab = b.dataset.tab;
   for (const x of $$('.tabs [role=tab]')) x.setAttribute('aria-selected', String(x === b));
-  render();
+  page = 0; render();
 });
 
 /* each coin's all-time high (from its price history): at most 4 seconds, so a slow answer never holds the board */

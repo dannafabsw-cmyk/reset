@@ -127,6 +127,8 @@ async function claimError(S, a, e) {
     try { bal = await S.conn().getBalance(a.publicKey, 'confirmed'); } catch { /* unknown */ }
     return `reset’s wallet (RESET_KEY, ${a.publicKey.toBase58().slice(0, 4)}…) is short on SOL${bal != null ? ` (it has ${(bal / 1e9).toFixed(5)})` : ''}. It pays each claim’s network fee and, for coins paired with another token, opening the receiving wallet’s account for it (about 0.002 SOL). Put about 0.02 SOL in it.`;
   }
+  // Meteora's bonding curve, error 6053 (Unauthorized): the pool's fees belong to another partner wallet
+  if (/custom program error: 0x17a5\b/i.test(text)) return `This pool’s fees can only be claimed by the wallet that was reset’s key when the coin launched, and that isn’t RESET_KEY now (${a.publicKey.toBase58().slice(0, 4)}…). Claim it with that wallet, or leave it.`;
   const said = logs.filter(l => /Error|failed/i.test(l) && !/consumed \d+ of/.test(l)).pop();
   const msg = (said || String(e.message || e)).replace(/https?:\/\/\S+/g, 'the RPC').replace(/^Program log: /, '').trim();
   return msg.length > 260 ? msg.slice(0, 257) + '…' : msg;

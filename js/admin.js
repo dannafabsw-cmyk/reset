@@ -347,17 +347,19 @@ function renderFees(f) {
     ...f.coins.map(r => el('div', { class: 'adm-fee' },
       el('b', { text: `$${r.symbol || '?'}` }),
       el('span', { class: 'pool', text: r.error ? '—' : amt(r.inPool, r.quote) }),
-      el('span', { class: 'hold' }, r.error ? '—' : amt(r.forHolders, r.quote), !r.error && BigInt(r.forHolders || 0) > 0n && !(lastData && lastData.payouts && lastData.payouts.mode === 'on') ? holdersBtn(r) : null),
+      el('span', { class: 'hold' }, r.error ? '—' : amt(r.forHolders, r.quote)),
       el('span', { class: 'yours', text: r.error || amt(r.yours, r.quote) }))));
-  btn.disabled = !f.claimable;
+  const busy = !!btn.dataset.busy;
+  if (!busy) btn.disabled = !f.claimable;
   const anyHold = f.coins.some(r => !r.error && BigInt(r.forHolders || 0) > 0n);
   $('#holdBox').hidden = !anyHold;
+  holdCoins(f.coins.filter(r => !r.error && BigInt(r.forHolders || 0) > 0n));
   const payOn = !!(lastData && lastData.payouts && lastData.payouts.mode === 'on');
-  $('#holdAll').disabled = payOn;
+  if (!$('#holdAll').dataset.busy) $('#holdAll').disabled = payOn;
   if (payOn) say($('#holdMsg'), 'Holder payouts are on, so the bot is paying this share. Turn payouts off to take it.');
   const now = f.coins.reduce((a, r) => (!r.quote && BigInt(r.yours || 0) >= BigInt(f.min) ? a + BigInt(r.yours) : a), 0n);   // what this press takes, in SOL
   const others = f.coins.filter(r => r.quote && BigInt(r.yours || 0) > 0n).length;            // plus coins paired with other tokens
-  btn.textContent = !f.claimable ? 'Nothing to claim yet' : now > 0n ? `Claim ${sol(now.toString())}${others ? ` + ${others} other token${others === 1 ? '' : 's'}` : ''}` : `Claim from ${others} coin${others === 1 ? '' : 's'}`;
+  if (!busy) btn.textContent = !f.claimable ? 'Nothing to claim yet' : now > 0n ? `Claim ${sol(now.toString())}${others ? ` + ${others} other token${others === 1 ? '' : 's'}` : ''}` : `Claim from ${others} coin${others === 1 ? '' : 's'}`;
   $('#claimLog').replaceChildren(...(f.log || []).map(x => el('li', {},
     `${new Date(x.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · $${x.symbol} · ${amt(x.lamports, x.quote)}${x.kind === 'holdersToYou' ? ' (holders’ share)' : ''} · `,
     el('a', { href: links.tx(x.sig), target: '_blank', rel: 'noopener', text: 'transaction' }))));
@@ -373,7 +375,7 @@ const fmtDone = list => {
 };
 async function claimLoop(body, { btn, msg, log, busy }) {
   const was = btn.textContent, skip = [], done = [], failed = [];
-  btn.disabled = true; btn.textContent = busy;
+  btn.disabled = true; btn.textContent = busy; btn.dataset.busy = '1';
   log.replaceChildren();
   say(msg, 'Claiming, one transaction per coin…');
   try {
@@ -395,51 +397,59 @@ async function claimLoop(body, { btn, msg, log, busy }) {
     if (e.status === 401) return showLogin(true, e.message);
     say(msg, done.length ? `Claimed ${fmtDone(done)} from ${done.length} coin${done.length === 1 ? '' : 's'}, then: ${e.message}` : e.message, true);
   } finally {
-    btn.disabled = false; btn.textContent = was;
+    delete btn.dataset.busy; btn.disabled = false; btn.textContent = was;
   }
 }
 
-/* the holders' share: the percent and wallet from the box, checked here before anything is sent */
+/* the holders' share: which coin (or all), the percent and the wallet from the box, checked here before anything is sent */
+let holdRows = [], holdArmed = false;
 function holdOpts() {
   const pct = Math.floor(Number($('#holdPct').value));
   if (!(pct >= 1 && pct <= 100)) throw new Error('The percent has to be a whole number from 1 to 100.');
   const to = $('#holdTo').value.trim();
   if (to && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(to)) throw new Error('That wallet address isn’t valid.');
-  return { pct, to };
+  const mint = $('#holdCoin').value;
+  return { pct, to, ...(mint ? { mint } : {}) };
 }
-const holdWhere = o => `${o.pct}% of`, holdDest = o => (o.to ? `${o.to.slice(0, 4)}…${o.to.slice(-4)}` : 'your wallet');
-for (const c of document.querySelectorAll('#holdChips button')) c.addEventListener('click', () => { $('#holdPct').value = c.dataset.p; });
-
-/* one coin's row: a second click confirms */
-function holdersBtn(r) {
-  const b = el('button', { class: 'btn sm hb', type: 'button', text: 'Claim' });
-  let armed = false;
-  b.addEventListener('click', async () => {
-    const msg = $('#holdMsg');
-    let o; try { o = holdOpts(); } catch (e) { say(msg, e.message, true); $('#holdBox').scrollIntoView({ block: 'nearest' }); return; }
-    if (!armed) {
-      armed = true; b.textContent = 'Sure? Click again';
-      say($('#claimMsg'), `This sends ${holdWhere(o)} $${r.symbol}’s holders’ share (${amt((BigInt(r.forHolders) * BigInt(o.pct) / 100n).toString(), r.quote)}) to ${holdDest(o)}, so those holders won’t get it.`);
-      return;
-    }
-    armed = false;
-    await claimLoop({ action: 'claimHolders', mint: r.mint, ...o }, { btn: b, msg: $('#claimMsg'), log: $('#claimRun'), busy: 'Claiming…' });
-  });
-  return b;
+const holdDest = o => (o.to ? `${o.to.slice(0, 4)}…${o.to.slice(-4)}` : 'your wallet');
+const holdRow = () => holdRows.find(r => r.mint === $('#holdCoin').value) || null;
+const pctOf = (r, pct) => amt((BigInt(r.forHolders) * BigInt(pct) / 100n).toString(), r.quote);
+/* the button and the line under the inputs say what this press takes */
+function holdShow() {
+  const r = holdRow();
+  let pct = Math.floor(Number($('#holdPct').value));
+  if (!(pct >= 1 && pct <= 100)) pct = 0;
+  holdArmed = false;
+  if (!$('#holdAll').dataset.busy) $('#holdAll').textContent = r ? `Claim from $${r.symbol}` : 'Claim from all coins';
+  $('#holdAvail').textContent = r
+    ? `$${r.symbol} holds ${amt(r.forHolders, r.quote)} for holders${pct ? `. ${pct}% is ${pctOf(r, pct)}.` : '.'}`
+    : `${holdRows.length} coin${holdRows.length === 1 ? ' has' : 's have'} a holders’ share${pct ? `. ${pct}% of each is taken.` : '.'}`;
 }
+function holdCoins(rows) {
+  holdRows = rows;
+  const sel = $('#holdCoin'), was = sel.value;
+  sel.replaceChildren(el('option', { value: '', text: 'All coins' }), ...rows.map(r => el('option', { value: r.mint, text: `$${r.symbol} · ${amt(r.forHolders, r.quote)}` })));
+  sel.value = rows.some(r => r.mint === was) ? was : '';
+  holdShow();
+}
+for (const c of document.querySelectorAll('#holdChips button')) c.addEventListener('click', () => { $('#holdPct').value = c.dataset.p; holdShow(); });
+$('#holdCoin').addEventListener('change', holdShow);
+$('#holdPct').addEventListener('input', holdShow);
 
-let holdArmed = false;
 $('#holdAll').addEventListener('click', async () => {
   const btn = $('#holdAll'), msg = $('#holdMsg');
   let o; try { o = holdOpts(); } catch (e) { return say(msg, e.message, true); }
+  const r = holdRow();
   if (!holdArmed) {
     holdArmed = true; btn.textContent = 'Sure? Click again';
-    say(msg, `This sends ${holdWhere(o)} every coin’s holders’ share to ${holdDest(o)}, so those holders won’t get it.`);
-    setTimeout(() => { if (holdArmed) { holdArmed = false; btn.textContent = 'Claim from all coins'; } }, 8000);
+    say(msg, r ? `This sends ${o.pct}% of $${r.symbol}’s holders’ share (${pctOf(r, o.pct)}) to ${holdDest(o)}, so those holders won’t get it.`
+      : `This sends ${o.pct}% of every coin’s holders’ share to ${holdDest(o)}, so those holders won’t get it.`);
+    setTimeout(() => { if (holdArmed) holdShow(); }, 8000);
     return;
   }
-  holdArmed = false; btn.textContent = 'Claim from all coins';
+  holdArmed = false;
   await claimLoop({ action: 'claimHolders', ...o }, { btn, msg, log: $('#holdRun'), busy: 'Claiming…' });
+  holdShow();
 });
 
 $('#claimBtn').addEventListener('click', () => claimLoop({ action: 'claim' }, { btn: $('#claimBtn'), msg: $('#claimMsg'), log: $('#claimRun'), busy: 'Claiming…' }));
