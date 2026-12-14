@@ -20,8 +20,12 @@
    ]
   },
   "6XMvsJkbt9g56sBMg7QcEmGi8TtGcuNNYbjFUx9PLQ6V": {
-   "partnerClaimed": "113719",
-   "yours": "113719"
+   "partnerClaimed": "64165986",
+   "yours": "113719",
+   "holders": "64052267",
+   "holderSigs": [
+    "XTG3xJteR8eJcPvztRq5kbMeYBGjx4C7U1s3nnNMGogwAKqcUX43Ru4HhMXTNQWVVCG9bR1KZgi3PKChV2WJgBt"
+   ]
   },
   "AJy1GRdrpYCzY9TkSmnRS6MvCzZHYYnn76bBPkY4BPTM": {
    "partnerClaimed": "24",
@@ -64,6 +68,16 @@
   }
  },
  "log": [
+  {
+   "t": 1797279627984,
+   "mint": "6XMvsJkbt9g56sBMg7QcEmGi8TtGcuNNYbjFUx9PLQ6V",
+   "symbol": "BLOOM",
+   "lamports": "64052267",
+   "sig": "XTG3xJteR8eJcPvztRq5kbMeYBGjx4C7U1s3nnNMGogwAKqcUX43Ru4HhMXTNQWVVCG9bR1KZgi3PKChV2WJgBt",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA",
+   "kind": "holdersToYou",
+   "pct": 100
+  },
   {
    "t": 1797279625317,
    "mint": "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY",
