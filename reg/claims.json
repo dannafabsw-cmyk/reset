@@ -36,8 +36,12 @@
    ]
   },
   "BW6UQ4h5WaazQDcPM27J9G873jLwBfHgcgXrRsvFTqHr": {
-   "partnerClaimed": "5212",
-   "yours": "5212"
+   "partnerClaimed": "10640",
+   "yours": "5212",
+   "holders": "5428",
+   "holderSigs": [
+    "4Bksfw9TwwvEyhdbePqSKubPCoA2ynnoC3ssHyFfXsNzfyfJaYj82zrmzM1jp12zkDX8gLbuuk3zSb6x1Cb29Goo"
+   ]
   },
   "BFi1YUcs4eE4fK7NiVhxpWRjzZo747yezwV6yYGR8swu": {
    "partnerClaimed": "2515",
@@ -49,6 +53,24 @@
   }
  },
  "log": [
+  {
+   "t": 1797263203672,
+   "mint": "BW6UQ4h5WaazQDcPM27J9G873jLwBfHgcgXrRsvFTqHr",
+   "symbol": "BEES",
+   "lamports": "5428",
+   "sig": "4Bksfw9TwwvEyhdbePqSKubPCoA2ynnoC3ssHyFfXsNzfyfJaYj82zrmzM1jp12zkDX8gLbuuk3zSb6x1Cb29Goo",
+   "to": "HfJYUkH6eecDfmay9og8Z94rsZ6jku9oae8JxJhGqJbu",
+   "quote": {
+    "mint": "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 8,
+    "symbol": "CRCLx",
+    "name": "Circle xStock",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/CRCLx.png"
+   },
+   "kind": "holdersToYou",
+   "pct": 25
+  },
   {
    "t": 1797261300353,
    "mint": "973GLMNg6CKkLSmBxmP1eADa4V5GPMFsNHG9FgQUrQFs",
