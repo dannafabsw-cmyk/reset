@@ -50,9 +50,34 @@
   "973GLMNg6CKkLSmBxmP1eADa4V5GPMFsNHG9FgQUrQFs": {
    "partnerClaimed": "127579",
    "yours": "127579"
+  },
+  "5JuXeXk1vVgRRwj1v1w9B2nau4syPNhmHcm9SKf6CqLJ": {
+   "partnerClaimed": "6328",
+   "holders": "6328",
+   "holderSigs": [
+    "3p8b6zsprb4G6WD727yQXJRrK4czUJdX9wV8MQjQuKr3zgcd5L6fUhZcyw7k1nG7sobEYEBMaiXycjSunTjMfPLx"
+   ]
   }
  },
  "log": [
+  {
+   "t": 1797279622536,
+   "mint": "5JuXeXk1vVgRRwj1v1w9B2nau4syPNhmHcm9SKf6CqLJ",
+   "symbol": "DASD",
+   "lamports": "6328",
+   "sig": "3p8b6zsprb4G6WD727yQXJRrK4czUJdX9wV8MQjQuKr3zgcd5L6fUhZcyw7k1nG7sobEYEBMaiXycjSunTjMfPLx",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA",
+   "quote": {
+    "mint": "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "decimals": 8,
+    "symbol": "SPCXx",
+    "name": "SpaceX xStock",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://xstocks-metadata.backed.fi/logos/tokens/SPCXx.png"
+   },
+   "kind": "holdersToYou",
+   "pct": 100
+  },
   {
    "t": 1797263203672,
    "mint": "BW6UQ4h5WaazQDcPM27J9G873jLwBfHgcgXrRsvFTqHr",
