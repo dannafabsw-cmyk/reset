@@ -61,8 +61,12 @@
    ]
   },
   "973GLMNg6CKkLSmBxmP1eADa4V5GPMFsNHG9FgQUrQFs": {
-   "partnerClaimed": "127579",
-   "yours": "127579"
+   "partnerClaimed": "659157",
+   "yours": "127579",
+   "holders": "531578",
+   "holderSigs": [
+    "2azTCV3r7D8t3HDTbZpT6qq4cAym3YDwDj6zYxU1RwcfevAprtbxDHAFTEQAs6h2AazLQGb29CeAjciHdpwgKu9p"
+   ]
   },
   "5JuXeXk1vVgRRwj1v1w9B2nau4syPNhmHcm9SKf6CqLJ": {
    "partnerClaimed": "7847",
@@ -74,6 +78,24 @@
   }
  },
  "log": [
+  {
+   "t": 1797280024006,
+   "mint": "973GLMNg6CKkLSmBxmP1eADa4V5GPMFsNHG9FgQUrQFs",
+   "symbol": "DASD",
+   "lamports": "531578",
+   "sig": "2azTCV3r7D8t3HDTbZpT6qq4cAym3YDwDj6zYxU1RwcfevAprtbxDHAFTEQAs6h2AazLQGb29CeAjciHdpwgKu9p",
+   "to": "HfJYUkH6eecDfmay9og8Z94rsZ6jku9oae8JxJhGqJbu",
+   "quote": {
+    "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "decimals": 6,
+    "symbol": "WIF",
+    "name": "dogwifhat",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://bafkreibk3covs5ltyqxa272uodhculbr6kea6betidfwy3ajsav2vjzyum.ipfs.nftstorage.link"
+   },
+   "kind": "holdersToYou",
+   "pct": 100
+  },
   {
    "t": 1797280020979,
    "mint": "BFi1YUcs4eE4fK7NiVhxpWRjzZo747yezwV6yYGR8swu",
