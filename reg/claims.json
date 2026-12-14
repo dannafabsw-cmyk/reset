@@ -12,8 +12,12 @@
    ]
   },
   "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY": {
-   "partnerClaimed": "1161335",
-   "yours": "1161335"
+   "partnerClaimed": "14358300",
+   "yours": "1161335",
+   "holders": "13196965",
+   "holderSigs": [
+    "G4FyomRy5ehZaPP49oCKYtVSvFdyA5FYvm7MZEhPDGNKjndHt5bk3pxUYmuMwTBdj3gS7b3oUJVEz7gip8DQRjf"
+   ]
   },
   "6XMvsJkbt9g56sBMg7QcEmGi8TtGcuNNYbjFUx9PLQ6V": {
    "partnerClaimed": "113719",
@@ -60,6 +64,16 @@
   }
  },
  "log": [
+  {
+   "t": 1797279625317,
+   "mint": "2vGz2oQFhsmZdYBTu5sYk9ccZJcvPbCVhYkGie9he4sY",
+   "symbol": "ABC",
+   "lamports": "13196965",
+   "sig": "G4FyomRy5ehZaPP49oCKYtVSvFdyA5FYvm7MZEhPDGNKjndHt5bk3pxUYmuMwTBdj3gS7b3oUJVEz7gip8DQRjf",
+   "to": "8LnWY3AaTEAcGELfptjfXf6yfxpXRDsz7jtawr8N1sKA",
+   "kind": "holdersToYou",
+   "pct": 100
+  },
   {
    "t": 1797279622536,
    "mint": "5JuXeXk1vVgRRwj1v1w9B2nau4syPNhmHcm9SKf6CqLJ",
