@@ -266,18 +266,92 @@ export async function quotePrices(list) {
    reload reconnects to it quietly. Sign out forgets it: until you pick a wallet again nothing reconnects by itself,
    and picking it again asks the wallet to confirm (Phantom shows its sign-in request), even if it trusts the site. */
 const WALLETS = [
-  ['Phantom', () => window.phantom && window.phantom.solana],
-  ['Solflare', () => window.solflare && window.solflare.isSolflare && window.solflare],
-  ['Backpack', () => window.backpack && window.backpack.solana],
+  ['Phantom', () => window.phantom && window.phantom.solana, 'https://phantom.com/download'],
+  ['MetaMask', () => standardWallet('MetaMask'), 'https://metamask.io/download/'],
+  ['Solflare', () => window.solflare && window.solflare.isSolflare && window.solflare, 'https://solflare.com/download'],
+  ['Backpack', () => window.backpack && window.backpack.solana, ''],                      // listed only when it's there
 ];
+
+/* Wallets that only speak the Wallet Standard (MetaMask's Solana side has no window.solana): they announce themselves
+   with an event, and get a small wrapper that answers the same calls Phantom's own object does (connect,
+   signTransaction, signAllTransactions, signMessage, signIn, on, disconnect). */
+const standard = new Map();                                 // name → the wallet's standard object
+const adapters = new Map();                                 // name → its wrapper (one per wallet, so listeners stay put)
+if (typeof window !== 'undefined') {
+  const add = w => { try { if (w && w.name && (w.chains || []).some(c => String(c).startsWith('solana:')) && w.features && w.features['standard:connect']) standard.set(w.name, w); } catch { /* skip it */ } };
+  const api = Object.freeze({ register: (...ws) => { ws.forEach(add); return () => {}; } });
+  window.addEventListener('wallet-standard:register-wallet', e => { try { e.detail(api); } catch { /* skip it */ } });
+  try { window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: api })); } catch { /* old browser */ }
+}
+const CHAIN = 'solana:mainnet';
+/* each wallet's logo: the one the wallet itself gives sites when it's installed, otherwise the official file in
+   assets/wallets/ (phantom.svg, metamask.svg, solflare.svg, from each company's brand kit). A missing file just hides. */
+const LOGO_FILES = { Phantom: 'phantom', MetaMask: 'metamask', Solflare: 'solflare', Backpack: 'backpack' };
+function logoOf(name) {
+  const w = standard.get(name), own = w && /^data:image\/(svg\+xml|png|webp|jpeg)[;,]/.test(w.icon || '') ? w.icon : '';
+  const img = el('img', { class: 'wm-ico', alt: '', width: 22, height: 22, decoding: 'async', src: own || `assets/wallets/${LOGO_FILES[name] || name.toLowerCase()}.svg` });
+  if (!own) img.addEventListener('error', () => { if (/\.svg$/.test(img.src)) img.src = img.src.replace(/\.svg$/, '.png'); else img.remove(); }, { once: false });
+  return img;
+}
+function standardWallet(name) {
+  const w = standard.get(name);
+  if (!w) return null;
+  if (adapters.has(name)) return adapters.get(name);
+  const f = w.features, handlers = { accountChanged: [], disconnect: [] };
+  let account = null;
+  const pick = accts => (accts || []).find(a => (a.chains || []).some(c => String(c).startsWith('solana:'))) || (accts || [])[0] || null;
+  const bytes = tx => tx.serialize(tx.version !== undefined ? undefined : { requireAllSignatures: false, verifySignatures: false });
+  const back = (orig, raw) => (orig.version !== undefined ? S.w3.VersionedTransaction.deserialize(raw) : S.w3.Transaction.from(raw));
+  const need = (feat, what) => { if (!f[feat]) throw new Error(`${name} can’t ${what} here. Update it, or use Phantom or Solflare.`); return f[feat]; };
+  const a = {
+    isStandard: true,
+    get publicKey() { return account ? new S.w3.PublicKey(account.address) : null; },
+    async connect(opts) {
+      const r = await f['standard:connect'].connect(opts && opts.onlyIfTrusted ? { silent: true } : undefined);
+      account = pick((r && r.accounts) || w.accounts);
+      if (!account) throw new Error(opts && opts.onlyIfTrusted ? 'Not connected yet.' : `${name} didn’t share a Solana account.`);
+      return { publicKey: a.publicKey };
+    },
+    async disconnect() { account = null; if (f['standard:disconnect']) await f['standard:disconnect'].disconnect(); },
+    async signTransaction(tx) {
+      const [out] = await need('solana:signTransaction', 'sign transactions').signTransaction({ account, transaction: bytes(tx), chain: CHAIN });
+      return back(tx, out.signedTransaction);
+    },
+    async signAllTransactions(txs) {
+      const outs = await need('solana:signTransaction', 'sign transactions').signTransaction(...txs.map(tx => ({ account, transaction: bytes(tx), chain: CHAIN })));
+      return outs.map((o, i) => back(txs[i], o.signedTransaction));
+    },
+    async signMessage(msg) {
+      const [out] = await need('solana:signMessage', 'sign messages').signMessage({ account, message: msg });
+      return { signature: out.signature };
+    },
+    on(ev, cb) { if (handlers[ev]) handlers[ev].push(cb); },
+  };
+  if (f['solana:signIn']) a.signIn = async input => {
+    const [out] = await f['solana:signIn'].signIn(input || {});
+    account = out.account;
+    return { address: out.account.address, publicKey: a.publicKey };
+  };
+  if (f['standard:events']) f['standard:events'].on('change', ch => {
+    if (!ch || !('accounts' in ch)) return;
+    const next = pick(ch.accounts);
+    if (!next) { account = null; handlers.disconnect.forEach(cb => cb()); return; }
+    if (!account || next.address !== account.address) { account = next; handlers.accountChanged.forEach(cb => cb(next.address)); }
+  });
+  adapters.set(name, a);
+  return a;
+}
 const PICK_KEY = 'reset:walletName', OUT_KEY = 'reset:signedOut';
 const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage off */ } } };
 const found = () => WALLETS.map(([name, get]) => [name, get()]).filter(([, p]) => p);
+const seen = name => { const w = WALLETS.find(x => x[0] === name); return !!(w && w[1]()); };
 function provider(name = store.get(PICK_KEY)) {
   if (T.provider) return T.provider;
   const list = found();
-  const hit = list.find(([n]) => n === name) || list[0];
-  return hit ? hit[1] : (window.solana && window.solana.connect ? window.solana : null);
+  const hit = list.find(([n]) => n === name) || (name ? null : list[0]);    // a wallet picked by name is never swapped for another
+  if (hit) return hit[1];
+  if (name && WALLETS.some(([n]) => n === name)) return null;
+  return window.solana && window.solana.connect ? window.solana : null;
 }
 export const onWallet = cb => { listeners.add(cb); pageListeners.push(cb); if (S.wallet) cb(S.wallet); };
 function emit() { for (const cb of listeners) { try { cb(S.wallet); } catch (e) { console.error(e); } } }
@@ -307,8 +381,10 @@ export async function connect({ quiet = false, name = '' } = {}) {
   if (PREVIEW) { if (!quiet) note('This is a design preview, so wallets are off.'); return null; }
   if (quiet && (store.get(OUT_KEY) || !store.get(PICK_KEY))) return null;
   if (!quiet && !name && !T.provider) return pickWallet();
-  const p = provider(name || undefined);
-  if (!p) { if (!quiet) note('No Solana wallet found in this browser. Install Phantom or Solflare, then reload.'); return null; }
+  let p = provider(name || undefined);
+  // a wallet that announces itself (MetaMask) can do so a moment after the page starts: give it a second
+  for (let i = 0; !p && quiet && i < 5; i++) { await new Promise(r => setTimeout(r, 200)); p = provider(name || undefined); }
+  if (!p) { if (!quiet) note('No Solana wallet found in this browser. Install Phantom, MetaMask or Solflare, then reload.'); return null; }
   await libs();
   let pk = null;
   if (!quiet && store.get(OUT_KEY) && typeof p.signIn === 'function') {
@@ -358,12 +434,13 @@ function openMenu(items) {
   const first = menu.querySelector('button, a'); if (first) first.focus();
 }
 function pickWallet() {
-  const list = found();
-  const item = ([n]) => { const x = el('button', { type: 'button', role: 'menuitem', class: 'wm-i' }, el('b', { text: n }), el('span', { text: 'Detected' })); x.addEventListener('click', () => { const w = waiting; waiting = null; closeMenu(); connect({ name: n }).then(w, e => { note(friendly(e)); w(null); }); }); return x; };
-  openMenu([
-    el('div', { class: 'wm-h', text: 'Connect a wallet' }),
-    ...(list.length ? list.map(item) : [el('a', { class: 'wm-i', role: 'menuitem', href: 'https://phantom.com/download', target: '_blank', rel: 'noopener' }, el('b', { text: 'Get Phantom' }), el('span', { text: 'No wallet found' }))]),
-  ]);
+  const choose = n => () => { const w = waiting; waiting = null; closeMenu(); connect({ name: n }).then(w, e => { note(friendly(e)); w(null); }); };
+  const rows = WALLETS.filter(([n, , get]) => get || seen(n)).map(([n, , get]) => {
+    const here = seen(n), label = el('b', {}, logoOf(n), n);
+    if (here) { const x = el('button', { type: 'button', role: 'menuitem', class: 'wm-i' }, label, el('span', { text: 'Detected' })); x.addEventListener('click', choose(n)); return x; }
+    return el('a', { class: 'wm-i off', role: 'menuitem', href: get, target: '_blank', rel: 'noopener' }, label, el('span', { text: 'Install ↗' }));
+  });
+  openMenu([el('div', { class: 'wm-h', text: 'Connect a wallet' }), ...rows]);
   return new Promise(ok => { waiting = ok; });
 }
 function walletMenu() {

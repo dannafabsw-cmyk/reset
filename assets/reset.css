@@ -141,6 +141,10 @@ html.nav-busy::before { content: ""; position: fixed; z-index: 100; left: 0; top
 .wm-h { padding: 8px 10px 6px; font: 400 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
 .wm-i { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 14px; padding: 11px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: 500 14px/1 var(--sans); text-align: left; text-decoration: none; cursor: pointer; }
 .wm-i span { font: 400 11.5px/1 var(--mono); color: var(--mut); }
+.wm-i b { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.wm-i.off b { color: var(--ink2); font-weight: 500; }
+.wm-ico { width: 22px; height: 22px; border-radius: 6px; flex: none; object-fit: contain; }
+a.wm-i { text-decoration: none; }
 .wm-i:hover, .wm-i:focus-visible { background: var(--tint2); outline: none; }
 .wallet.on::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin-right: 8px; vertical-align: 1px; }
 
