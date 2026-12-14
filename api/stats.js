@@ -103,6 +103,11 @@ async function work() {
   const paid = pc.reduce((a, [m, c]) => a + lam(m, c.paid), 0n);
   const waiting = pc.reduce((a, [m, c]) => a + lam(m, c.owed) + lam(m, c.pot), 0n);
   const claimed = Object.entries((claims.data && claims.data.coins) || {}).reduce((a, [m, c]) => a + lam(m, c.yours), 0n);
+  // the next holder payout: the soonest any coin is due (each coin runs hourly on its own clock). A time already
+  // past (the bot reports at most hourly when nothing was sent) rolls on by whole hours.
+  const HOUR = 3600_000;
+  const nexts = pc.map(([, c]) => Number(c.next) || 0).filter(n => n > 0).map(n => (n > now ? n : n + Math.ceil((now - n) / HOUR) * HOUR));
+  const nextPayout = rep.mode === 'on' && nexts.length ? Math.min(...nexts) : null;
   return {
     at: now, solUsd: sol,
     coins: { launched: coins.length, graduated: allT.graduated, bonding: all.length - allT.graduated, unread },
@@ -110,7 +115,7 @@ async function work() {
     // both the owner's); null until $RESET is on Meteora's bonding curve
     revenue,
     fees: { total: allT.total, holders: t.holders, dev: t.dev, burn: t.burn, meteora: allT.meteora, block0: t.block0, last30: lastDays(rec, allT.total, 30, now) },
-    holders: { paid: paid.toString(), waiting: waiting.toString(), on: rep.mode === 'on' },
+    holders: { paid: paid.toString(), waiting: waiting.toString(), on: rep.mode === 'on', next: nextPayout },
     buyback: { claimed: claimed.toString(), house: h },
     vol24Usd,
     days: daily(rec),

@@ -34,61 +34,114 @@ function render() {
   $('#counts').replaceChildren(...[
     ['Coins launched', String(D.coins.launched)],
     ['Graduated', String(D.coins.graduated)],
-    ['Bonding now', String(D.coins.bonding)],
     ['24h volume', D.vol24Usd != null ? fmtUsd(D.vol24Usd) : '—'],
-  ].map(([l, v]) => el('div', {}, el('span', { text: l }), el('b', { text: v }))));
+  ].map(([l, v]) => el('div', {}, el('span', { text: l }), el('b', { text: v }))),
+    el('div', { class: 'st-clock' }, el('span', { text: 'Next holder payout' }), el('b', { id: 'clock', text: '—' }), el('i', {}, el('em', { id: 'clockBar' }))));
+  tick();
   renderBurn($('#burn'), b.house, { example: PREVIEW });
   bars();
+}
+
+/* ---------- the next holder payout, counting down every second ---------- */
+const HOUR = 3600_000;
+let clockOn = false;
+function tick() {
+  const c = $('#clock'), bar = $('#clockBar');
+  if (!c || !here()) return;
+  const h = D && D.holders;
+  if (!h || !h.on || !h.next) { c.textContent = h && !h.on ? 'Paused' : '—'; if (bar) bar.style.transform = 'scaleX(0)'; return; }
+  let next = Number(h.next);
+  const now = Date.now();
+  // once a payout time passes, give the round a minute and a half, then count to the hour after
+  if (now > next + 90_000) next += Math.ceil((now - next - 90_000) / HOUR) * HOUR, h.next = next;
+  const left = next - now;
+  if (left <= 0) { c.textContent = 'Paying now'; if (bar) bar.style.transform = 'scaleX(1)'; }
+  else {
+    const m = Math.floor(left / 60_000), s = Math.floor(left / 1000) % 60;
+    c.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    if (bar) bar.style.transform = `scaleX(${Math.min(1, Math.max(0, 1 - left / HOUR)).toFixed(4)})`;
+  }
+  if (!clockOn) { clockOn = true; setInterval(tick, 1000); }
 }
 
 /* ---------- daily fees ---------- */
 const dayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const dayName = d => dayFmt.format(new Date(d + 'T00:00:00Z'));
-const svgEmpty = [];
+/* every day in the range, oldest first, the ones with no fees as 0, so the days line up evenly: 7D and 30D end
+   today; All runs from the first counted day */
+const DAY = 86400_000;
+const iso = ms => new Date(ms).toISOString().slice(0, 10);
+function range(all) {
+  const have = new Map(all);
+  const today = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
+  const first = all.length ? Date.parse(all[0][0] + 'T00:00:00Z') : today;
+  const n = span ? span : Math.max(7, Math.round((today - first) / DAY) + 1);
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) { const d = iso(today - i * DAY); out.push([d, have.get(d) || '0']); }
+  return out;
+}
+/* a round top for the y axis: 1, 2 or 5 times a power of ten */
+function niceMax(v) {
+  if (!(v > 0)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+const tickFmt = v => (v === 0 ? '0' : v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1).replace(/\.0$/, '') : v.toPrecision(2).replace(/0+$/, '').replace(/\.$/, ''));
 function bars() {
   const plot = $('#dPlot'), msg = $('#dMsg');
   const all = D.days || [];
-  const list = span ? all.slice(-span) : all;
+  const list = all.length ? range(all) : [];
   const sum = list.reduce((a, [, v]) => a + sol(v), 0);
   $('#dTotal').textContent = list.length ? fmtFees(sum) : '—';
-  $('#dWhen').textContent = list.length ? `${D.solUsd ? `≈ ${fmtUsd(sum * D.solUsd)} · ` : ''}${span ? `last ${list.length} day${list.length === 1 ? '' : 's'}` : 'all days'}` : '';
+  $('#dWhen').textContent = list.length ? `${D.solUsd ? `≈ ${fmtUsd(sum * D.solUsd)} · ` : ''}${span ? `last ${span} days` : 'all days'}` : '';
   plot.replaceChildren();
-  msg.textContent = !list.length ? (D.since ? `Counting started ${dayName(D.since)}. The first full day shows here the day after.` : 'Daily fees start counting once the first coin trades.')
-    : D.since && !PREVIEW ? `Counted since ${dayName(D.since)}.` : PREVIEW ? 'Example data.' : '';
+  msg.textContent = !all.length ? (D.since ? `Counting started ${dayName(D.since)}. The first full day shows here the day after.` : 'Daily fees start counting once the first coin trades.')
+    : D.since && !PREVIEW ? `Counted since ${dayName(D.since)}. Today is still counting.` : PREVIEW ? 'Example data.' : '';
   if (!list.length) return;
-  const W = Math.max(280, plot.clientWidth), H = 220, top = 14, bottom = 26;
-  const hi = Math.max(...list.map(([, v]) => sol(v))) || 1;
-  // a fixed number of day slots (7, 30, or at least 14 for All), filled from the right, so a few days of data are a
-  // few bars, not one block across the whole chart
-  const slots = Math.max(list.length, span || 14), n = list.length, off = slots - n;
-  const gap = slots > 40 ? 2 : 6, bw = Math.max(1, (W - gap * (slots - 1)) / slots);
-  for (let k = 0; k < off; k++) svgEmpty.push(k);
+  const W = Math.max(280, plot.clientWidth), H = 240, top = 12, bottom = 28, left = 44;
+  const n = list.length, hi = niceMax(Math.max(...list.map(([, v]) => sol(v))));
+  const slot = (W - left) / n, bw = Math.max(2, Math.min(40, slot * .6));
+  const y = v => H - bottom - (H - top - bottom) * v / hi;
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': `Daily fees: ${fmtFees(sum)} over ${n} days` });
+  // three quiet grid lines with their values, the baseline a touch stronger
+  for (const f of [0, .5, 1]) {
+    const yy = y(hi * f);
+    svg.append(svgEl('line', { class: f === 0 ? 'st-base' : 'st-grid', x1: left, x2: W, y1: yy.toFixed(1), y2: yy.toFixed(1) }));
+    const t = svgEl('text', { class: 'pc-yl', x: left - 10, y: (yy + 4).toFixed(1), 'text-anchor': 'end' });
+    t.textContent = tickFmt(hi * f); svg.append(t);
+  }
+  // day labels: every day for a week, about six across for longer ranges
+  const every = n <= 7 ? 1 : Math.ceil(n / 6);
   const tip = el('div', { class: 'pc-tip', hidden: true });
+  const todayIso = iso(Date.now());
   list.forEach(([d, v], i) => {
-    const h = Math.max(sol(v) > 0 ? 2 : 0, (H - top - bottom) * sol(v) / hi);
-    const x = (off + i) * (bw + gap), y = H - bottom - h;
-    const r = svgEl('rect', { class: 'st-bar', x: x.toFixed(1), y: y.toFixed(1), width: bw.toFixed(1), height: h.toFixed(1), rx: Math.min(4, bw / 2) });
-    const hit = svgEl('rect', { x: x.toFixed(1), y: top, width: (bw + gap).toFixed(1), height: H - top - bottom, fill: 'transparent' });
+    const cx = left + slot * i + slot / 2, val = sol(v), h = val > 0 ? Math.max(3, H - bottom - y(val)) : 0;
+    const x = cx - bw / 2, yTop = H - bottom - h;
+    // a bar rounded only at its top, standing on the baseline
+    const r = Math.min(4, bw / 2, h);
+    if (h > 0) svg.append(svgEl('path', { class: `st-bar${d === todayIso ? ' today' : ''}`, d: `M${x.toFixed(1)} ${H - bottom}V${(yTop + r).toFixed(1)}Q${x.toFixed(1)} ${yTop.toFixed(1)} ${(x + r).toFixed(1)} ${yTop.toFixed(1)}H${(x + bw - r).toFixed(1)}Q${(x + bw).toFixed(1)} ${yTop.toFixed(1)} ${(x + bw).toFixed(1)} ${(yTop + r).toFixed(1)}V${H - bottom}Z` }));
+    if ((n - 1 - i) % every === 0) {
+      // the label sits under its day, nudged in at the edges so it never runs off the chart
+      const t = svgEl('text', { class: 'pc-xl', x: Math.min(W - 2, cx + 26).toFixed(1), y: H - 8, 'text-anchor': 'end' });
+      if (cx + 26 <= W - 2) { t.setAttribute('x', cx.toFixed(1)); t.setAttribute('text-anchor', 'middle'); }
+      t.textContent = n <= 7 ? new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z')) : dayName(d);
+      svg.append(t);
+    }
+    // the hover area is the whole day's column, taller and wider than the bar
+    const hit = svgEl('rect', { x: (left + slot * i).toFixed(1), y: top, width: slot.toFixed(1), height: H - top - bottom, fill: 'transparent' });
     const show = () => {
-      for (const b of svg.querySelectorAll('.st-bar')) b.classList.toggle('on', b === r);
+      for (const b of svg.querySelectorAll('.st-bar')) b.classList.remove('on');
+      const mine = hit.previousElementSibling && hit.previousElementSibling.classList && hit.previousElementSibling.classList.contains('st-bar') ? hit.previousElementSibling : null;
+      if (mine) mine.classList.add('on');
       tip.hidden = false;
-      tip.textContent = `${dayName(d)} · ${fmtFees(sol(v))}${D.solUsd ? ` · ≈ ${fmtUsd(sol(v) * D.solUsd)}` : ''}`;
-      tip.style.left = `${Math.min(Math.max(0, x + bw / 2 - tip.offsetWidth / 2), W - tip.offsetWidth)}px`;
-      tip.style.top = `${Math.max(0, y - 40)}px`;
+      tip.textContent = `${dayName(d)}${d === todayIso ? ' (so far)' : ''} · ${fmtFees(val)}${D.solUsd ? ` · ≈ ${fmtUsd(val * D.solUsd)}` : ''}`;
+      tip.style.left = `${Math.min(Math.max(0, cx - tip.offsetWidth / 2), W - tip.offsetWidth)}px`;
+      tip.style.top = `${Math.max(0, yTop - 40)}px`;
     };
     hit.addEventListener('pointermove', show); hit.addEventListener('pointerdown', show);
-    svg.append(r, hit);
+    if (h > 0) svg.append(hit); else svg.append(hit);
   });
   svg.addEventListener('pointerleave', () => { tip.hidden = true; for (const b of svg.querySelectorAll('.st-bar')) b.classList.remove('on'); });
-  // the first and last day under the bars
-  for (const k of svgEmpty.splice(0)) svg.prepend(svgEl('rect', { class: 'st-slot', x: (k * (bw + gap)).toFixed(1), y: H - bottom - 2, width: bw.toFixed(1), height: 2, rx: 1 }));
-  for (const [i, anchor] of [[0, 'start'], [n - 1, 'end']]) {
-    if (i === 0 && n === 1 && anchor === 'end') continue;
-    const at = (off + i) * (bw + gap) + (anchor === 'end' ? bw : 0);
-    const t = svgEl('text', { class: 'pc-xl', x: (n === 1 ? at - bw / 2 : anchor === 'start' ? at : W).toFixed(1), y: H - 6, 'text-anchor': n === 1 ? 'middle' : anchor });
-    t.textContent = dayName(list[i][0]); svg.append(t);
-  }
   plot.append(svg, tip);
 }
 for (const b of document.querySelectorAll('#dTabs button')) b.addEventListener('click', () => {
@@ -109,7 +162,7 @@ function example() {
     example: true, solUsd: 80, revenue: L(96.3),
     coins: { launched: 128, graduated: 9, bonding: 119 },
     fees: { total: L(812.4), holders: L(324.96), dev: L(246.97), burn: L(77.99), meteora: L(162.48), block0: L(3.1), last30: L(402.7) },
-    holders: { paid: L(301.2), waiting: L(23.76), on: true },
+    holders: { paid: L(301.2), waiting: L(23.76), on: true, next: Date.now() + 37 * 60_000 + 12_000 },
     buyback: { claimed: L(61.5), house: { symbol: 'RESET', burned: 41_250_000, left: 958_750_000, burnedPct: 4.125 } },
     vol24Usd: 184300, days, since: days[0][0],
   };

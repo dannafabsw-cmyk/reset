@@ -616,8 +616,17 @@ a.src:hover { text-decoration: underline; color: var(--ink); }
 .st-dnow b { font: 600 28px/1 var(--disp); letter-spacing: -.02em; }
 .st-dnow span { font: 400 12px/1 var(--mono); color: var(--ink2); }
 .st-plot { position: relative; min-height: 220px; }
-.st-bar { fill: #5FD6CE; opacity: .78; transition: opacity .12s; }
+.st-bar { fill: #5FD6CE; opacity: .8; transition: opacity .12s, fill .12s; }
+.st-bar.today { opacity: .5; }
 .st-bar.on { opacity: 1; fill: #9BF0EA; }
+.st-grid { stroke: rgba(150,222,228,.08); stroke-width: 1; stroke-dasharray: 2 4; }
+.st-base { stroke: rgba(150,222,228,.22); stroke-width: 1; }
+/* the payout countdown tile: the time left, and a thin bar filling up through the hour */
+.st-row > .st-clock { position: relative; overflow: hidden; }
+.st-clock b { font-variant-numeric: tabular-nums; color: var(--amber); }
+.st-clock i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(242,169,0,.12); }
+.st-clock i em { display: block; height: 100%; background: var(--amber); transform-origin: 0 50%; transform: scaleX(0); transition: transform 1s linear; box-shadow: 0 0 10px rgba(242,169,0,.6); }
+@media (prefers-reduced-motion: reduce) { .st-clock i em { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .st-bar { transition: none; } }
 
 /* ---------- buybacks ---------- */
