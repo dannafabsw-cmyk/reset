@@ -146,7 +146,7 @@ export function maxDevBuyLamports(L, client, params, hi0 = 50_000_000_000) {
    simulate, so it shows the launch plainly instead of a "could be malicious" warning (two transactions where the
    second needs the first's config can't be simulated). Needs three signatures: the wallet (it pays), the new mint's
    key (made in the browser) and reset's, as the pool's creator, added last. */
-export async function buildLaunch(L, { conn, client, authority, payer, mint, config, name, symbol, uri, devLamports, startMcapSol = RULES.startMcapSol, endMcapSol = RULES.migrationMcapSol, quoteMint = WSOL, quoteDecimals = 9, microLamports = 150_000 }) {
+export async function buildLaunch(L, { conn, client, authority, payer, mint, config, name, symbol, uri, devLamports, payTo = null, payback = 0, startMcapSol = RULES.startMcapSol, endMcapSol = RULES.migrationMcapSol, quoteMint = WSOL, quoteDecimals = 9, microLamports = 150_000 }) {
   const { w3, BN } = L;
   const params = curveParams(L.d, RULES.feeBps, startMcapSol, endMcapSol, quoteDecimals);
   let firstBuyParam;
@@ -166,6 +166,9 @@ export async function buildLaunch(L, { conn, client, authority, payer, mint, con
   // the compute limit starts high for the test run (api/launch.js), which then sets it from what the launch used
   tx.add(w3.ComputeBudgetProgram.setComputeUnitLimit({ units: 1_000_000 }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports }),
     ...made.instructions.filter(ix => ix.programId.toBase58() !== 'ComputeBudget111111111111111111111111111111'));
+  // the launcher pays back what reset spends on their launch (the hand-over, and a new config when theirs needed one),
+  // to RESET_TREASURY, in this same transaction: one approval, nothing extra to confirm
+  if (payTo && payback > 0) tx.add(w3.SystemProgram.transfer({ fromPubkey: payer, toPubkey: payTo, lamports: BigInt(payback) }));
   tx.feePayer = payer; tx.recentBlockhash = blockhash;
   const pool = L.d.deriveDbcPoolAddress(new w3.PublicKey(quoteMint), mint, config);
   return { tx, pool, lastValidBlockHeight, expectedTokens };
@@ -197,6 +200,13 @@ export async function buildConfig(L, { conn, client, authority, treasury, config
    reference reset's key at all, and reset is never the fee payer, so the signature can't move reset's funds. */
 /* Programs the launch transaction may call. Anything else could buy into the new pool from inside another program, so reset
    won't co-sign it. Lighthouse is the guard program some wallets (Phantom) add on their own. */
+/* a System Program transfer's lamports, or null for any other System instruction (transfer: u32 2, then u64) */
+export const SYSTEM_ID = '11111111111111111111111111111111';
+export function systemTransfer(data) {
+  if (!data || data.length !== 12) return null;
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  return v.getUint32(0, true) === 2 ? v.getBigUint64(4, true) : null;
+}
 export const COSIGN_PROGRAMS = new Set([
   DBC_ID,
   'ComputeBudget111111111111111111111111111111',
@@ -219,11 +229,19 @@ export function checkCosign(L, { tx, ticket, authority }) {
   if (!tx.feePayer || tx.feePayer.toBase58() === A) throw bad('reset can’t be the fee payer.');
   if (tx.feePayer.toBase58() !== ticket.payer) throw bad('That transaction isn’t paid by the launching wallet.');
   const devLamports = BigInt(ticket.devLamports ?? Math.round(Number(ticket.devBuySol || 0) * 1e9));
-  let inits = 0, swaps = 0;
+  let inits = 0, swaps = 0, paid = 0;
+  const want = BigInt(ticket.payback || 0), payTo = ticket.payTo || '';
   for (const ix of tx.instructions) {
     const prog = ix.programId.toBase58();
     if (!COSIGN_PROGRAMS.has(prog)) throw bad('That transaction calls a program reset doesn’t co-sign for.');
     const data = ix.data instanceof Uint8Array ? ix.data : Uint8Array.from(ix.data);
+    // the payment back to RESET_TREASURY (buildLaunch): from the launching wallet, exactly what was prepared, once
+    const sent = prog === SYSTEM_ID ? systemTransfer(data) : null;
+    if (sent !== null && payTo && ix.keys.length >= 2 && ix.keys[1].pubkey.toBase58() === payTo) {
+      if (ix.keys[0].pubkey.toBase58() !== ticket.payer || sent !== want) throw bad('The payment back to reset changed after the launch was prepared.');
+      paid++;
+      continue;
+    }
     const uses = ix.keys.some(k => k.pubkey.toBase58() === A);
     const isInit = prog === DBC_ID && eq8(data, DISC.init);
     const isSwap = prog === DBC_ID && (eq8(data, DISC.swap) || eq8(data, DISC.swap2));
@@ -243,6 +261,7 @@ export function checkCosign(L, { tx, ticket, authority }) {
     } else if (prog === DBC_ID) throw bad('That transaction does something on the pool besides the launch and the dev buy.');
   }
   if (inits !== 1) throw bad('That isn’t a launch transaction.');
+  if (paid !== (want > 0n ? 1 : 0)) throw bad(want > 0n ? 'The launch is missing its payment back to reset.' : 'That transaction pays reset something that wasn’t prepared.');
   if (swaps > (devLamports > 0n ? 1 : 0)) throw bad('Only the dev’s own buy can go in the launch transaction.');
   return true;
 }

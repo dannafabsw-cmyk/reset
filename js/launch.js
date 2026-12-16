@@ -246,13 +246,13 @@ function paintGo() {
 }
 onWallet(() => paintGo());
 
-/* Getting ready while the form is filled in: when a wallet is connected here, ask the server to make the launch config
+/* Getting ready while the form is filled in: when a wallet is connected here with SOL as the pairing, ask the server to make the launch config
    for today's $5K start if SOL's price has moved to one that has none yet. Making it takes a transaction of its own, so
    doing it now means pressing Launch doesn't wait for it; it also wakes the server up. At most once every 5 minutes per
    tab; it never shows anything, and a launch works the same if it failed. */
 let warmAt = 0;
 onWallet(w => {
-  if (!w || PREVIEW || Date.now() - warmAt < 5 * 60_000) return;
+  if (!w || PREVIEW || pair || Date.now() - warmAt < 5 * 60_000) return;   // SOL pairing only: other pairings get their own config at launch
   warmAt = Date.now();
   api('/api/launch', { action: 'warm', payer: w.toBase58() }).catch(() => {});
 });

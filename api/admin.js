@@ -351,8 +351,8 @@ async function overview() {
       text: !dk ? (ownDeposits ? 'PROPOSALS_KEY in Vercel isn’t a valid private key.' : 'Not set.') : `${ownDeposits ? 'Holds' : 'PROPOSALS_KEY isn’t set, so the launch wallet holds'} proposal deposits and sends them back.${deposits && !deposits.error && BigInt(deposits.held || 0) > 0n ? ` ${(Number(deposits.held) / 1e9).toFixed(3)} SOL of it is deposits.` : ''}` },
     hk ? { id: 'deployer', title: '$RESET deployer', env: 'RESET_DEPLOY_KEY', where: 'Vercel', address: hk.address,
       text: 'The wallet $RESET is launched from. Its key lets you claim $RESET’s creator fees under $RESET below; they stay in this wallet.' }
-      : { id: 'deployer', title: '$RESET deployer', env: '', where: 'set below (address only)', address: set.houseDev || null,
-        text: deployBad ? 'RESET_DEPLOY_KEY in Vercel isn’t a valid private key.' : set.houseDev ? 'The wallet that launches $RESET. Add its key as RESET_DEPLOY_KEY in Vercel to claim its fees here.' : 'Paste it below, or add its key as RESET_DEPLOY_KEY in Vercel.' },
+      : { id: 'deployer', title: '$RESET deployer', env: 'RESET_DEPLOY_KEY', where: 'Vercel', address: null,
+        text: deployBad ? 'RESET_DEPLOY_KEY in Vercel isn’t a valid private key.' : 'Not set. Add the private key of the wallet you launch $RESET from as RESET_DEPLOY_KEY in Vercel, then redeploy. It lets you claim $RESET’s creator fees here.' },
   ];
   const wallets = await Promise.all(roles.map(async r => ({ ...r, sol: await bal(r.address) })));
 

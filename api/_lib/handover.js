@@ -5,7 +5,9 @@
    reset's wallet, every co-signed launch is also written to reg/pending.json, and the payout bot on Railway finishes
    any that are still there a minute later (finishPending). Whoever is first does it; the other finds it done. */
 import { HttpError } from './http.js';
-import { RULES, readPool, block0Inflow, block0Shares, buildSettle } from './core.js';
+import { RULES, readPool, block0Inflow, block0Shares, buildSettle, setUnits } from './core.js';
+import { dryRun } from './dryrun.js';
+import { paidBack } from './configs.js';
 import { readJson, update, coinPath, saveCoin } from './store.js';
 import { rpc } from './env.js';
 
@@ -63,10 +65,16 @@ export async function finishLaunch(S, t, sig, { rpcImpl = rpc } = {}) {
     conn: conn(), client: client(), authority: a.publicKey, treasury: treasury(), pool,
     feeWallet: new w3.PublicKey(t.feeWallet), taxLamports: claim, quote: t.quote || null,
   });
+  /* its compute limit from a test run, with room, instead of a flat 300k: the priority fee is paid on the limit, so this
+     makes the hand-over about 5 times cheaper. If the test run can't say, it keeps the 300k it was built with. */
+  const dry = await dryRun(tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64'), { rpc: rpcImpl, tries: 1 }).catch(() => null);
+  if (dry && dry.ok && dry.units > 0) setUnits(L, tx, Math.min(300_000, Math.max(20_000, Math.ceil(dry.units * 1.3) + 5_000)));
   tx.sign(a);
   const settleSig = await sendAndConfirm(tx, lastValidBlockHeight);
   const coin = { ...fresh, taxLamports: claim.toString(), block0PartnerLamports: partnerTax.toString(), settleSig };
   await saveCoin(coin, `Launched $${t.symbol}`);
+  // the launch landed with the config's payback in it: that config owes nothing now
+  if (Number(t.payConfig || 0) > 0) await paidBack(t.config).catch(() => {});
   return { coin, taxLamports: claim.toString(), sig: settleSig };
 }
 

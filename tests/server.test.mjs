@@ -125,6 +125,23 @@ test('co-signs the launch as prepared', () => {
   assert.equal(checkCosign(L, { tx: tx([budget, initIx(), swap2Ix(500_000_000, 1, 0)]), ticket, authority: A }), true);
   assert.equal(checkCosign(L, { tx: tx([initIx()]), ticket: { ...ticket, devLamports: 0 }, authority: A }), true);
 });
+/* the payback to RESET_TREASURY: a System transfer (u32 2, u64 lamports) from the launcher */
+const TRE = named('reset treasury');
+const xfer = (lamports, from = PAYER, to = TRE) => { const d = new Uint8Array(12); const v = new DataView(d.buffer); v.setUint32(0, 2, true); v.setBigUint64(4, BigInt(lamports), true); return ix('11111111111111111111111111111111', [meta(from, true, true), meta(to, false, true)], d); };
+const payTicket = { ...ticket, payTo: TRE.toBase58(), payback: '3038282' };
+test('co-signs a launch with its payback exactly as prepared', () => {
+  assert.equal(checkCosign(L, { tx: tx([budget, initIx(), swapIx(800_000_000), xfer(3_038_282)]), ticket: payTicket, authority: A }), true);
+  // the dev buy's own SOL wrapping (a transfer to the dev's wSOL account) is untouched by it
+  assert.equal(checkCosign(L, { tx: tx([budget, xfer(800_000_000, PAYER, named('dev wsol')), initIx(), swapIx(800_000_000), xfer(3_038_282)]), ticket: payTicket, authority: A }), true);
+});
+test('refuses a launch whose payback was dropped, changed, doubled or not prepared', () => {
+  refuses(tx([initIx(), swapIx(800_000_000)]), /missing its payment/, payTicket);
+  refuses(tx([initIx(), swapIx(800_000_000), xfer(1)]), /changed/, payTicket);
+  refuses(tx([initIx(), swapIx(800_000_000), xfer(3_038_282, named('someone else'))]), /changed/, payTicket);
+  refuses(tx([initIx(), swapIx(800_000_000), xfer(3_038_282), xfer(3_038_282)]), /payment back/, payTicket);
+  refuses(tx([initIx(), swapIx(800_000_000), xfer(0)]), /wasn’t prepared/, { ...ticket, payTo: TRE.toBase58() });
+  refuses(tx([initIx(), swapIx(800_000_000), xfer(5, PAYER, A)]), /shouldn’t/, payTicket);     // never to reset's own key
+});
 test('refuses a bigger dev buy than prepared, or a second buy', () => {
   refuses(tx([initIx(), swapIx(800_000_001)]), /bigger/);
   refuses(tx([initIx(), swap2Ix(1, 900_000_000, 2)]), /bigger/);          // exact-out: amount_1 is the most it spends

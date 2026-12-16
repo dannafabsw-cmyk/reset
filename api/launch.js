@@ -16,7 +16,7 @@ import { route, send, readBody, HttpError, signTicket, readTicket, ticketSecret 
 import { solana, rpc, resetKey, status, gate, isAddress } from './_lib/env.js';
 import { RULES, LIMIT, buildLaunch, setUnits, checkCosign, curveParams, maxDevBuyLamports, startMcapSolFor, endMcapSolFor } from './_lib/core.js';
 import { solUsd, getJson, postJson } from './_lib/price.js';
-import { sharedConfig } from './_lib/configs.js';
+import { sharedConfig, owedFor, readConfigs, paidBack, tookPayback } from './_lib/configs.js';
 import { pumpGraduationSol } from './_lib/pump.js';
 import { readQuote, tokenUsd, badgeChecker, isSol, SOL_QUOTE, curveIn, assertHealthy } from './_lib/quote.js';
 import { cdnPrefix, infoPrefix, INFO_ID } from './_lib/store.js';
@@ -26,6 +26,8 @@ import { finishLaunch, remember, forget } from './_lib/handover.js';
 import { settings } from './_lib/settings.js';
 
 const bytes = s => Buffer.byteLength(String(s || ''), 'utf8');
+const HANDOVER_PAYBACK = 10_000;                            // lamports: the hand-over's fee (about 0.000007 SOL) with room
+const TX_LIMIT = 1232 - 64;                                 // Solana's size limit, less room for the wallet's own additions
 const b64 = tx => tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64');
 
 export default route(async (req, res) => {
@@ -110,13 +112,24 @@ export default route(async (req, res) => {
       if (devLamports > most && !isSol(quote) && p.devRaw) devLamports = most;
       if (devLamports > most) throw new HttpError(400, `That dev buy is over ${RULES.devMaxPct}% of the supply. The most is ${(most / unit).toFixed(Math.min(4, quote.decimals))} ${quote.symbol}.`);
     }
-    // the config, and the priority fee the network is paying right now, at the same time
-    const [config, microLamports] = await Promise.all([sharedConfig(await solana(), startMcapSol, endMcapSol, quote), priorityFee()]);
-    const b = await buildLaunch(L, {
+    // the config, the priority fee the network is paying right now, and what configs still owe, at the same time
+    const [config, microLamports, cfgList] = await Promise.all([sharedConfig(await solana(), startMcapSol, endMcapSol, quote), priorityFee(), readConfigs().catch(() => null)]);
+    /* What the launcher pays back for reset's costs on their launch, inside this same transaction: the hand-over
+       after block0, and the config's rent and fee when theirs is the first launch on a new one. It goes to
+       RESET_TREASURY: never to reset's own wallet, whose key stays out of everything but being the pool's creator.
+       Nothing when RESET_TREASURY isn't set (or is the launching wallet itself). */
+    const tre = treasury(), payTo = tre && !tre.equals(a.publicKey) && tre.toBase58() !== p.payer ? tre : null;
+    const payConfig = payTo ? await owedFor(config, cfgList === null ? undefined : cfgList) : 0;
+    let payback = payTo ? HANDOVER_PAYBACK + payConfig : 0;
+    const build = pb => buildLaunch(L, {
       conn: conn(), client: client(), authority: a.publicKey,
       payer: new w3.PublicKey(p.payer), mint: new w3.PublicKey(p.mint), config: new w3.PublicKey(config),
       name, symbol, uri, devLamports, startMcapSol, endMcapSol, quoteMint: quote.mint, quoteDecimals: quote.decimals, microLamports,
+      payTo, payback: pb,
     });
+    let b = await build(payback);
+    // a launch with a long name or link can be near Solana's size limit: then it goes without the payback, never fails for it
+    if (payback && b.tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length > TX_LIMIT) { payback = 0; b = await build(0); }
     /* a test run on our own RPC before the wallet is asked: a launch that would fail stops here with the reason, and
        one that passes gets a compute limit with room for the checks the wallet adds itself (_lib/dryrun.js) */
     const dry = await dryRun(b64(b.tx), { rpc }).catch(() => null);
@@ -126,7 +139,7 @@ export default route(async (req, res) => {
     }
     setUnits(L, b.tx, unitsFor(dry, devLamports > 0));
     console.log('launch built', p.mint, { bytes: b.tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length, units: dry ? dry.units : null, microLamports });
-    const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startUsd: RULES.startUsd, startMcapSol, mode, links, devBuySol: isSol(quote) ? devBuySol : devLamports / unit, devLamports, quote: isSol(quote) ? null : quote }, secret);
+    const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, ...(payback ? { payTo: payTo.toBase58(), payback: String(payback), payConfig: payConfig && payback > HANDOVER_PAYBACK ? String(payConfig) : '0' } : {}), feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startUsd: RULES.startUsd, startMcapSol, mode, links, devBuySol: isSol(quote) ? devBuySol : devLamports / unit, devLamports, quote: isSol(quote) ? null : quote }, secret);
     return send(res, 200, {
       ticket, pool: b.pool.toBase58(), config, expectedTokens: b.expectedTokens.toString(),
       txs: [{ tx: b64(b.tx), lastValidBlockHeight: b.lastValidBlockHeight, cosign: true }],
@@ -138,6 +151,7 @@ export default route(async (req, res) => {
     let tx;
     try { tx = w3.Transaction.from(Buffer.from(String(body.tx || ''), 'base64')); } catch { throw new HttpError(400, 'That transaction wasn’t readable.'); }
     checkCosign(L, { tx, ticket: t, authority: a.publicKey });
+    if (Number(t.payConfig || 0) > 0) tookPayback(t.config);
     tx.partialSign(a);
     await remember(t).catch(e => console.error('pending launch', e));   // so the hand-over happens even if the tab closes
     return send(res, 200, { tx: b64(tx) });

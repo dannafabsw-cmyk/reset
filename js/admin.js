@@ -104,7 +104,6 @@ function render(d) {
 
   renderWallets(d.wallets || []);
   renderRpcs(d.rpcs || []);
-  if (document.activeElement !== $('#houseDev')) $('#houseDev').value = set.houseDev || '';
   if (document.activeElement !== $('#depSol')) $('#depSol').value = set.depositSol != null ? String(set.depositSol) : '';
   say($('#depSet'), `New proposals pay ${set.depositSol} SOL. Proposals already made keep what they paid.`);
   renderReset(d, set);
@@ -162,10 +161,6 @@ function renderRpcs(list) {
       el('div', { class: 'txt', text: `Not set. ${free.length === 1 ? 'A spare slot' : `${free.length} spare slots`} for more keys.` }),
       el('span', { class: 'lbl st unset', text: 'Empty' }))] : []));
 }
-$('#devForm').addEventListener('submit', ev => {
-  ev.preventDefault();
-  act(ev.submitter || $('#devForm .btn'), { action: 'houseDev', address: $('#houseDev').value.trim() }, $('#devMsg'));
-});
 $('#depForm').addEventListener('submit', ev => {
   ev.preventDefault();
   act(ev.submitter || $('#depForm .btn'), { action: 'deposit', sol: Number($('#depSol').value) }, $('#depSet'), 'Saved. New proposals pay this from now on.');
