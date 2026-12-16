@@ -1,0 +1,42 @@
+{
+ "mint": "HSY6qTqnTkEGv3hAs8x6VMnHENqdQrqnyaPFC3PmpryL",
+ "pool": "BaZHE2SURAyerPDQfQDBsjKUSZoVR5NmFagLHkdNEEFJ",
+ "config": "CpTFQHZKut11VALzyLDBL8zeWYe3kJeiePiYw5VpVUwu",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 5010,
+ "quote": {
+  "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "decimals": 6,
+  "symbol": "USDC",
+  "name": "USD Coin",
+  "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png"
+ },
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1797405619654,
+ "dev": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+ "feeWallet": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+ "name": "DASAS",
+ "symbol": "DSSADA",
+ "uri": "https://reset-delta-bay.vercel.app/api/meta?i=mxpsw7al2030",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@ab81cb7f9ce186c466fa85b8b30e5868d6bb828d/coins/mxpsw7al2030.jpg",
+ "links": {},
+ "launchSig": "5eLC182HP7CNQLB5etvsQMSr5ksH1aL1eNxpq3qJrZ27yWM1gLTYVZu9RtfU2DK7v8yCfUihVV1VkkRWMMj6Af4C",
+ "history": [
+  {
+   "t": 1797405619654,
+   "name": "DASAS",
+   "symbol": "DSSADA",
+   "uri": "https://reset-delta-bay.vercel.app/api/meta?i=mxpsw7al2030",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@ab81cb7f9ce186c466fa85b8b30e5868d6bb828d/coins/mxpsw7al2030.jpg",
+   "by": "launch",
+   "sig": "5eLC182HP7CNQLB5etvsQMSr5ksH1aL1eNxpq3qJrZ27yWM1gLTYVZu9RtfU2DK7v8yCfUihVV1VkkRWMMj6Af4C"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "3S3oJrm8ZvxVRjmhKRycyL7debFgF1d9PWcZk8zFuQ17yJorDuJ7ben9akT3TDRAVGVURdJa4DzEdVjnZWbhjRmd"
+}
