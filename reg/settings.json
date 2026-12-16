@@ -1,12 +1,13 @@
 {
  "open": true,
  "allowed": [],
- "savedAt": 1797406015299,
+ "savedAt": 1797406023448,
  "payouts": "off",
  "houseMint": "",
  "depositSol": 3.5,
  "hidden": [
-  "C5YrPvZ42hzW5unw8PWENGjgMiLLudQ4ga4KmXseV1QU"
+  "C5YrPvZ42hzW5unw8PWENGjgMiLLudQ4ga4KmXseV1QU",
+  "HSY6qTqnTkEGv3hAs8x6VMnHENqdQrqnyaPFC3PmpryL"
  ],
  "resetAt": 1797280340425,
  "houseDev": "HfJYUkH6eecDfmay9og8Z94rsZ6jku9oae8JxJhGqJbu"
