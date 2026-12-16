@@ -1,0 +1,42 @@
+{
+ "mint": "C5YrPvZ42hzW5unw8PWENGjgMiLLudQ4ga4KmXseV1QU",
+ "pool": "DGMYdMstJM3uMZpRNBNGGfTiWNVPemkTcwAjXuKEJgJ",
+ "config": "GfRTtJX9rASgtCJXgtuZFQExSjRfPTUZQJ1RpHfDdcNM",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 18.9,
+ "quote": {
+  "mint": "GooGLMvZtJZXHdNZy95RUrAMCCKxV6ghK3qE5ddBgVm5",
+  "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "decimals": 6,
+  "symbol": "GOOGL",
+  "name": "Alphabet - Backpack Securities",
+  "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://backpack.exchange/api/stock-logo/GOOGL"
+ },
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1797402643747,
+ "dev": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+ "feeWallet": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+ "name": "dsadsa",
+ "symbol": "DSADSADS",
+ "uri": "https://reset-delta-bay.vercel.app/api/meta?i=mxpr4ffo0388",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@587d4d79df4b978c88b588a9296173d823a2a6ba/coins/mxpr4ffo0388.jpg",
+ "links": {},
+ "launchSig": "56nEbbvTXmY6TznN1MGwkq4MTfZ8gtYWKtyYPmYztQiTkCQcPmrXT6ASsrjsCFBFQCD6Zt6ydSvDiAnKQmofeR6X",
+ "history": [
+  {
+   "t": 1797402643747,
+   "name": "dsadsa",
+   "symbol": "DSADSADS",
+   "uri": "https://reset-delta-bay.vercel.app/api/meta?i=mxpr4ffo0388",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@587d4d79df4b978c88b588a9296173d823a2a6ba/coins/mxpr4ffo0388.jpg",
+   "by": "launch",
+   "sig": "56nEbbvTXmY6TznN1MGwkq4MTfZ8gtYWKtyYPmYztQiTkCQcPmrXT6ASsrjsCFBFQCD6Zt6ydSvDiAnKQmofeR6X"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "56f8opoEM6re5W2aNpxiq16dZAQnftrg4RSNv7cGbHC1boT66oKd78SKMw2o8Gro2SnDSJoDwgRZWchim618SdLJ"
+}
