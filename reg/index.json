@@ -1,6 +1,33 @@
 {
  "coins": [
   {
+   "mint": "HSY6qTqnTkEGv3hAs8x6VMnHENqdQrqnyaPFC3PmpryL",
+   "pool": "BaZHE2SURAyerPDQfQDBsjKUSZoVR5NmFagLHkdNEEFJ",
+   "config": "CpTFQHZKut11VALzyLDBL8zeWYe3kJeiePiYw5VpVUwu",
+   "mode": "stake",
+   "feeBps": 100,
+   "barUsd": 250,
+   "windowH": 24,
+   "startUsd": 5000,
+   "startMcapSol": 5010,
+   "createdAt": 1797405619654,
+   "dev": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+   "feeWallet": "GphUZvd6T6ooZyiSzKrWbJqBbZYFzcLW9QvdmLut72pH",
+   "name": "DASAS",
+   "symbol": "DSSADA",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@ab81cb7f9ce186c466fa85b8b30e5868d6bb828d/coins/mxpsw7al2030.jpg",
+   "links": {},
+   "block0PartnerLamports": "0",
+   "quote": {
+    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "decimals": 6,
+    "symbol": "USDC",
+    "name": "USD Coin",
+    "image": "https://cdn.helius-rpc.com/cdn-cgi/image//https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png"
+   }
+  },
+  {
    "mint": "C5YrPvZ42hzW5unw8PWENGjgMiLLudQ4ga4KmXseV1QU",
    "pool": "DGMYdMstJM3uMZpRNBNGGfTiWNVPemkTcwAjXuKEJgJ",
    "config": "GfRTtJX9rASgtCJXgtuZFQExSjRfPTUZQJ1RpHfDdcNM",
