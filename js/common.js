@@ -284,13 +284,16 @@ if (typeof window !== 'undefined') {
   try { window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: api })); } catch { /* old browser */ }
 }
 const CHAIN = 'solana:mainnet';
-/* each wallet's logo: the one the wallet itself gives sites when it's installed, otherwise the official file in
-   assets/wallets/ (phantom.svg, metamask.svg, solflare.svg, from each company's brand kit). A missing file just hides. */
-const LOGO_FILES = { Phantom: 'phantom', MetaMask: 'metamask', Solflare: 'solflare', Backpack: 'backpack' };
+/* each wallet's logo, tried in order until one loads: the one the wallet itself gives sites (when it's installed), an
+   official file in assets/wallets/ if you add one, then the wallet's own site icon (its favicon, from its own domain via
+   Google's favicon service), so every row has one even when the wallet isn't installed. */
+const LOGOS = { Phantom: ['phantom', 'phantom.com'], MetaMask: ['metamask', 'metamask.io'], Solflare: ['solflare', 'solflare.com'], Backpack: ['backpack', 'backpack.app'] };
 function logoOf(name) {
   const w = standard.get(name), own = w && /^data:image\/(svg\+xml|png|webp|jpeg)[;,]/.test(w.icon || '') ? w.icon : '';
-  const img = el('img', { class: 'wm-ico', alt: '', width: 22, height: 22, decoding: 'async', src: own || `assets/wallets/${LOGO_FILES[name] || name.toLowerCase()}.svg` });
-  if (!own) img.addEventListener('error', () => { if (/\.svg$/.test(img.src)) img.src = img.src.replace(/\.svg$/, '.png'); else img.remove(); }, { once: false });
+  const [file, site] = LOGOS[name] || [name.toLowerCase(), ''];
+  const tries = [own, `assets/wallets/${file}.png`, `assets/wallets/${file}.svg`, site ? `https://www.google.com/s2/favicons?domain=${site}&sz=64` : ''].filter(Boolean);
+  const img = el('img', { class: 'wm-ico', alt: '', width: 22, height: 22, decoding: 'async', referrerpolicy: 'no-referrer', src: tries.shift() });
+  img.addEventListener('error', () => { const next = tries.shift(); if (next) img.src = next; else img.remove(); });
   return img;
 }
 function standardWallet(name) {

@@ -6,5 +6,5 @@ Put each wallet's official logo here, from that company's own brand or press kit
   solflare.svg  (or solflare.png)
 
 A square logo works best; it shows at 22 x 22.
-When a wallet is installed, the menu shows the logo the wallet itself gives sites, so these files are only used for
-wallets the visitor doesn't have. A missing file just shows the name with no logo.
+Optional. The menu shows, in this order: the logo the wallet itself gives sites (when installed), a file here, then
+the wallet's own site icon from its official domain. Add files here only if you want a sharper or different logo.

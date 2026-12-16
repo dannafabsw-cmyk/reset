@@ -6,6 +6,7 @@
    and keeps the list in reg/configs.json. That way the wallet launching a coin signs one transaction, not two. */
 import { readJson, update } from './store.js';
 import { buildConfig, WSOL } from './core.js';
+import { priorityFee } from './fees.js';
 
 export const CONFIGS = 'reg/configs.json';
 const known = new Map();                                    // "start-end" → config address, checked on-chain (per server)
@@ -25,7 +26,8 @@ export async function sharedConfig(S, startMcapSol, endMcapSol, quote = null) {
     const have = mine(data)[key];
     if (have && await S.conn().getAccountInfo(new S.L.w3.PublicKey(have), 'confirmed')) { known.set(mem, have); return have; }
     const kp = S.L.w3.Keypair.generate();
-    const { tx, lastValidBlockHeight } = await buildConfig(S.L, { conn: S.conn(), client: S.client(), authority: a.publicKey, treasury: S.treasury(), config: kp.publicKey, startMcapSol, endMcapSol, ...(quote && quote.mint !== WSOL ? { quoteMint: quote.mint, quoteDecimals: quote.decimals } : {}) });
+    const microLamports = await priorityFee();               // what the network is paying now, so a launch waiting on this isn't stuck in line
+    const { tx, lastValidBlockHeight } = await buildConfig(S.L, { conn: S.conn(), client: S.client(), authority: a.publicKey, treasury: S.treasury(), config: kp.publicKey, startMcapSol, endMcapSol, microLamports, ...(quote && quote.mint !== WSOL ? { quoteMint: quote.mint, quoteDecimals: quote.decimals } : {}) });
     tx.sign(a, kp);
     await S.sendAndConfirm(tx, lastValidBlockHeight);
     const addr = kp.publicKey.toBase58();

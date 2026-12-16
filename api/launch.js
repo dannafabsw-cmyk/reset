@@ -5,6 +5,9 @@
    { action: 'swap', payer, quoteMint, lamports }  a coin paired with another token: the dev buy is entered in SOL, so
                                this builds a Jupiter swap of that SOL into the pairing token (its own transaction, signed
                                and sent before the launch); the launch then buys with what it gave
+   { action: 'warm', payer }   the launch page, when a wallet that may launch opens it: makes the config for today's $5K
+                               start ahead of time if SOL's price has moved to one that has none yet, so pressing Launch
+                               doesn't wait for it (and wakes this function up)
    { action: 'cosign', ticket, tx }  reset signs it as the pool's creator, after the wallet has signed
    { action: 'settle', ticket, sig } right after block0: take the block0 tax, hand the dev's fees to the dev's wallet, and
                                       add the coin to the Explore list. reset keeps the rename rights on every coin.
@@ -18,6 +21,7 @@ import { pumpGraduationSol } from './_lib/pump.js';
 import { readQuote, tokenUsd, badgeChecker, isSol, SOL_QUOTE, curveIn, assertHealthy } from './_lib/quote.js';
 import { cdnPrefix, infoPrefix, INFO_ID } from './_lib/store.js';
 import { dryRun, unitsFor } from './_lib/dryrun.js';
+import { priorityFee } from './_lib/fees.js';
 import { finishLaunch, remember, forget } from './_lib/handover.js';
 import { settings } from './_lib/settings.js';
 
@@ -48,6 +52,18 @@ export default route(async (req, res) => {
     if (!sw || !sw.swapTransaction) throw new HttpError(502, 'Jupiter didn’t build the swap. Try again in a moment.');
     // the launch buys with the least the swap can give (its slippage floor), so the wallet always has enough
     return send(res, 200, { tx: sw.swapTransaction, lastValidBlockHeight: sw.lastValidBlockHeight || null, out: String(q.outAmount), outMin: String(q.otherAmountThreshold || q.outAmount), quote });
+  }
+
+  if (body.action === 'warm') {
+    gate(body.payer, await settings());                     // only wallets that may launch
+    const sol = await solUsd();
+    const startSol = startMcapSolFor(sol);
+    if (!startSol) return send(res, 200, { ok: false });
+    const endSol = endMcapSolFor(sol, await pumpGraduationSol());
+    // exactly what prepare works out for a SOL coin, so it finds this config already made
+    const cv = curveIn(SOL_QUOTE, { startSol, endSol, solUsd: sol, quoteUsd: sol });
+    const config = await sharedConfig(await solana(), cv.start, cv.end, SOL_QUOTE);
+    return send(res, 200, { ok: true, config });
   }
 
   if (body.action === 'prepare') {
@@ -94,11 +110,12 @@ export default route(async (req, res) => {
       if (devLamports > most && !isSol(quote) && p.devRaw) devLamports = most;
       if (devLamports > most) throw new HttpError(400, `That dev buy is over ${RULES.devMaxPct}% of the supply. The most is ${(most / unit).toFixed(Math.min(4, quote.decimals))} ${quote.symbol}.`);
     }
-    const config = await sharedConfig(await solana(), startMcapSol, endMcapSol, quote);
+    // the config, and the priority fee the network is paying right now, at the same time
+    const [config, microLamports] = await Promise.all([sharedConfig(await solana(), startMcapSol, endMcapSol, quote), priorityFee()]);
     const b = await buildLaunch(L, {
       conn: conn(), client: client(), authority: a.publicKey,
       payer: new w3.PublicKey(p.payer), mint: new w3.PublicKey(p.mint), config: new w3.PublicKey(config),
-      name, symbol, uri, devLamports, startMcapSol, endMcapSol, quoteMint: quote.mint, quoteDecimals: quote.decimals,
+      name, symbol, uri, devLamports, startMcapSol, endMcapSol, quoteMint: quote.mint, quoteDecimals: quote.decimals, microLamports,
     });
     /* a test run on our own RPC before the wallet is asked: a launch that would fail stops here with the reason, and
        one that passes gets a compute limit with room for the checks the wallet adds itself (_lib/dryrun.js) */
@@ -108,7 +125,7 @@ export default route(async (req, res) => {
       throw new HttpError(409, `This launch would fail on Solana: ${dry.reason}. Nothing was sent.`);
     }
     setUnits(L, b.tx, unitsFor(dry, devLamports > 0));
-    console.log('launch built', p.mint, { bytes: b.tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length, units: dry ? dry.units : null });
+    console.log('launch built', p.mint, { bytes: b.tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length, units: dry ? dry.units : null, microLamports });
     const ticket = signTicket({ v: 2, t: Date.now(), payer: p.payer, feeWallet, mint: p.mint, config, pool: b.pool.toBase58(), name, symbol, uri, image, feeBps: RULES.feeBps, startUsd: RULES.startUsd, startMcapSol, mode, links, devBuySol: isSol(quote) ? devBuySol : devLamports / unit, devLamports, quote: isSol(quote) ? null : quote }, secret);
     return send(res, 200, {
       ticket, pool: b.pool.toBase58(), config, expectedTokens: b.expectedTokens.toString(),
