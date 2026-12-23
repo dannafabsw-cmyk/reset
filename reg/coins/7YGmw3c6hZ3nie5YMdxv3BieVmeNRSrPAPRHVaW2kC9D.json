@@ -1,0 +1,37 @@
+{
+ "mint": "7YGmw3c6hZ3nie5YMdxv3BieVmeNRSrPAPRHVaW2kC9D",
+ "pool": "9xpovHYTHo2NtZdKRao5pMKqcecEqan2SLtdVQjuV65Y",
+ "config": "ChZgiweAoLpWHi7YqMzD7HjSH5uZYUuH28uAPtzZKW5x",
+ "mode": "stake",
+ "feeBps": 100,
+ "startUsd": 5000,
+ "startMcapSol": 85,
+ "barUsd": 250,
+ "windowH": 24,
+ "createdAt": 1798035266512,
+ "dev": "9Np3cQ99gSvmHk9MkZV1ES2gUEVpWEkTGBePTABWtYAp",
+ "feeWallet": "9Np3cQ99gSvmHk9MkZV1ES2gUEVpWEkTGBePTABWtYAp",
+ "name": "RESET",
+ "symbol": "RESET",
+ "uri": "https://reset-delta-bay.vercel.app/api/meta?i=my07rsoi88f4",
+ "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@b45993c3e9c80f81e8e41892d38d0e7f94ed7177/coins/my07rsoi88f4.jpg",
+ "links": {
+  "x": "https://x.com/resetonmeteora",
+  "web": "https://resetonmeteora.site/"
+ },
+ "launchSig": "3CzEX5C5wHn6DgQgeg1pfA6mgNpBHMX3n1fBj2ztGLS26y8fqg9bG5162KCdPhiC2g4NghwYnDE7SSdSpd4VPqy6",
+ "history": [
+  {
+   "t": 1798035266512,
+   "name": "RESET",
+   "symbol": "RESET",
+   "uri": "https://reset-delta-bay.vercel.app/api/meta?i=my07rsoi88f4",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@b45993c3e9c80f81e8e41892d38d0e7f94ed7177/coins/my07rsoi88f4.jpg",
+   "by": "launch",
+   "sig": "3CzEX5C5wHn6DgQgeg1pfA6mgNpBHMX3n1fBj2ztGLS26y8fqg9bG5162KCdPhiC2g4NghwYnDE7SSdSpd4VPqy6"
+  }
+ ],
+ "taxLamports": "0",
+ "block0PartnerLamports": "0",
+ "settleSig": "8mZoWyyv95TVxyUzyRkoiJgDQm6HAor75augAPVwUXnjd8WiU4kKeDP6eNMB1ck8WTSqhin2TjZXGGDTg31JVsN"
+}
