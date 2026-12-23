@@ -1,0 +1,20 @@
+{
+ "coins": {
+  "7YGmw3c6hZ3nie5YMdxv3BieVmeNRSrPAPRHVaW2kC9D": {
+   "partnerClaimed": "10738045",
+   "holders": "10738045",
+   "holderSigs": [
+    "64d16veAcibgmRW855kgCt7SCrXXqgCDPVeYt12nTbKQTPmM2TiUP5G88H3dY85H6NbUCk3XKshF8yR1mNFXDc2X"
+   ]
+  }
+ },
+ "holderLog": [
+  {
+   "t": 1798039383910,
+   "mint": "7YGmw3c6hZ3nie5YMdxv3BieVmeNRSrPAPRHVaW2kC9D",
+   "symbol": "RESET",
+   "lamports": "10738045",
+   "sig": "64d16veAcibgmRW855kgCt7SCrXXqgCDPVeYt12nTbKQTPmM2TiUP5G88H3dY85H6NbUCk3XKshF8yR1mNFXDc2X"
+  }
+ ]
+}
