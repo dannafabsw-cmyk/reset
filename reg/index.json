@@ -1,0 +1,26 @@
+{
+ "coins": [
+  {
+   "mint": "7YGmw3c6hZ3nie5YMdxv3BieVmeNRSrPAPRHVaW2kC9D",
+   "pool": "9xpovHYTHo2NtZdKRao5pMKqcecEqan2SLtdVQjuV65Y",
+   "config": "ChZgiweAoLpWHi7YqMzD7HjSH5uZYUuH28uAPtzZKW5x",
+   "mode": "stake",
+   "feeBps": 100,
+   "barUsd": 250,
+   "windowH": 24,
+   "startUsd": 5000,
+   "startMcapSol": 85,
+   "createdAt": 1798035266512,
+   "dev": "9Np3cQ99gSvmHk9MkZV1ES2gUEVpWEkTGBePTABWtYAp",
+   "feeWallet": "9Np3cQ99gSvmHk9MkZV1ES2gUEVpWEkTGBePTABWtYAp",
+   "name": "RESET",
+   "symbol": "RESET",
+   "image": "https://cdn.jsdelivr.net/gh/dannafabsw-cmyk/reset@b45993c3e9c80f81e8e41892d38d0e7f94ed7177/coins/my07rsoi88f4.jpg",
+   "links": {
+    "x": "https://x.com/resetonmeteora",
+    "web": "https://resetonmeteora.site/"
+   },
+   "block0PartnerLamports": "0"
+  }
+ ]
+}
